@@ -52,7 +52,10 @@ async def _whitelist_dispatch(callback, event):
     if management and event.sender_id == OWNER_ID:
         return
 
-    if not chat_allowed(event.chat_id):
+    # Скачивание TikTok работает во всех чатах
+    if getattr(callback, "__name__", "") == "handle_message":
+        pass
+    elif not chat_allowed(event.chat_id):
         return
 
     result = callback(event)
