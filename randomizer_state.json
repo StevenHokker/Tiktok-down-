@@ -4337,7 +4337,6 @@
   },
   "-1001611876365:predictions.curses": {
     "remaining": [
-      "07a29047d74de73d1ab372a4d3c3e5c34bd00d61edca276ce50a5337923eb2c7:0",
       "9d958bcdd659637fc96cb8e8eb1adb169a1af6e84243d853dd9c0cc3ec251293:1",
       "c84d4d51a090eb82d8a0febd3017246f99f7a7b906a8f4ade266cdd127640f06:2",
       "c59efeb82642a6244ddeed77da4305b912f9161c450d55c54a770768828f7397:6",
@@ -4355,7 +4354,7 @@
       "919334797ef5d4a50b322c4fcf44f431ae21e0cd8be71a1a988faef6d670cbac:4",
       "c0280d7c909e6e401c60c04d88556dfd98a36dd14e4f129e29b60db13accb427:7"
     ],
-    "last": "16c7688c3e59c26bc47cde1fbed960af47d149410f61feef93fc5922e4a6dd12:3"
+    "last": "07a29047d74de73d1ab372a4d3c3e5c34bd00d61edca276ce50a5337923eb2c7:0"
   },
   "-1001611876365:predictions.apocalypse": {
     "remaining": [
