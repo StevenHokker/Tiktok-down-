@@ -73,6 +73,24 @@ def get_rank(points, ranks):
     return ranks[-1][1]
 
 
+def get_overall_rank(positive, negative):
+    total = positive + negative
+    balance = positive - negative
+
+    if total == 0:
+        return "⚖️ Пока без репутации"
+
+    if abs(balance) <= max(2, total * 0.15):
+        if balance == 0:
+            return "⚖️ Нейтральная личность"
+        return "⚖️ Неоднозначная личность"
+
+    if balance > 0:
+        return get_rank(balance, POSITIVE_RANKS)
+
+    return get_rank(abs(balance), NEGATIVE_RANKS)
+
+
 def get_stats(chat_id, user_id):
     with connect() as db:
         row = db.execute("""
@@ -208,22 +226,15 @@ def register_reputation(client):
                 else target_name
             )
 
-            if value == 1:
-                message = (
-                    f"🟢 {voter_label} повысил репутацию "
-                    f"{target_label} на 1."
-                    f"\n\n👍 Репутация: {positive}"
-                    f"\n👎 Антирепутация: {negative}"
-                    f"\n🏆 Ранг: {get_rank(positive, POSITIVE_RANKS)}"
-                )
-            else:
-                message = (
-                    f"🔴 {voter_label} понизил репутацию "
-                    f"{target_label} на 1."
-                    f"\n\n👍 Репутация: {positive}"
-                    f"\n👎 Антирепутация: {negative}"
-                    f"\n💀 Ранг: {get_rank(negative, NEGATIVE_RANKS)}"
-                )
+            action = "повысил" if value == 1 else "понизил"
+            emoji = "🟢" if value == 1 else "🔴"
+
+            message = (
+                f"{emoji} {voter_label} {action} репутацию "
+                f"{target_label} на 1.\n\n"
+                f"👍 {positive}  |  👎 {negative}\n"
+                f"🏆 Ранг: {get_overall_rank(positive, negative)}"
+            )
 
             await event.reply(message)
 
@@ -254,9 +265,8 @@ def register_reputation(client):
             f"━━━━━━━━━━━━━━\n"
             f"👤 {name}\n\n"
             f"👍 Положительная: {positive}\n"
-            f"🏆 Ранг: {get_rank(positive, POSITIVE_RANKS)}\n\n"
             f"👎 Отрицательная: {negative}\n"
-            f"💀 Ранг: {get_rank(negative, NEGATIVE_RANKS)}\n"
+            f"🏆 Ранг: {get_overall_rank(positive, negative)}\n"
             f"━━━━━━━━━━━━━━\n"
             f"📊 Баланс: {positive - negative:+d}"
         )
