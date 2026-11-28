@@ -265,7 +265,6 @@ async def whitelist_commands(event):
 
 async def command_rights_commands(event):
     if event.sender_id != OWNER_ID:
-        await event.reply("🔒 Управлять правами может только создатель.")
         return
 
     parts = (event.raw_text or "").strip().split(maxsplit=1)
