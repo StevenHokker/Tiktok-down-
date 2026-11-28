@@ -122,13 +122,28 @@ async def whitelist_commands(event):
 
         lines = [
             "🔐 БЕЛЫЙ СПИСОК ЧАТОВ",
-            "━━━━━━━━━━━━━━"
+            "━━━━━━━━━━━━━━━━━━"
         ]
 
         for i, row in enumerate(rows, 1):
-            lines.append(f"{i}. {row[0]}")
+            chat_id = row[0]
 
-        await event.reply("\n".join(lines))
+            try:
+                chat = await client.get_entity(chat_id)
+                title = (
+                    getattr(chat, "title", None)
+                    or getattr(chat, "first_name", None)
+                    or "Без названия"
+                )
+            except Exception:
+                title = "Не удалось получить название"
+
+            lines.append(
+                f"{i}. {title}\\n"
+                f"   🆔 {chat_id}"
+            )
+
+        await event.reply("\\n".join(lines))
 
 _original_add_event_handler(
     whitelist_commands,
