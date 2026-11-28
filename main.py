@@ -272,24 +272,51 @@ async def command_rights_commands(event):
     action = parts[0].split("@")[0].lower()
 
     if action == "/cmdrights":
-        lines = ["⚙️ ПРАВА КОМАНД ЭТОГО ЧАТА", ""]
+        groups = {
+            "🟢 ДОСТУПНЫ ВСЕМ": [],
+            "🔒 ТОЛЬКО СОЗДАТЕЛЬ": [],
+            "👑 УПРАВЛЕНИЕ БОТОМ": [
+                "/addchat", "/removechat", "/chats"
+            ],
+        }
 
         for cmd in sorted(KNOWN_COMMANDS):
+            if cmd in groups["👑 УПРАВЛЕНИЕ БОТОМ"]:
+                continue
+
             denied = command_is_denied(event.chat_id, cmd)
-            status = "🔒 Только создатель" if denied else "🟢 Все участники"
-            description = COMMAND_DESCRIPTIONS.get(cmd, "")
-            lines.append(f"{cmd} — {description}")
-            lines.append(f"   {status}")
+
+            if denied:
+                groups["🔒 ТОЛЬКО СОЗДАТЕЛЬ"].append(cmd)
+            else:
+                groups["🟢 ДОСТУПНЫ ВСЕМ"].append(cmd)
+
+        lines = [
+            "⚙️ ПРАВА ДОСТУПА",
+            "━━━━━━━━━━━━━━━━━━",
+        ]
+
+        for title, commands in groups.items():
+            lines.extend(["", title])
+
+            if commands:
+                for i, cmd in enumerate(commands):
+                    branch = "└" if i == len(commands) - 1 else "├"
+                    lines.append(f"{branch} {cmd}")
+            else:
+                lines.append("└ Нет команд")
 
         lines.extend([
             "",
-            "Изменение:",
+            "━━━━━━━━━━━━━━━━━━",
+            "⚙️ УПРАВЛЕНИЕ ПРАВАМИ",
+            "",
             "/cmdallow /команда",
             "/cmddeny /команда",
-            "/cmdreset /команда"
+            "/cmdreset /команда",
         ])
 
-        await event.reply("\\n".join(lines))
+        await event.reply("\n".join(lines))
         return
 
     if len(parts) < 2:
