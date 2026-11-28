@@ -120,7 +120,10 @@ async def whitelist_commands(event):
             await event.reply("📭 Белый список пуст.")
             return
 
-        lines = ["🔐 Белый список"]
+        lines = [
+            "🔐 БЕЛЫЙ СПИСОК",
+            "━━━━━━━━━━━━━━━━━━"
+        ]
 
         for i, row in enumerate(rows, 1):
             chat_id = row[0]
@@ -136,7 +139,8 @@ async def whitelist_commands(event):
                 title = "Не удалось получить название"
 
             lines.append(
-                f"{i}. {title} — {chat_id}"
+                f"{i:02d} · {title}\\n"
+                f"     └ {chat_id}"
             )
 
         await event.reply("\\n".join(lines))
