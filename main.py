@@ -45,14 +45,48 @@ _original_add_event_handler = client.add_event_handler
 
 async def _whitelist_dispatch(callback, event):
     text = (getattr(event, "raw_text", "") or "").strip()
-    command = text.split("@", 1)[0]
+    command = text.split("@", 1)[0].split()[0] if text else ""
 
     management = command in (
         "/addchat", "/removechat", "/chats"
     )
 
-    if management and event.sender_id == OWNER_ID:
+    # Команды, которые разрешены всем
+    allowed_commands = {
+        "/pidor",
+    }
+
+    # Запрещённые игровые команды
+    restricted_commands = {
+        "/суд",
+        "/судьба",
+        "/апокалипсис",
+        "/проклятие",
+        "/rep",
+        "/reptop",
+        "/repbottom",
+    }
+
+    denial_phrases = [
+        "Не для тебя, ягодка росла.",
+        "Ты слишком нищий для таких команд.",
+        "Отъебись, уебу.",
+        "Дальше будешь хулиганить — я найду твоих родителей."
+    ]
+
+    if management:
+        if event.sender_id == OWNER_ID:
+            return
+        await event.reply(random.choice(denial_phrases))
         return
+
+    if command in restricted_commands:
+        await event.reply(random.choice(denial_phrases))
+        return
+
+    # Пидор дня остаётся доступен
+    if command in allowed_commands:
+        pass
 
     # Скачивание TikTok работает во всех чатах
     if getattr(callback, "__name__", "") == "handle_message":
