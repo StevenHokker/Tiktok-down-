@@ -7,3 +7,8 @@ config.py
 __pycache__/
 downloads/
 .env
+
+# Автоматическая синхронизация
+autogit.log
+.autogit.pid
+.autogit.lock
