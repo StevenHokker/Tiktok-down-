@@ -120,7 +120,7 @@ async def whitelist_commands(event):
             await event.reply("📭 Белый список пуст.")
             return
 
-        lines = ["🔐 Белый список"]
+        lines = ["🔐 Белый список", ""]
 
         for i, row in enumerate(rows, 1):
             chat_id = row[0]
