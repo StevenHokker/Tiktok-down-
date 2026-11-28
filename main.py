@@ -78,7 +78,7 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = command in RESTRICTED_COMMANDS
 
-    if (management and event.sender_id != OWNER_ID) or restricted:
+    if (management or restricted) and event.sender_id != OWNER_ID:
         event_key = (event.chat_id, event.id)
 
         if event_key not in DENIED_EVENTS:
