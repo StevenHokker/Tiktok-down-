@@ -15,6 +15,7 @@ client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
 # WHITELIST_SYSTEM_V2
 import sqlite3
 import inspect
+from randomizer import choice as randomizer_choice
 from types import MethodType
 
 WHITELIST_DB = Path(__file__).with_name("whitelist.db")
@@ -43,61 +44,70 @@ whitelist_init()
 
 _original_add_event_handler = client.add_event_handler
 
+# Команды, запрещённые обычным пользователям
+RESTRICTED_COMMANDS = {
+    "/суд",
+    "/судьба",
+    "/апокалипсис",
+    "/проклятие",
+    "/rep",
+    "/reptop",
+    "/repbottom",
+}
+
+DENIAL_PHRASES = [
+    "Не для тебя, ягодка росла.",
+    "Ты слишком нищий для таких команд.",
+    "Отъебись, уебу.",
+    "Дальше будешь хулиганить — я найду твоих родителей."
+]
+
+# Защита от повторных срабатываний на одно сообщение
+DENIED_EVENTS = set()
+
+
 async def _whitelist_dispatch(callback, event):
     text = (getattr(event, "raw_text", "") or "").strip()
-    command = text.split("@", 1)[0].split()[0] if text else ""
+    parts = text.split()
 
-    management = command in (
+    command = parts[0].split("@")[0].lower() if parts else ""
+
+    management = command in {
         "/addchat", "/removechat", "/chats"
-    )
-
-    # Команды, которые разрешены всем
-    allowed_commands = {
-        "/pidor",
     }
 
-    # Запрещённые игровые команды
-    restricted_commands = {
-        "/суд",
-        "/судьба",
-        "/апокалипсис",
-        "/проклятие",
-        "/rep",
-        "/reptop",
-        "/repbottom",
-    }
+    restricted = command in RESTRICTED_COMMANDS
 
-    denial_phrases = [
-        "Не для тебя, ягодка росла.",
-        "Ты слишком нищий для таких команд.",
-        "Отъебись, уебу.",
-        "Дальше будешь хулиганить — я найду твоих родителей."
-    ]
+    if (management and event.sender_id != OWNER_ID) or restricted:
+        event_key = (event.chat_id, event.id)
 
-    if management:
-        if event.sender_id == OWNER_ID:
-            return
-        await event.reply(random.choice(denial_phrases))
+        if event_key not in DENIED_EVENTS:
+            DENIED_EVENTS.add(event_key)
+
+            if len(DENIED_EVENTS) > 2000:
+                DENIED_EVENTS.clear()
+                DENIED_EVENTS.add(event_key)
+
+            phrase = randomizer_choice(
+                "access.denial_phrases",
+                DENIAL_PHRASES,
+                event.chat_id
+            )
+
+            await event.reply(phrase)
+
         return
-
-    if command in restricted_commands:
-        await event.reply(random.choice(denial_phrases))
-        return
-
-    # Пидор дня остаётся доступен
-    if command in allowed_commands:
-        pass
 
     # Скачивание TikTok работает во всех чатах
-    if getattr(callback, "__name__", "") == "handle_message":
-        pass
-    elif not chat_allowed(event.chat_id):
-        return
+    if getattr(callback, "__name__", "") != "handle_message":
+        if not chat_allowed(event.chat_id):
+            return
 
     result = callback(event)
 
     if inspect.isawaitable(result):
         await result
+
 
 def _protected_add_event_handler(self, callback, event=None):
     async def protected(event_obj):
