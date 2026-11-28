@@ -138,7 +138,7 @@ async def whitelist_commands(event):
             lines.append(f"{i:02d}. {title}")
             lines.append(f"🆔 {chat_id}")
 
-        await event.reply("\\n".join(lines))
+        await event.reply("\n".join(lines))
 
 _original_add_event_handler(
     whitelist_commands,
