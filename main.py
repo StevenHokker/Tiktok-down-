@@ -63,6 +63,69 @@ RESTRICTED_COMMANDS = {
     "/проклятие",
 }
 
+# COMMAND_RIGHTS_SYSTEM_V1
+
+COMMAND_RIGHTS_DB = Path(__file__).with_name("command_rights.db")
+
+KNOWN_COMMANDS = {
+    "/pidor",
+    "/суд",
+    "/судьба",
+    "/апокалипсис",
+    "/проклятие",
+    "/rep",
+    "/reptop",
+    "/repbottom",
+    "/addchat",
+    "/removechat",
+    "/chats",
+}
+
+COMMAND_DESCRIPTIONS = {
+    "/pidor": "Выбор главного пидора",
+    "/суд": "Суд",
+    "/судьба": "Предсказание судьбы",
+    "/апокалипсис": "Апокалипсис",
+    "/проклятие": "Проклятие",
+    "/rep": "Репутация",
+    "/reptop": "Топ репутации",
+    "/repbottom": "Антитоп репутации",
+    "/addchat": "Добавление чата",
+    "/removechat": "Удаление чата",
+    "/chats": "Белый список",
+}
+
+
+def command_rights_init():
+    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS command_rights (
+                chat_id INTEGER NOT NULL,
+                command TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK(mode IN ('allow','deny')),
+                PRIMARY KEY (chat_id, command)
+            )
+        """)
+
+
+def command_is_denied(chat_id, command):
+    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+        row = db.execute(
+            "SELECT mode FROM command_rights "
+            "WHERE chat_id=? AND command=?",
+            (chat_id, command)
+        ).fetchone()
+
+    if row:
+        return row[0] == "deny"
+
+    return command in RESTRICTED_COMMANDS
+
+
+command_rights_init()
+
+# END COMMAND_RIGHTS_SYSTEM_V1
+
 DENIAL_PHRASES = [
     "Не для тебя, ягодка росла.",
     "Ты слишком нищий для таких команд.",
@@ -81,10 +144,11 @@ async def _whitelist_dispatch(callback, event):
     command = parts[0].split("@")[0].lower() if parts else ""
 
     management = command in {
-        "/addchat", "/removechat", "/chats"
+        "/addchat", "/removechat", "/chats",
+        "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset"
     }
 
-    restricted = command in RESTRICTED_COMMANDS
+    restricted = command_is_denied(event.chat_id, command)
 
     if (management or restricted) and event.sender_id != OWNER_ID:
         event_key = (event.chat_id, event.id)
@@ -196,6 +260,99 @@ async def whitelist_commands(event):
             lines.append(f"🆔 {chat_id}")
 
         await event.reply("\n".join(lines))
+
+# COMMAND_RIGHTS_HANDLERS_V1
+
+async def command_rights_commands(event):
+    if event.sender_id != OWNER_ID:
+        await event.reply("🔒 Управлять правами может только создатель.")
+        return
+
+    parts = (event.raw_text or "").strip().split(maxsplit=1)
+    action = parts[0].split("@")[0].lower()
+
+    if action == "/cmdrights":
+        lines = ["⚙️ ПРАВА КОМАНД ЭТОГО ЧАТА", ""]
+
+        for cmd in sorted(KNOWN_COMMANDS):
+            denied = command_is_denied(event.chat_id, cmd)
+            status = "🔒 Только создатель" if denied else "🟢 Все участники"
+            description = COMMAND_DESCRIPTIONS.get(cmd, "")
+            lines.append(f"{cmd} — {description}")
+            lines.append(f"   {status}")
+
+        lines.extend([
+            "",
+            "Изменение:",
+            "/cmdallow /команда",
+            "/cmddeny /команда",
+            "/cmdreset /команда"
+        ])
+
+        await event.reply("\\n".join(lines))
+        return
+
+    if len(parts) < 2:
+        await event.reply(
+            "Укажи команду. Например: /cmdallow /суд"
+        )
+        return
+
+    target = parts[1].split()[0].lower()
+    target = "/" + target.lstrip("/").split("@")[0]
+
+    if target not in KNOWN_COMMANDS:
+        await event.reply("❌ Неизвестная команда.")
+        return
+
+    if target in {"/addchat", "/removechat", "/chats"}:
+        await event.reply(
+            "🔒 Команды управления белым списком "
+            "нельзя изменять через эту систему."
+        )
+        return
+
+    if action == "/cmdreset":
+        with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+            cursor = db.execute(
+                "DELETE FROM command_rights WHERE chat_id=? AND command=?",
+                (event.chat_id, target)
+            )
+
+        await event.reply(
+            "♻️ Стандартные права восстановлены."
+            if cursor.rowcount
+            else "ℹ️ Для этой команды уже действуют стандартные права."
+        )
+        return
+
+    mode = "allow" if action == "/cmdallow" else "deny"
+
+    if action not in {"/cmdallow", "/cmddeny"}:
+        return
+
+    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+        db.execute("""
+            INSERT INTO command_rights (chat_id, command, mode)
+            VALUES (?, ?, ?)
+            ON CONFLICT(chat_id, command)
+            DO UPDATE SET mode=excluded.mode
+        """, (event.chat_id, target, mode))
+
+    if mode == "allow":
+        await event.reply(f"🟢 {target} теперь доступна всем участникам.")
+    else:
+        await event.reply(f"🔒 {target} теперь доступна только создателю.")
+
+
+_original_add_event_handler(
+    command_rights_commands,
+    events.NewMessage(
+        pattern=r"^/(?:cmdrights|cmdallow|cmddeny|cmdreset)(?:@\\w+)?(?:\\s+.*)?$"
+    )
+)
+
+# END COMMAND_RIGHTS_HANDLERS_V1
 
 _original_add_event_handler(
     whitelist_commands,
