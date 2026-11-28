@@ -1,80 +1,76 @@
+
 import json
 import random
 import hashlib
-import threading
 import os
+import threading
 from pathlib import Path
 
 STATE_FILE = Path(__file__).with_name("randomizer_state.json")
-LOCK = threading.RLock()
+_LOCK = threading.RLock()
 
 
-def load_state():
+def _load():
     try:
-        with open(STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, dict) else {}
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
         return {}
 
 
-def save_state(data):
+def _save(data):
     temp = STATE_FILE.with_suffix(".tmp")
-
-    with open(temp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
+    temp.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
     os.replace(temp, STATE_FILE)
 
 
-def make_id(item):
+def _key(item, index):
     raw = json.dumps(
-        item,
-        ensure_ascii=False,
-        sort_keys=True,
-        default=str
+        item, ensure_ascii=False,
+        sort_keys=True, default=str
     )
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        raw.encode("utf-8")
+    ).hexdigest() + ":" + str(index)
 
 
 def choice(category, items, chat_id=0):
-    """
-    Случайный выбор без повторений до исчерпания вариантов.
-
-    category — название раздела.
-    items — список вариантов.
-    chat_id — ID чата для независимой истории.
-
-    После исчерпания списка начинается новый перемешанный цикл.
-    Последний вариант предыдущего цикла не повторяется первым.
-    """
-
     items = list(items)
 
     if not items:
-        raise ValueError("Список вариантов пуст!")
+        raise ValueError(f"Пустой список: {category}")
 
     if len(items) == 1:
         return items[0]
 
-    with LOCK:
-        state = load_state()
+    ids = [_key(item, i) for i, item in enumerate(items)]
+    key = f"{chat_id}:{category}"
 
-        key = f"{chat_id}:{category}"
-
-        ids = [make_id(item) for item in items]
-
+    with _LOCK:
+        state = _load()
         saved = state.get(key, {})
 
-        remaining = saved.get("remaining", [])
+        remaining = [
+            x for x in saved.get("remaining", [])
+            if x in ids
+        ]
+
+        seen = [
+            x for x in saved.get("seen", [])
+            if x in ids
+        ]
+
         last = saved.get("last")
 
-        available = set(ids)
+        new_ids = [x for x in ids if x not in seen]
 
-        remaining = [
-            item_id for item_id in remaining
-            if item_id in available
-        ]
+        if new_ids:
+            random.shuffle(new_ids)
+            remaining.extend(new_ids)
+            seen.extend(new_ids)
 
         if not remaining:
             remaining = ids.copy()
@@ -82,66 +78,48 @@ def choice(category, items, chat_id=0):
 
             if len(remaining) > 1 and remaining[0] == last:
                 remaining[0], remaining[1] = (
-                    remaining[1],
-                    remaining[0]
+                    remaining[1], remaining[0]
                 )
+
+            seen = ids.copy()
 
         selected = remaining.pop(0)
 
         state[key] = {
             "remaining": remaining,
+            "seen": seen,
             "last": selected
         }
 
-        save_state(state)
+        _save(state)
 
-        index = ids.index(selected)
-
-        return items[index]
-
-
-def random_choice(category, items, chat_id=0):
-    return choice(category, items, chat_id)
+        return items[ids.index(selected)]
 
 
 def reset(category=None, chat_id=None):
-    """Сброс истории одного раздела или всех разделов."""
-
-    with LOCK:
-        state = load_state()
+    with _LOCK:
+        state = _load()
 
         if category is None and chat_id is None:
             state.clear()
-
         elif category is not None and chat_id is not None:
             state.pop(f"{chat_id}:{category}", None)
-
         elif category is not None:
-            suffix = f":{category}"
             state = {
                 k: v for k, v in state.items()
-                if not k.endswith(suffix)
+                if not k.endswith(f":{category}")
             }
-
-        elif chat_id is not None:
-            prefix = f"{chat_id}:"
+        else:
             state = {
                 k: v for k, v in state.items()
-                if not k.startswith(prefix)
+                if not k.startswith(f"{chat_id}:")
             }
 
-        save_state(state)
+        _save(state)
 
 
 def remaining(category, items, chat_id=0):
-    """Количество вариантов до следующего перемешивания."""
-
-    with LOCK:
-        state = load_state()
+    with _LOCK:
+        state = _load()
         saved = state.get(f"{chat_id}:{category}", {})
-        available = {make_id(item) for item in items}
-
-        return len([
-            item for item in saved.get("remaining", [])
-            if item in available
-        ])
+        return len(saved.get("remaining", []))

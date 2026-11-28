@@ -11,6 +11,7 @@ import requests
 from bs4 import BeautifulSoup
 from telethon import events
 from telethon.utils import get_display_name
+from randomizer import choice as no_repeat_choice
 
 
 CATALOG_URL = "https://infocodex.ru/kodeksy/code.php?c=uk-rf"
@@ -119,13 +120,13 @@ def get_article_text(article, data):
     return text
 
 
-def random_article(data):
+def random_article(data, chat_id=0):
     articles = [a for a in data["articles"] if is_criminal_article(a)]
 
     if not articles:
         raise RuntimeError("Не найдены статьи УК РФ.")
 
-    return random.choice(articles)
+    return no_repeat_choice("court.articles", articles, chat_id)
 
 
 def mention(user):
@@ -146,7 +147,7 @@ def mention(user):
 
 
 
-def get_speeches(guilty):
+def get_speeches(guilty, chat_id=0):
     cases = [
         (
             "Свидетель утверждает, что видел подсудимого возле места преступления незадолго до происшествия. Обвинение считает это важным доказательством.",
@@ -198,7 +199,7 @@ def get_speeches(guilty):
         )
     ]
 
-    prosecutor, lawyer = random.choice(cases)
+    prosecutor, lawyer = no_repeat_choice("court.speeches", cases, chat_id)
 
     if guilty:
         verdict = (
@@ -268,12 +269,12 @@ def register_court(client):
 
             def load_case():
                 data = load_catalog()
-                return random_article(data)
+                return random_article(data, event.chat_id)
 
             article = await asyncio.to_thread(load_case)
 
             guilty = random.choice([True, False])
-            prosecutor, lawyer, verdict = get_speeches(guilty)
+            prosecutor, lawyer, verdict = get_speeches(guilty, event.chat_id)
 
             title = re.sub(
                 r"^Статья\s+\d+(?:\.\d+)?\s*УК РФ[. ]*",

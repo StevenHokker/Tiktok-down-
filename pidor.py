@@ -4,6 +4,7 @@ import html
 
 from telethon import events
 from telethon.utils import get_display_name
+from randomizer import choice as no_repeat_choice
 
 
 INTRODUCTIONS = [
@@ -513,10 +514,10 @@ def register_pidor(client):
                 )
                 return
 
-            await event.respond(random.choice(INTRODUCTIONS))
+            await event.respond(no_repeat_choice("pidor.introductions", INTRODUCTIONS, event.chat_id))
             await asyncio.sleep(1.5)
 
-            await event.respond(random.choice(PREPARATIONS))
+            await event.respond(no_repeat_choice("pidor.preparations", PREPARATIONS, event.chat_id))
             await asyncio.sleep(1.5)
 
             await event.respond(

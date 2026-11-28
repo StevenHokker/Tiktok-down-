@@ -2,6 +2,7 @@ import random
 import html
 
 from telethon import events
+from randomizer import choice as no_repeat_choice
 
 LEVELS = [
     ("РОЗОВАЯ", 5, [
@@ -200,9 +201,13 @@ def mention(user):
     return f'<a href="tg://user?id={user.id}">{name}</a>'
 
 
-def get_level():
-    title, chance, predictions = random.choice(LEVELS)
-    return title, random.choice(predictions)
+def get_level(chat_id=0):
+    title, chance, predictions = no_repeat_choice(
+        "predictions.levels", LEVELS, chat_id
+    )
+    return title, no_repeat_choice(
+        f"predictions.items.{title}", predictions, chat_id
+    )
 
 def register_predictions(client):
 
@@ -279,7 +284,7 @@ def register_predictions(client):
                 name = mention(user)
 
                 if command == "апокалипсис":
-                    prediction = random.choice(APOCALYPSE)
+                    prediction = no_repeat_choice("predictions.apocalypse", APOCALYPSE, event.chat_id)
                     results.append(
                         f"☄️ <b>АПОКАЛИПСИС</b>\n"
                         f"👤 {name}\n"
@@ -287,7 +292,7 @@ def register_predictions(client):
                     )
 
                 elif command == "проклятие":
-                    prediction = random.choice(CURSES)
+                    prediction = no_repeat_choice("predictions.curses", CURSES, event.chat_id)
                     results.append(
                         f"💀 <b>ПРОКЛЯТИЕ</b>\n"
                         f"👤 {name}\n"
@@ -295,7 +300,7 @@ def register_predictions(client):
                     )
 
                 else:
-                    level, prediction = get_level()
+                    level, prediction = get_level(event.chat_id)
                     results.append(
                         f"🔮 <b>ПРЕДСКАЗАНИЕ</b>\n"
                         f"👤 {name}\n"
