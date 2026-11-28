@@ -13,3 +13,4 @@ autogit.log
 .autogit.pid
 .autogit.lock
 autogit.sh
+check_project.py
