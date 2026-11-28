@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import re
+import random
 import asyncio
 import shutil
 import urllib.request
@@ -80,6 +81,13 @@ client.add_event_handler = MethodType(
 
 async def whitelist_commands(event):
     if event.sender_id != OWNER_ID:
+        phrases = [
+            "Не для тебя, ягодка росла.",
+            "Ты слишком нищий для таких команд.",
+            "Отъебись, уебу.",
+            "Дальше будешь хулиганить — я найду твоих родителей."
+        ]
+        await event.reply(random.choice(phrases))
         return
 
     command = (event.raw_text or "").strip().split("@", 1)[0]
