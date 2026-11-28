@@ -197,13 +197,35 @@ def register_reputation(client):
 
             positive, negative = get_stats(chat_id, target_id)
 
-            sign = "+1" if value == 1 else "-1"
-            await event.reply(
-                f"⚖️ Репутация изменена!\n"
-                f"👤 {target_name}: {sign}\n"
-                f"👍 Положительная: {positive}\n"
-                f"👎 Отрицательная: {negative}"
+            voter_label = (
+                f"@{voter.username}"
+                if getattr(voter, "username", None)
+                else voter_name
             )
+            target_label = (
+                f"@{target.username}"
+                if getattr(target, "username", None)
+                else target_name
+            )
+
+            if value == 1:
+                message = (
+                    f"🟢 {voter_label} повысил репутацию "
+                    f"{target_label} на 1."
+                    f"\n\n👍 Репутация: {positive}"
+                    f"\n👎 Антирепутация: {negative}"
+                    f"\n🏆 Ранг: {get_rank(positive, POSITIVE_RANKS)}"
+                )
+            else:
+                message = (
+                    f"🔴 {voter_label} понизил репутацию "
+                    f"{target_label} на 1."
+                    f"\n\n👍 Репутация: {positive}"
+                    f"\n👎 Антирепутация: {negative}"
+                    f"\n💀 Ранг: {get_rank(negative, NEGATIVE_RANKS)}"
+                )
+
+            await event.reply(message)
 
         except Exception as error:
             print(f"Ошибка репутации: {error}")
