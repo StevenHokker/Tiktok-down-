@@ -1,0 +1,9 @@
+*.session
+*.session-journal
+config.py
+*.db
+*.bak
+*.backup*
+__pycache__/
+downloads/
+.env
