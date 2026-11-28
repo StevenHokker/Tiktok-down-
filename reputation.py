@@ -99,7 +99,7 @@ def save_profile(chat_id, user_id, name):
 def register_reputation(client):
     init_db()
 
-    @client.on(events.NewMessage(incoming=True))
+    @client.on(events.NewMessage())
     async def reputation_vote(event):
         text = (event.raw_text or "").strip()
 
