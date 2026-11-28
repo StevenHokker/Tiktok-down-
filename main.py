@@ -375,7 +375,7 @@ async def command_rights_commands(event):
 _original_add_event_handler(
     command_rights_commands,
     events.NewMessage(
-        pattern=r"^/(?:cmdrights|cmdallow|cmddeny|cmdreset)(?:@\\w+)?(?:\\s+.*)?$"
+        pattern=r"^/(?:cmdrights|cmdallow|cmddeny|cmdreset)(?:@\w+)?(?:\s+.*)?$"
     )
 )
 
