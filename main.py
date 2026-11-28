@@ -23,6 +23,9 @@ OWNER_ID = None
 
 def whitelist_init():
     with sqlite3.connect(WHITELIST_DB) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
+        db.execute("PRAGMA busy_timeout=5000")
         db.execute("""
             CREATE TABLE IF NOT EXISTS allowed_chats (
                 chat_id INTEGER PRIMARY KEY,
@@ -31,14 +34,22 @@ def whitelist_init():
         """)
 
 def chat_allowed(chat_id):
-    if chat_id is None:
-        return False
+    return chat_id is not None and chat_id in ALLOWED_CHATS
 
+
+ALLOWED_CHATS = set()
+
+
+def refresh_allowed_chats():
     with sqlite3.connect(WHITELIST_DB) as db:
-        return db.execute(
-            "SELECT 1 FROM allowed_chats WHERE chat_id=?",
-            (chat_id,)
-        ).fetchone() is not None
+        ALLOWED_CHATS.clear()
+        ALLOWED_CHATS.update(
+            row[0] for row in
+            db.execute("SELECT chat_id FROM allowed_chats")
+        )
+
+
+refresh_allowed_chats()
 
 whitelist_init()
 
@@ -138,6 +149,7 @@ async def whitelist_commands(event):
                 (chat_id, added_at)
                 VALUES (?, strftime('%s','now'))
             """, (event.chat_id,))
+        ALLOWED_CHATS.add(event.chat_id)
 
         await event.reply(
             f"✅ Чат добавлен в белый список.\n"
@@ -150,6 +162,7 @@ async def whitelist_commands(event):
                 "DELETE FROM allowed_chats WHERE chat_id=?",
                 (event.chat_id,)
             )
+        ALLOWED_CHATS.discard(event.chat_id)
 
         if cursor.rowcount:
             await event.reply("🗑 Чат удалён из белого списка.")

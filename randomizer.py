@@ -8,20 +8,32 @@ from pathlib import Path
 
 STATE_FILE = Path(__file__).with_name("randomizer_state.json")
 _LOCK = threading.RLock()
+_STATE_CACHE = None
 
 
 def _load():
-    try:
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError, TypeError):
-        return {}
+    global _STATE_CACHE
+
+    if _STATE_CACHE is None:
+        try:
+            data = json.loads(
+                STATE_FILE.read_text(encoding="utf-8")
+            )
+            _STATE_CACHE = data if isinstance(data, dict) else {}
+        except (OSError, ValueError, TypeError):
+            _STATE_CACHE = {}
+
+    return _STATE_CACHE
 
 
 def _save(data):
     temp = STATE_FILE.with_suffix(".tmp")
     temp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
+        json.dumps(
+            data,
+            ensure_ascii=False,
+            separators=(",", ":")
+        ),
         encoding="utf-8"
     )
     os.replace(temp, STATE_FILE)
