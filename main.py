@@ -61,9 +61,6 @@ RESTRICTED_COMMANDS = {
     "/судьба",
     "/апокалипсис",
     "/проклятие",
-    "/rep",
-    "/reptop",
-    "/repbottom",
 }
 
 DENIAL_PHRASES = [
