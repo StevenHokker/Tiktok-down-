@@ -12,3 +12,4 @@ downloads/
 autogit.log
 .autogit.pid
 .autogit.lock
+autogit.sh
