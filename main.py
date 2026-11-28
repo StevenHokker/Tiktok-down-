@@ -19,6 +19,9 @@ register_predictions(client)
 from court import register_court
 register_court(client)
 
+from reputation import register_reputation
+register_reputation(client)
+
 TIKTOK_REGEX = re.compile(
     r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
     re.IGNORECASE
