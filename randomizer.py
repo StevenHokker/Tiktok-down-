@@ -5,6 +5,7 @@ import hashlib
 import os
 import threading
 from pathlib import Path
+from functools import lru_cache
 
 STATE_FILE = Path(__file__).with_name("randomizer_state.json")
 _LOCK = threading.RLock()
@@ -39,14 +40,19 @@ def _save(data):
     os.replace(temp, STATE_FILE)
 
 
+@lru_cache(maxsize=8192)
+def _cached_hash(raw):
+    return hashlib.sha256(
+        raw.encode("utf-8")
+    ).hexdigest()
+
+
 def _key(item, index):
     raw = json.dumps(
         item, ensure_ascii=False,
         sort_keys=True, default=str
     )
-    return hashlib.sha256(
-        raw.encode("utf-8")
-    ).hexdigest() + ":" + str(index)
+    return _cached_hash(raw) + ":" + str(index)
 
 
 def choice(category, items, chat_id=0):
@@ -59,6 +65,8 @@ def choice(category, items, chat_id=0):
         return items[0]
 
     ids = [_key(item, i) for i, item in enumerate(items)]
+    id_to_index = {identifier: i for i, identifier in enumerate(ids)}
+    ids_set = set(ids)
     key = f"{chat_id}:{category}"
 
     with _LOCK:
@@ -67,17 +75,19 @@ def choice(category, items, chat_id=0):
 
         remaining = [
             x for x in saved.get("remaining", [])
-            if x in ids
+            if x in ids_set
         ]
 
         seen = [
             x for x in saved.get("seen", [])
-            if x in ids
+            if x in ids_set
         ]
+
+        seen_set = set(seen)
 
         last = saved.get("last")
 
-        new_ids = [x for x in ids if x not in seen]
+        new_ids = [x for x in ids if x not in seen_set]
 
         if new_ids:
             random.shuffle(new_ids)
@@ -105,7 +115,7 @@ def choice(category, items, chat_id=0):
 
         _save(state)
 
-        return items[ids.index(selected)]
+        return items[id_to_index[selected]]
 
 
 def reset(category=None, chat_id=None):
