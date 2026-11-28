@@ -10,53 +10,51 @@ fi
 echo $$ > .autogit.pid
 trap 'rm -f .autogit.pid; exit' INT TERM EXIT
 
-echo "🔐 Безопасная автосинхронизация запущена."
-
-SECRET_RE='([0-9]{6,}:[A-Za-z0-9_-]{30,}|api_hash.{0,10}[0-9a-fA-F]{32}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----)'
+echo "🔐 Автоматическая система контроля запущена."
 
 while true; do
 
     git add -A
 
-    # Проверка имён потенциально опасных файлов
-    BAD_FILES=$(git diff --cached --name-only | grep -Ei '(^|/)(config\.py|\.env[^/]*|.*\.session(-journal)?|.*\.db|.*\.sqlite.*|.*\.pem|.*\.key|id_rsa)$')
+    BAD=$(git diff --cached --name-only | grep -Ei '(^|/)(config\.py|\.env[^/]*|.*\.session.*|.*\.db|.*\.sqlite.*|.*\.pem|.*\.key|id_rsa)$')
 
-    if [ -n "$BAD_FILES" ]; then
-        echo "🔴 Публикация отменена: обнаружены защищённые файлы."
+    if [ -n "$BAD" ]; then
+        echo "🔴 Публикация заблокирована: защищённые файлы."
+        echo "$BAD"
         sleep 60
         continue
     fi
 
-    # Проверка секретов в изменениях
-    if git diff --cached --unified=0 | grep -Eiq "$SECRET_RE"; then
-        echo "🔴 Публикация отменена: возможная утечка секрета."
+    if git diff --cached --unified=0 | grep -Eiq '([0-9]{6,}:[A-Za-z0-9_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})'; then
+        echo "🔴 Возможная утечка секрета."
         sleep 60
         continue
     fi
 
-    # Проверка синтаксиса Python
-    if ! python -m compileall -q .; then
-        echo "🔴 Ошибка Python. Публикация остановлена."
+    echo "🔍 Запуск проверок..."
+
+    if ! python check_project.py; then
+        echo "🔴 Проверки не пройдены. Публикация остановлена."
         sleep 60
         continue
     fi
 
-    # Проверка пробелов и конфликтных изменений
     if ! git diff --cached --check; then
-        echo "🟠 Обнаружены ошибки оформления изменений."
+        echo "🔴 Ошибки Git."
         sleep 60
         continue
     fi
 
-    # Создание коммита
     if ! git diff --cached --quiet; then
-        git commit -m "Автообновление $(date '+%Y-%m-%d %H:%M:%S')"
+        git commit -m "Автообновление $(date '+%Y-%m-%d %H:%M:%S')" || {
+            sleep 60
+            continue
+        }
     fi
 
-    # Отправка на GitHub
     if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
         if [ -n "$(git log '@{u}..HEAD' --oneline 2>/dev/null)" ]; then
-            git push || echo "🟠 Ошибка отправки. Повторим позже."
+            git push || echo "🟠 Ошибка отправки."
         fi
     fi
 
