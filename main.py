@@ -10,6 +10,130 @@ from downloader import download_video, download_photos
 
 client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
 
+# WHITELIST_SYSTEM_V2
+import sqlite3
+import inspect
+from types import MethodType
+
+WHITELIST_DB = Path(__file__).with_name("whitelist.db")
+OWNER_ID = None
+
+def whitelist_init():
+    with sqlite3.connect(WHITELIST_DB) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS allowed_chats (
+                chat_id INTEGER PRIMARY KEY,
+                added_at INTEGER NOT NULL
+            )
+        """)
+
+def chat_allowed(chat_id):
+    if chat_id is None:
+        return False
+
+    with sqlite3.connect(WHITELIST_DB) as db:
+        return db.execute(
+            "SELECT 1 FROM allowed_chats WHERE chat_id=?",
+            (chat_id,)
+        ).fetchone() is not None
+
+whitelist_init()
+
+_original_add_event_handler = client.add_event_handler
+
+async def _whitelist_dispatch(callback, event):
+    text = (getattr(event, "raw_text", "") or "").strip()
+    command = text.split("@", 1)[0]
+
+    management = command in (
+        "/addchat", "/removechat", "/chats"
+    )
+
+    if management and event.sender_id == OWNER_ID:
+        return
+
+    if not chat_allowed(event.chat_id):
+        return
+
+    result = callback(event)
+
+    if inspect.isawaitable(result):
+        await result
+
+def _protected_add_event_handler(self, callback, event=None):
+    async def protected(event_obj):
+        await _whitelist_dispatch(callback, event_obj)
+
+    protected.__name__ = getattr(
+        callback, "__name__", "protected_handler"
+    )
+
+    return _original_add_event_handler(protected, event)
+
+client.add_event_handler = MethodType(
+    _protected_add_event_handler, client
+)
+
+async def whitelist_commands(event):
+    if event.sender_id != OWNER_ID:
+        return
+
+    command = (event.raw_text or "").strip().split("@", 1)[0]
+
+    if command == "/addchat":
+        with sqlite3.connect(WHITELIST_DB) as db:
+            db.execute("""
+                INSERT OR IGNORE INTO allowed_chats
+                (chat_id, added_at)
+                VALUES (?, strftime('%s','now'))
+            """, (event.chat_id,))
+
+        await event.reply(
+            f"✅ Чат добавлен в белый список.\n"
+            f"🆔 ID: {event.chat_id}"
+        )
+
+    elif command == "/removechat":
+        with sqlite3.connect(WHITELIST_DB) as db:
+            cursor = db.execute(
+                "DELETE FROM allowed_chats WHERE chat_id=?",
+                (event.chat_id,)
+            )
+
+        if cursor.rowcount:
+            await event.reply("🗑 Чат удалён из белого списка.")
+        else:
+            await event.reply("ℹ️ Чата нет в белом списке.")
+
+    elif command == "/chats":
+        with sqlite3.connect(WHITELIST_DB) as db:
+            rows = db.execute("""
+                SELECT chat_id FROM allowed_chats
+                ORDER BY added_at
+            """).fetchall()
+
+        if not rows:
+            await event.reply("📭 Белый список пуст.")
+            return
+
+        lines = [
+            "🔐 БЕЛЫЙ СПИСОК ЧАТОВ",
+            "━━━━━━━━━━━━━━"
+        ]
+
+        for i, row in enumerate(rows, 1):
+            lines.append(f"{i}. {row[0]}")
+
+        await event.reply("\n".join(lines))
+
+_original_add_event_handler(
+    whitelist_commands,
+    events.NewMessage(
+        pattern=r"^/(?:addchat|removechat|chats)(?:@\w+)?$"
+    )
+)
+# END WHITELIST_SYSTEM_V2
+
 from pidor import register_pidor
 register_pidor(client)
 
@@ -124,7 +248,9 @@ async def handle_message(event):
 
 
 async def main():
+    global OWNER_ID
     await client.start()
+    OWNER_ID = (await client.get_me()).id
 
     me = await client.get_me()
 
