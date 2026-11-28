@@ -94,9 +94,6 @@
   },
   "-5232866805:predictions.levels": {
     "remaining": [
-      "fbebc18a697a4bb4f21f06b36b51ec0d203f5bc46cdc936d50720055a2883e50:0",
-      "4d4cfb2115aca8c2004d5d13064eae849ebf5b6ae2b1153bb0aba67c1c6c5121:9",
-      "25fe851c156a714cb6471f2b780b1212ab081bfbeeccc520cec40b017e96cb78:2",
       "2b0817cad1baff77ec2437f96c2afc29eec843c8ce2078c50cce7908717ce6d4:3"
     ],
     "seen": [
@@ -111,7 +108,7 @@
       "ee8e5c5815e0cffe1d124ab6a3b0683e8569ae5b27cfe841807d69df95cdd641:8",
       "4d4cfb2115aca8c2004d5d13064eae849ebf5b6ae2b1153bb0aba67c1c6c5121:9"
     ],
-    "last": "844e06fbdd1a04d48c0d6e82b55168610054b75605a14db61f28e85d00eab0c0:6"
+    "last": "25fe851c156a714cb6471f2b780b1212ab081bfbeeccc520cec40b017e96cb78:2"
   },
   "-5232866805:predictions.items.АДСКАЯ": {
     "remaining": [
@@ -181,7 +178,6 @@
   },
   "-5232866805:predictions.items.УДАЧНАЯ": {
     "remaining": [
-      "cb4732c2253661d0ab732198513eee22dc0c1dd5346f4c0d5f46ad6db8f4cd68:11",
       "286a9759326a4159c037fa92ff2868707036c0625f341e5c7792b1f2ccb827b6:7",
       "c45c0cc035c677deaa4dd03cc76efe9742bc2bd05cb83da3f0965dfbb3616b1d:13",
       "69a28d076cfca7c61f018e693aaac88eef5fc02486c8d8b52a830ba8eeef488e:9",
@@ -211,7 +207,7 @@
       "56e4df5ff19256d4469da759498a4601206c2368ded5c2ea9918cf3e22db6dad:4",
       "6d0b550ad0cd9435f7a55be9746a59c36e68c586fe872ad3ed72d2abb59ea101:12"
     ],
-    "last": "70bab54105ddb5c96b5bfac943bc78fd98540fdec52b18c9b559c12201d8a266:3"
+    "last": "cb4732c2253661d0ab732198513eee22dc0c1dd5346f4c0d5f46ad6db8f4cd68:11"
   },
   "-5232866805:predictions.items.КОШМАРНАЯ": {
     "remaining": [
@@ -381,7 +377,6 @@
   },
   "-5232866805:predictions.items.РОЗОВАЯ": {
     "remaining": [
-      "240cbeec3eb2573b1a22218bc828a38faf9c461ba65340ff21a30565079926f6:9",
       "4752540df2daae0257f5d4c53b2798d9709ac6baf3b4752bbfa93c162ae01b4c:11",
       "d8cccc4744290b61a4c1936e245cd5d2143ebe92cde5e6eff9803c1fc4099325:8",
       "22e5db2f9b6b2df10bb3031f952dbddc1fbcc1270ccaad25a66d6cb549436bf6:5",
@@ -411,11 +406,10 @@
       "2bf93141508b0ea96b23ccd4154fcc3bac9ac37e85ef724e2af1e9855bbde114:1",
       "f6ebfbc1b6ac717c9705e1c8b9aaa2e3a7334da8df8ef203b6a505845394b2c7:2"
     ],
-    "last": "2019e822aba23b166f312815ac1f0b3f34681331b0d880a6dabb0bac42ed9c76:10"
+    "last": "240cbeec3eb2573b1a22218bc828a38faf9c461ba65340ff21a30565079926f6:9"
   },
   "-5232866805:predictions.items.АБСОЛЮТНЫЙ АД": {
     "remaining": [
-      "4b87996f5f77570aeadd25d14c591e2e4bc1a7c34df3231b57686a4501b13e7a:5",
       "184bb9a27a7346ce0759b7d20490a3e0b4d847d936c2cd1099ed47a69bb6ec2a:12",
       "de698f15a31cd8e52aa5940dcfa57419ce3bc33e67e5e963341d440bef24043a:2",
       "00a9483e5ab0a9a60cba810c0e7c8631a452e9ac98f3f900521fa6d6f6091958:6",
@@ -445,6 +439,6 @@
       "d410598ab4d4acfabd7a60fa98b44bb52df8ba6c817c2dcedbef2d0011728adb:10",
       "d7d9365c76275a92035b3123020c040ff7f41de99c410aba17a76be6a8982c6e:9"
     ],
-    "last": "50f9a7e00f447c41dae0e4dc53e70825d4d9fce01d41cfbae23a111618f7a4d4:1"
+    "last": "4b87996f5f77570aeadd25d14c591e2e4bc1a7c34df3231b57686a4501b13e7a:5"
   }
 }
