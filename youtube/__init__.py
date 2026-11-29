@@ -44,7 +44,7 @@ def download_youtube(url, height, progress_queue):
         "--progress",
         "--progress-template",
         "download:%(progress)j",
-        "--concurrent-fragments", "8",
+        "--concurrent-fragments", "12",
         "--retries", "3",
         "--fragment-retries", "3",
         "--file-access-retries", "3",
