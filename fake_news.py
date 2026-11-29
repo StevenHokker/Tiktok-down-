@@ -50,6 +50,7 @@ PARTICIPANT_DETAILS = {
     for i, item in enumerate(PARTIES)
 }
 
+motive_details = globals().get("motive_details", {})
 MOTIVE_DETAILS = motive_details
 
 
