@@ -10,7 +10,7 @@ import urllib.error
 
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
-from downloader import download_video, download_photos
+from tiktok.downloader import download_video, download_photos
 from youtube import download_youtube
 
 client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
@@ -36,10 +36,10 @@ register_treat(client)
 from fake_news import register_fake_news
 register_fake_news(client)
 
-from tiktok_handler import install_tiktok_handler
+from tiktok.handler import install_tiktok_handler
 _tiktok_runtime = install_tiktok_handler(client, download_video, download_photos)
 
-from youtube_handler import install_youtube_handler
+from youtube import install_youtube_handler
 _youtube_runtime = install_youtube_handler(client, download_youtube)
 
 
@@ -94,7 +94,7 @@ async def main():
 
     modules = [
         ("Основное ядро", "main"),
-        ("TikTok: видео и фото", "downloader"),
+        ("TikTok: видео и фото", "tiktok.downloader"),
         ("YouTube: скачивание", "youtube"),
         ("Генератор случайных значений", "randomizer"),
         ("Выбор участника дня", "pidor"),
