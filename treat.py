@@ -134,15 +134,15 @@ def register_treat(client):
 
         if treat == "💩 кусок говна":
             await event.reply(
-                f"🎁 {mention}, тебя угостили!\\n\\n"
-                "Лови кусок говна 💩\\n\\n"
+                f"🎁 {mention}, тебя угостили!\n\n"
+                "Лови кусок говна 💩\n\n"
                 "Ну ты и лох ебаный, конечно 😂",
                 parse_mode="html"
             )
         else:
             await event.reply(
-                f"🎁 {mention}, тебя угощают!\\n\\n"
-                f"Лови {treat}!\\n\\n"
+                f"🎁 {mention}, тебя угощают!\n\n"
+                f"Лови {treat}!\n\n"
                 "Приятного аппетита! 😋",
                 parse_mode="html"
             )
