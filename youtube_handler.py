@@ -1,1 +1,0 @@
-from youtube.handler import install_youtube_handler
