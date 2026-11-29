@@ -1,8 +1,7 @@
-import random
 import html
 
 from telethon import events
-from randomizer import choice as no_repeat_choice
+from randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 LEVELS = [
     ("РОЗОВАЯ", 5, [
@@ -270,12 +269,14 @@ def register_predictions(client):
                         await event.respond("⚠️ Укажи число от 1 до 10.")
                         return
 
-                    users = random.sample(
+                    users = randomizer_sample(
+                        "predictions.recipients",
                         participants,
-                        min(count, len(participants))
+                        min(count, len(participants)),
+                        event.chat_id
                     )
                 else:
-                    users = [random.choice(participants)]
+                    users = [no_repeat_choice("predictions.recipient", participants, event.chat_id)]
 
             results = []
 

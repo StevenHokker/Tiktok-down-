@@ -145,3 +145,73 @@ def remaining(category, items, chat_id=0):
         state = _load()
         saved = state.get(f"{chat_id}:{category}", {})
         return len(saved.get("remaining", []))
+
+
+def sample(category, items, k, chat_id=0):
+    """Выбирает k разных элементов с общей историей."""
+    items = list(items)
+
+    if k < 0 or k > len(items):
+        raise ValueError("Некорректный размер выборки")
+    if k == 0:
+        return []
+    if k == 1:
+        return [choice(category, items, chat_id)]
+
+    ids = [_key(item, i) for i, item in enumerate(items)]
+    id_to_index = {identifier: i for i, identifier in enumerate(ids)}
+    ids_set = set(ids)
+    key = f"{chat_id}:{category}"
+    selected = []
+
+    with _LOCK:
+        state = _load()
+        saved = state.get(key, {})
+
+        remaining = [
+            x for x in saved.get("remaining", [])
+            if x in ids_set
+        ]
+
+        seen = [
+            x for x in saved.get("seen", [])
+            if x in ids_set
+        ]
+
+        seen_set = set(seen)
+        last = saved.get("last")
+
+        new_ids = [x for x in ids if x not in seen_set]
+
+        if new_ids:
+            random.shuffle(new_ids)
+            remaining.extend(new_ids)
+            seen.extend(new_ids)
+
+        for _ in range(k):
+            available = [x for x in remaining if x not in selected]
+
+            if not available:
+                remaining = [x for x in ids if x not in selected]
+                random.shuffle(remaining)
+
+                if len(remaining) > 1 and remaining[0] == last:
+                    remaining[0], remaining[1] = remaining[1], remaining[0]
+
+                seen = ids.copy()
+                available = remaining
+
+            picked = available[0]
+            remaining.remove(picked)
+            selected.append(picked)
+            last = picked
+
+        state[key] = {
+            "remaining": remaining,
+            "seen": seen,
+            "last": last
+        }
+
+        _save(state)
+
+    return [items[id_to_index[x]] for x in selected]

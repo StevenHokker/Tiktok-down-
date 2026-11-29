@@ -1,7 +1,6 @@
 from pathlib import Path
 import os
 import re
-import random
 import asyncio
 import shutil
 import urllib.request

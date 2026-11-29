@@ -1,4 +1,3 @@
-import random
 import asyncio
 import html
 
@@ -500,7 +499,7 @@ def register_pidor(client):
                 await event.respond("Некого номинировать.")
                 return
 
-            winner = random.choice(participants)
+            winner = no_repeat_choice("pidor.winner", participants, event.chat_id)
 
             allowed, remaining = claim_pidor_day(event.chat_id)
 

@@ -2,7 +2,6 @@ import re
 import html
 import unicodedata
 import json
-import random
 import asyncio
 from pathlib import Path
 from urllib.parse import urljoin
@@ -11,7 +10,7 @@ import requests
 from bs4 import BeautifulSoup
 from telethon import events
 from telethon.utils import get_display_name
-from randomizer import choice as no_repeat_choice
+from randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 
 CATALOG_URL = "https://infocodex.ru/kodeksy/code.php?c=uk-rf"
@@ -265,7 +264,7 @@ def register_court(client):
                 await event.respond("⚖️ Недостаточно участников для суда.")
                 return
 
-            prosecutor_user, lawyer_user = random.sample(participants, 2)
+            prosecutor_user, lawyer_user = randomizer_sample("court.participants", participants, 2, event.chat_id)
 
             def load_case():
                 data = load_catalog()
@@ -273,7 +272,7 @@ def register_court(client):
 
             article = await asyncio.to_thread(load_case)
 
-            guilty = random.choice([True, False])
+            guilty = no_repeat_choice("court.verdict", [True, False], event.chat_id)
             prosecutor, lawyer, verdict = get_speeches(guilty, event.chat_id)
 
             title = re.sub(
