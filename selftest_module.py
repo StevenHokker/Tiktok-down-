@@ -33,6 +33,7 @@ async def selftest_command(event):
     excluded = {
         "main", "config", "check_project",
         "remove_status", "update_diagnostics",
+        "install_structure",
     }
     modules = sorted(
         file.stem
