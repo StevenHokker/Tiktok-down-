@@ -52,3 +52,9 @@ treat.py.bak*
 main.py.bak*
 predictions.py.bak*
 treat.py.bak*
+
+# Локальные скрипты обновления и архивы резервных копий
+update_diagnostics.py
+*.tar.gz
+*.tar
+*.zip
