@@ -223,42 +223,6 @@ def command_is_denied(chat_id, command):
 
 command_rights_init()
 
-with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS user_command_rights (
-            chat_id INTEGER NOT NULL,
-            user_id INTEGER NOT NULL,
-            command TEXT NOT NULL,
-            mode TEXT NOT NULL CHECK(mode IN ('allow','deny')),
-            PRIMARY KEY (chat_id, user_id, command)
-        )
-    """)
-
-def command_is_denied_for_user(chat_id, user_id, command):
-    command = normalize_command(command)
-    if not command:
-        return False
-
-    # Служебные команды нельзя разрешать обычным участникам.
-    if command in {
-        "/diagnostics", "/selftest",
-        "/addchat", "/removechat", "/chats",
-        "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset",
-    }:
-        return True
-
-    if user_id is not None:
-        with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
-            row = db.execute(
-                "SELECT mode FROM user_command_rights "
-                "WHERE chat_id=? AND user_id=? AND command=?",
-                (chat_id, user_id, command)
-            ).fetchone()
-        if row is not None:
-            return row[0] == "deny"
-
-    return command_is_denied(chat_id, command)
-
 # END COMMAND_RIGHTS_SYSTEM_V1
 
 from denial_module import send_denial
@@ -288,9 +252,7 @@ async def _whitelist_dispatch(callback, event):
         "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset"
     }
 
-    restricted = command_is_denied_for_user(
-        event.chat_id, getattr(event, 'sender_id', None), command
-    )
+    restricted = command_is_denied(event.chat_id, command)
 
     if (management or restricted) and not is_owner_event(event):
         await send_denial(event, randomizer_choice)
