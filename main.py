@@ -302,7 +302,7 @@ async def whitelist_commands(event):
     if not is_owner_event(event):
         return
 
-    command = (event.raw_text or "").strip().split("@", 1)[0]
+    command = (event.raw_text or "").strip().split(maxsplit=1)[0].split("@", 1)[0]
 
     if command == "/addchat":
         with sqlite3.connect(WHITELIST_DB) as db:
@@ -324,7 +324,7 @@ async def whitelist_commands(event):
         try:
             target_id = int(parts[1]) if len(parts) > 1 else event.chat_id
         except ValueError:
-            await event.reply("❌ Укажи корректный ID чата.")
+            await event.reply("❌ Неверный ID чата.")
             return
 
         with sqlite3.connect(WHITELIST_DB) as db:
@@ -341,7 +341,7 @@ async def whitelist_commands(event):
             )
         else:
             await event.reply(
-                f"ℹ️ Чат {target_id} отсутствует в белом списке."
+                f"ℹ️ Чат {target_id} не найден в белом списке."
             )
 
     elif command == "/chats":
@@ -544,7 +544,7 @@ _original_add_event_handler(
 _original_add_event_handler(
     whitelist_commands,
     events.NewMessage(
-        pattern=r"^/(?:addchat|removechat|chats)(?:@\w+)?$"
+        pattern=r"^/(?:addchat|chats)(?:@\w+)?$|^/removechat(?:@\w+)?(?:\s+-?\d+)?$"
     )
 )
 # END WHITELIST_SYSTEM_V2
