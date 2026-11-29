@@ -113,6 +113,11 @@ def register_treat(client):
             event.chat_id
         )
 
+        try:
+            target = await client.get_entity(target.id)
+        except Exception:
+            pass
+
         name = (
             getattr(target, "first_name", None)
             or getattr(target, "username", None)
