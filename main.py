@@ -941,7 +941,16 @@ async def handle_youtube_download(event):
 
 
 
+
 # STATUS_MONITOR_V1
+
+import sys
+import time
+import platform
+import shutil
+import importlib.metadata
+
+STATUS_STARTED = time.monotonic()
 
 STATUS_MODULES = [
     "main.py",
@@ -959,77 +968,170 @@ STATUS_DATABASES = [
     "whitelist.db",
     "command_rights.db",
     "reputation.db",
+    "pidor_cooldowns.db",
+]
+
+STATUS_JSON = [
+    "randomizer_state.json",
+    "criminal_code_cache.json",
 ]
 
 async def status_command(event):
     if not is_owner_event(event):
         return
 
-    lines = ["⚙️ СОСТОЯНИЕ ЮЗЕРБОТА", ""]
+    root = Path(__file__).parent
+    lines = ["⚰️ МОНИТОРИНГ ЮЗЕРБОТА", "━━━━━━━━━━━━━━━━━━"]
 
-    # Telegram
+    # Аккаунт Telegram
     try:
-        connected = client.is_connected()
-        lines.append(
-            f"{'🟢' if connected else '🔴'} Telegram: "
-            f"{'подключён' if connected else 'отключён'}"
-        )
+        me = await client.get_me()
+        lines.extend([
+            "",
+            "👤 АККАУНТ",
+            f"Имя: {me.first_name or 'Неизвестно'}",
+            f"ID: {me.id}",
+            f"Username: @{me.username}" if me.username else "Username: отсутствует",
+            f"Telegram: {'🟢 Подключён' if client.is_connected() else '🔴 Отключён'}",
+        ])
+    except Exception as e:
+        lines.append(f"🔴 Аккаунт: {str(e)[:100]}")
+
+    # Время работы
+    seconds = int(time.monotonic() - STATUS_STARTED)
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+
+    lines.extend([
+        "",
+        "⏱ РАБОТА",
+        f"Время работы: {days}д {hours}ч {minutes}м {seconds}с",
+        f"Python: {platform.python_version()}",
+        f"Система: {platform.system()} {platform.release()}",
+    ])
+
+    # Telethon
+    try:
+        version = importlib.metadata.version("Telethon")
+        lines.append(f"Telethon: {version}")
     except Exception:
-        lines.append("🔴 Telegram: ошибка проверки")
+        lines.append("Telethon: версия неизвестна")
 
-    # Uptime
-    if START_TIME:
-        seconds = int(time.monotonic() - START_TIME)
-        days, seconds = divmod(seconds, 86400)
-        hours, seconds = divmod(seconds, 3600)
-        minutes, seconds = divmod(seconds, 60)
-
-        uptime = (
-            f"{days}д {hours}ч {minutes}м"
-            if days else f"{hours}ч {minutes}м {seconds}с"
-        )
-        lines.append(f"⏱ Время работы: {uptime}")
-
-    # Modules
+    # Модули
     lines.extend(["", "📦 МОДУЛИ"])
 
     for name in STATUS_MODULES:
-        exists = Path(__file__).with_name(name).is_file()
-        lines.append(
-            f"{'🟢' if exists else '🔴'} {name}: "
-            f"{'найден' if exists else 'отсутствует'}"
-        )
+        path = root / name
 
-    # Databases
+        if path.exists():
+            size = path.stat().st_size / 1024
+            lines.append(f"🟢 {name} ({size:.1f} KB)")
+        else:
+            lines.append(f"🔴 {name}: отсутствует")
+
+    # Базы данных
     lines.extend(["", "💾 БАЗЫ ДАННЫХ"])
 
     for name in STATUS_DATABASES:
-        path = Path(__file__).with_name(name)
+        path = root / name
 
         if not path.exists():
-            lines.append(f"⚪ {name}: ещё не создана")
+            lines.append(f"⚪ {name}: не создана")
             continue
 
         try:
-            with sqlite3.connect(path, timeout=3) as db:
+            with sqlite3.connect(
+                f"file:{path}?mode=ro",
+                uri=True,
+                timeout=3
+            ) as db:
                 result = db.execute(
                     "PRAGMA quick_check"
                 ).fetchone()[0]
 
-            ok = result == "ok"
-            lines.append(
-                f"{'🟢' if ok else '🔴'} {name}: "
-                f"{'исправна' if ok else 'ошибка'}"
-            )
-        except Exception:
+            size = path.stat().st_size / 1024
+
+            if result == "ok":
+                lines.append(
+                    f"🟢 {name}: исправна ({size:.1f} KB)"
+                )
+            else:
+                lines.append(f"🔴 {name}: {result}")
+
+        except Exception as e:
             lines.append(f"🔴 {name}: ошибка проверки")
 
+    # JSON-файлы
+    lines.extend(["", "📄 ФАЙЛЫ СОСТОЯНИЯ"])
+
+    for name in STATUS_JSON:
+        path = root / name
+
+        if path.exists():
+            size = path.stat().st_size / 1024
+            lines.append(f"🟢 {name} ({size:.1f} KB)")
+        else:
+            lines.append(f"⚪ {name}: отсутствует")
+
     # Randomizer
-    randomizer_file = Path(__file__).with_name("randomizer.py")
+    try:
+        import randomizer
+
+        state_path = getattr(
+            randomizer, "STATE_FILE", None
+        )
+
+        lines.extend([
+            "",
+            "🎲 RANDOMIZER",
+            "🟢 Модуль импортирован",
+            f"Файл состояния: {'найден' if state_path and Path(state_path).exists() else 'не найден'}",
+        ])
+
+    except Exception as e:
+        lines.extend([
+            "",
+            "🎲 RANDOMIZER",
+            f"🔴 Ошибка: {str(e)[:100]}",
+        ])
+
+    # Диск
+    try:
+        disk = shutil.disk_usage(root)
+
+        total = disk.total / (1024 ** 3)
+        free = disk.free / (1024 ** 3)
+        used = (disk.used / disk.total) * 100
+
+        lines.extend([
+            "",
+            "📱 ПАМЯТЬ УСТРОЙСТВА",
+            f"Всего: {total:.1f} GB",
+            f"Свободно: {free:.1f} GB",
+            f"Использовано: {used:.1f}%",
+        ])
+
+    except Exception:
+        pass
+
+    # Оперативная память Android/Linux
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    memory = int(line.split()[1]) / 1024
+                    lines.append(
+                        f"ОЗУ процесса: {memory:.1f} MB"
+                    )
+                    break
+    except Exception:
+        pass
+
     lines.extend([
         "",
-        f"{'🟢' if randomizer_file.exists() else '🔴'} "
-        f"Randomizer: {'доступен' if randomizer_file.exists() else 'не найден'}"
+        "━━━━━━━━━━━━━━━━━━",
+        "⚰️ Мониторинг завершён."
     ])
 
     await event.reply("\n".join(lines))
@@ -1041,6 +1143,7 @@ client.add_event_handler(
 )
 
 # END STATUS_MONITOR_V1
+
 
 
 async def main():
