@@ -120,7 +120,7 @@ async def diagnostics_command(event):
 
         check(True, f"Аккаунт: {me.first_name}")
         check(
-            OWNER_ID is not None and me.id == OWNER_ID,
+            _get_owner_id() is not None and me.id == _get_owner_id(),
             "ID владельца совпадает"
         )
 
@@ -513,7 +513,7 @@ async def diagnostics_command(event):
     section("┏ 🛡 БЕЗОПАСНОСТЬ")
 
     check(
-        OWNER_ID is not None,
+        _get_owner_id() is not None,
         "OWNER_ID определён"
     )
 
@@ -731,6 +731,7 @@ async def diagnostics_command(event):
 def register_diagnostics(client, add_handler, owner_check, main_namespace):
     # Сохраняем доступ к существующим функциям и переменным проекта.
     globals().update(main_namespace)
+    globals()["_get_owner_id"] = lambda: main_namespace.get("OWNER_ID")
     globals()["is_owner_event"] = owner_check
 
     add_handler(
