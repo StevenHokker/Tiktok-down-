@@ -1,1 +1,0 @@
-from tiktok.handler import install_tiktok_handler
