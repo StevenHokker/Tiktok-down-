@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import re
 import asyncio
+import time
 import shutil
 import urllib.request
 import urllib.parse
@@ -22,6 +23,7 @@ from types import MethodType
 
 WHITELIST_DB = Path(__file__).with_name("whitelist.db")
 OWNER_ID = None
+START_TIME = None
 
 def whitelist_init():
     with sqlite3.connect(WHITELIST_DB) as db:
@@ -937,8 +939,113 @@ async def handle_youtube_download(event):
 # END YOUTUBE_PROGRESS_V3
 
 
+
+
+# STATUS_MONITOR_V1
+
+STATUS_MODULES = [
+    "main.py",
+    "downloader.py",
+    "youtube.py",
+    "randomizer.py",
+    "pidor.py",
+    "predictions.py",
+    "court.py",
+    "reputation.py",
+    "treat.py",
+]
+
+STATUS_DATABASES = [
+    "whitelist.db",
+    "command_rights.db",
+    "reputation.db",
+]
+
+async def status_command(event):
+    if not is_owner_event(event):
+        return
+
+    lines = ["⚙️ СОСТОЯНИЕ ЮЗЕРБОТА", ""]
+
+    # Telegram
+    try:
+        connected = client.is_connected()
+        lines.append(
+            f"{'🟢' if connected else '🔴'} Telegram: "
+            f"{'подключён' if connected else 'отключён'}"
+        )
+    except Exception:
+        lines.append("🔴 Telegram: ошибка проверки")
+
+    # Uptime
+    if START_TIME:
+        seconds = int(time.monotonic() - START_TIME)
+        days, seconds = divmod(seconds, 86400)
+        hours, seconds = divmod(seconds, 3600)
+        minutes, seconds = divmod(seconds, 60)
+
+        uptime = (
+            f"{days}д {hours}ч {minutes}м"
+            if days else f"{hours}ч {minutes}м {seconds}с"
+        )
+        lines.append(f"⏱ Время работы: {uptime}")
+
+    # Modules
+    lines.extend(["", "📦 МОДУЛИ"])
+
+    for name in STATUS_MODULES:
+        exists = Path(__file__).with_name(name).is_file()
+        lines.append(
+            f"{'🟢' if exists else '🔴'} {name}: "
+            f"{'найден' if exists else 'отсутствует'}"
+        )
+
+    # Databases
+    lines.extend(["", "💾 БАЗЫ ДАННЫХ"])
+
+    for name in STATUS_DATABASES:
+        path = Path(__file__).with_name(name)
+
+        if not path.exists():
+            lines.append(f"⚪ {name}: ещё не создана")
+            continue
+
+        try:
+            with sqlite3.connect(path, timeout=3) as db:
+                result = db.execute(
+                    "PRAGMA quick_check"
+                ).fetchone()[0]
+
+            ok = result == "ok"
+            lines.append(
+                f"{'🟢' if ok else '🔴'} {name}: "
+                f"{'исправна' if ok else 'ошибка'}"
+            )
+        except Exception:
+            lines.append(f"🔴 {name}: ошибка проверки")
+
+    # Randomizer
+    randomizer_file = Path(__file__).with_name("randomizer.py")
+    lines.extend([
+        "",
+        f"{'🟢' if randomizer_file.exists() else '🔴'} "
+        f"Randomizer: {'доступен' if randomizer_file.exists() else 'не найден'}"
+    ])
+
+    await event.reply("\n".join(lines))
+
+
+client.add_event_handler(
+    status_command,
+    events.NewMessage(pattern=r"^/status(?:@\w+)?$")
+)
+
+# END STATUS_MONITOR_V1
+
+
 async def main():
-    global OWNER_ID
+    global OWNER_ID, START_TIME
+    START_TIME = time.monotonic()
     await client.start()
     OWNER_ID = (await client.get_me()).id
 
