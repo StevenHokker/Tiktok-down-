@@ -1137,9 +1137,13 @@ async def status_command(event):
     await event.reply("\n".join(lines))
 
 
-client.add_event_handler(
+_original_add_event_handler(
     status_command,
-    events.NewMessage(pattern=r"^/status(?:@\w+)?$")
+    events.NewMessage(
+        incoming=True,
+        outgoing=True,
+        pattern=r"^/status(?:@\w+)?$"
+    )
 )
 
 # END STATUS_MONITOR_V1
