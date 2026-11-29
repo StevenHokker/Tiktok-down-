@@ -238,7 +238,7 @@ async def _whitelist_dispatch(callback, event):
 
     # Вне белого списка разрешаем только скачивание TikTok.
     # handle_message — обработчик TikTok.
-    if callback_name != "handle_message":
+    if callback_name not in ("handle_message", "diagnostics_command", "selftest_command"):
         if not chat_allowed(event.chat_id):
             return
 
