@@ -64,7 +64,8 @@ RESTRICTED_COMMANDS = {
     "/судьба",
     "/апокалипсис",
     "/проклятие",
-}
+
+    "/download",}
 
 # COMMAND_RIGHTS_SYSTEM_V1
 
@@ -84,6 +85,74 @@ KNOWN_COMMANDS = {
     "/chats",
     "/download",
 }
+
+
+# AUTO COMMAND DISCOVERY
+
+def discover_event_commands(event):
+    """Извлекает все slash-команды из regex обработчика."""
+
+    pattern = getattr(event, "pattern", None)
+
+    if pattern is None:
+        return set()
+
+    regex = getattr(pattern, "__self__", None)
+    source = getattr(regex, "pattern", None)
+
+    if source is None:
+        source = getattr(pattern, "pattern", None)
+
+    if not source:
+        return set()
+
+    if isinstance(source, bytes):
+        source = source.decode("utf-8", errors="ignore")
+
+    found = set()
+
+    for match in re.finditer("/", source):
+        tail = source[match.end():]
+
+        # Группы: /(?:команда1|команда2|команда3)
+        if tail.startswith("(?:"):
+            closing = tail.find(")")
+
+            if closing == -1:
+                continue
+
+            group = tail[3:closing]
+
+            for part in group.split("|"):
+                name = re.match(
+                    r"^([A-Za-zА-Яа-яЁё0-9_]+)",
+                    part
+                )
+
+                if name:
+                    found.add("/" + name.group(1).lower())
+
+        else:
+            name = re.match(
+                r"^([A-Za-zА-Яа-яЁё0-9_]+)",
+                tail
+            )
+
+            if name:
+                found.add("/" + name.group(1).lower())
+
+    return found
+
+
+def update_known_commands(event):
+    KNOWN_COMMANDS.update(
+        discover_event_commands(event)
+    )
+
+
+def refresh_known_commands():
+    return set(KNOWN_COMMANDS)
+
 
 COMMAND_DESCRIPTIONS = {
     "/pidor": "Выбор главного пидора",
@@ -113,15 +182,32 @@ def command_rights_init():
         """)
 
 
+def normalize_command(command):
+    """Приводит команду к единому виду для проверки прав."""
+    command = (command or "").strip().split()[0] if command else ""
+    return "/" + command.lstrip("/").split("@", 1)[0].lower() if command else ""
+
+
+def is_owner_event(event):
+    # Исходящие сообщения userbot принадлежат владельцу.
+    return bool(getattr(event, "out", False)) or event.sender_id == OWNER_ID
+
+
 def command_is_denied(chat_id, command):
-    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+    command = normalize_command(command)
+    if not command:
+        return False
+
+    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+        db.execute("PRAGMA busy_timeout=10000")
         row = db.execute(
             "SELECT mode FROM command_rights "
             "WHERE chat_id=? AND command=?",
             (chat_id, command)
         ).fetchone()
 
-    if row:
+    # Явное allow/deny имеет приоритет над стандартными правами.
+    if row is not None:
         return row[0] == "deny"
 
     return command in RESTRICTED_COMMANDS
@@ -143,6 +229,14 @@ DENIED_EVENTS = set()
 
 
 async def _whitelist_dispatch(callback, event):
+    callback_name = getattr(callback, "__name__", "")
+
+    # Вне белого списка разрешаем только скачивание TikTok.
+    # handle_message — обработчик TikTok.
+    if callback_name != "handle_message":
+        if not chat_allowed(event.chat_id):
+            return
+
     text = (getattr(event, "raw_text", "") or "").strip()
     parts = text.split()
 
@@ -155,7 +249,7 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = command_is_denied(event.chat_id, command)
 
-    if (management or restricted) and event.sender_id != OWNER_ID:
+    if (management or restricted) and not is_owner_event(event):
         event_key = (event.chat_id, event.id)
 
         if event_key not in DENIED_EVENTS:
@@ -175,11 +269,6 @@ async def _whitelist_dispatch(callback, event):
 
         return
 
-    # Скачивание TikTok работает во всех чатах
-    if getattr(callback, "__name__", "") != "handle_message":
-        if not chat_allowed(event.chat_id):
-            return
-
     result = callback(event)
 
     if inspect.isawaitable(result):
@@ -187,6 +276,11 @@ async def _whitelist_dispatch(callback, event):
 
 
 def _protected_add_event_handler(self, callback, event=None):
+
+    # Автоматически регистрируем команды модуля
+    if event is not None:
+        update_known_commands(event)
+
     async def protected(event_obj):
         await _whitelist_dispatch(callback, event_obj)
 
@@ -200,10 +294,13 @@ client.add_event_handler = MethodType(
     _protected_add_event_handler, client
 )
 
+# =====================================
+
+
 async def whitelist_commands(event):
     # Отказ не отправляем здесь:
     # его централизованно обрабатывает _whitelist_dispatch.
-    if event.sender_id != OWNER_ID:
+    if not is_owner_event(event):
         return
 
     command = (event.raw_text or "").strip().split("@", 1)[0]
@@ -268,14 +365,63 @@ async def whitelist_commands(event):
 
 # COMMAND_RIGHTS_HANDLERS_V1
 
+
+
+def refresh_known_commands():
+    """Собирает slash-команды из всех зарегистрированных обработчиков."""
+    discovered = set()
+
+    for builder, callback in getattr(client, "_event_builders", []):
+        pattern = getattr(builder, "pattern", None)
+
+        if pattern is None:
+            continue
+
+        regex = getattr(pattern, "__self__", None)
+        source = getattr(regex, "pattern", None)
+
+        if source is None:
+            source = getattr(pattern, "pattern", None)
+
+        if not source:
+            continue
+
+        if isinstance(source, bytes):
+            source = source.decode("utf-8", errors="ignore")
+
+        for name in re.findall(
+            r"/([A-Za-zА-Яа-яЁё0-9_]+)",
+            source
+        ):
+            discovered.add("/" + name.lower())
+
+    # Не показываем служебные команды управления правами
+    discovered.difference_update({
+        "/cmdrights",
+        "/cmdallow",
+        "/cmddeny",
+        "/cmdreset",
+    })
+
+    KNOWN_COMMANDS.update(discovered)
+
+    return discovered
+
+
 async def command_rights_commands(event):
-    if event.sender_id != OWNER_ID:
+
+    # Команды управления правами доступны только в белом списке
+    if not chat_allowed(event.chat_id):
+        return
+
+    if not is_owner_event(event):
         return
 
     parts = (event.raw_text or "").strip().split(maxsplit=1)
     action = parts[0].split("@")[0].lower()
 
     if action == "/cmdrights":
+        refresh_known_commands()
         groups = {
             "🟢 ДОСТУПНЫ ВСЕМ": [],
             "🔒 ТОЛЬКО СОЗДАТЕЛЬ": [],
@@ -329,9 +475,7 @@ async def command_rights_commands(event):
         )
         return
 
-    target = parts[1].split()[0].lower()
-    target = "/" + target.lstrip("/").split("@")[0]
-
+    target = normalize_command(parts[1])
     if target not in KNOWN_COMMANDS:
         await event.reply("❌ Неизвестная команда.")
         return
@@ -404,6 +548,9 @@ register_court(client)
 
 from reputation import register_reputation
 register_reputation(client)
+
+from treat import register_treat
+register_treat(client)
 
 TIKTOK_REGEX = re.compile(
     r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
@@ -552,7 +699,7 @@ async def handle_message(event):
 
 
 
-# YOUTUBE_PROGRESS_V2
+# YOUTUBE_PROGRESS_V3
 @client.on(events.NewMessage(
     outgoing=True,
     pattern=r"(?i)^/download(?:@\w+)?(?:\s|$)"
@@ -578,12 +725,23 @@ async def handle_youtube_download(event):
 
     status = None
     directory = None
-    progress_queue = queue.Queue()
     latest = {}
-    started = time.monotonic()
+    progress_queue = queue.Queue()
+    download_started = time.monotonic()
+    download_finished = None
+    upload_started = None
+    upload_finished = None
     frames = ["🟩", "🟦", "🟪", "🟧"]
 
-    def render():
+    def make_bar(percent, width=20):
+        percent = max(0.0, min(100.0, percent))
+        filled = int(percent * width / 100)
+        return "🟩" * filled + "⬜" * (width - filled)
+
+    def animate():
+        return frames[int(time.monotonic() * 3) % len(frames)]
+
+    def render_download():
         try:
             percent = float(
                 str(latest.get("percent", "0%")).replace("%", "").strip()
@@ -592,27 +750,24 @@ async def handle_youtube_download(event):
             percent = 0
 
         percent = max(0, min(100, percent))
-        filled = int(percent // 5)
-        bar = "🟩" * filled + "⬜" * (20 - filled)
-        frame = frames[int(time.monotonic() * 3) % len(frames)]
 
         return (
             "📥 YOUTUBE DOWNLOADER\n"
             "━━━━━━━━━━━━━━━━━━━━\n\n"
             f"🎬 Качество: {quality}p\n\n"
-            f"{bar}\n\n"
+            f"{make_bar(percent)}\n\n"
             f"📊 Прогресс: {percent:.1f}%\n"
             f"⚡ Скорость: {latest.get('speed', 'расчёт...')}\n"
             f"⏳ Осталось: {latest.get('eta', 'расчёт...')}\n"
             f"📦 Размер: {latest.get('downloaded', '—')} / "
             f"{latest.get('total', '—')}\n\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
-            f"{frame} ЗАГРУЗКА В ПРОЦЕССЕ"
+            f"{animate()} СКАЧИВАЮ ВИДЕО..."
         )
 
     try:
         await event.delete()
-        status = await event.respond(render())
+        status = await event.respond(render_download())
 
         task = asyncio.create_task(asyncio.to_thread(
             download_youtube, url, quality, progress_queue
@@ -621,12 +776,9 @@ async def handle_youtube_download(event):
         last_edit = 0
 
         while not task.done():
-            changed = False
-
             while True:
                 try:
                     latest.update(progress_queue.get_nowait())
-                    changed = True
                 except queue.Empty:
                     break
 
@@ -634,7 +786,7 @@ async def handle_youtube_download(event):
 
             if now - last_edit >= 2:
                 try:
-                    await status.edit(render())
+                    await status.edit(render_download())
                 except Exception:
                     pass
                 last_edit = now
@@ -642,6 +794,7 @@ async def handle_youtube_download(event):
             await asyncio.sleep(0.5)
 
         directory, filepath = await task
+        download_finished = time.monotonic()
 
         while True:
             try:
@@ -649,36 +802,127 @@ async def handle_youtube_download(event):
             except queue.Empty:
                 break
 
-        await status.edit(
-            "✅ СКАЧИВАНИЕ ЗАВЕРШЕНО\n"
-            "━━━━━━━━━━━━━━━━━━━━\n"
-            f"🎬 Качество: {quality}p\n"
-            f"⏱ Время: {int(time.monotonic() - started)} сек.\n"
-            "📤 Отправляю видео в Telegram..."
-        )
+        file_size = Path(filepath).stat().st_size
+        uploaded = 0
+        last_uploaded = 0
+        last_speed_time = time.monotonic()
+        speed = 0.0
+        upload_started = time.monotonic()
 
-        await client.send_file(
-            event.chat_id,
-            filepath,
-            caption=f"📥 YouTube · {quality}p",
-            supports_streaming=True
+        def upload_progress(current, total):
+            nonlocal uploaded, last_uploaded, last_speed_time, speed
+
+            now = time.monotonic()
+            uploaded = current
+
+            elapsed = now - last_speed_time
+
+            if elapsed >= 1:
+                speed = max(0, current - last_uploaded) / elapsed
+                last_uploaded = current
+                last_speed_time = now
+
+        upload_state = {"done": False, "error": None}
+
+        async def animate_upload():
+            last_edit = 0
+
+            while not upload_state["done"]:
+                now = time.monotonic()
+                percent = uploaded * 100 / file_size if file_size else 0
+                speed_mb = speed / (1024 * 1024)
+
+                remaining = (
+                    (file_size - uploaded) / speed
+                    if speed > 0 else 0
+                )
+
+                eta = (
+                    time.strftime("%H:%M:%S", time.gmtime(remaining))
+                    if speed > 0 else "расчёт..."
+                )
+
+                message = (
+                    "📤 ОТПРАВКА В TELEGRAM\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n\n"
+                    f"🎬 YouTube · {quality}p\n\n"
+                    f"{make_bar(percent)}\n\n"
+                    f"📊 Отправлено: {percent:.1f}%\n"
+                    f"⚡ Скорость: {speed_mb:.2f} MB/s\n"
+                    f"📦 Передано: {uploaded / 1048576:.1f} / "
+                    f"{file_size / 1048576:.1f} MB\n"
+                    f"⏳ Осталось: {eta}\n\n"
+                    "━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{animate()} ПЕРЕДАЮ В TELEGRAM..."
+                )
+
+                if now - last_edit >= 2:
+                    try:
+                        await status.edit(message)
+                    except Exception:
+                        pass
+                    last_edit = now
+
+                await asyncio.sleep(0.5)
+
+        async def send_video():
+            try:
+                await client.send_file(
+                    event.chat_id,
+                    filepath,
+                    caption=f"📥 YouTube · {quality}p",
+                    supports_streaming=True,
+                    progress_callback=upload_progress
+                )
+            except Exception as error:
+                upload_state["error"] = error
+            finally:
+                upload_state["done"] = True
+
+        upload_task = asyncio.create_task(send_video())
+        animation_task = asyncio.create_task(animate_upload())
+
+        await upload_task
+        upload_finished = time.monotonic()
+
+        animation_task.cancel()
+        try:
+            await animation_task
+        except asyncio.CancelledError:
+            pass
+
+        if upload_state["error"]:
+            raise upload_state["error"]
+
+        download_time = int(download_finished - download_started)
+        upload_time = int(upload_finished - upload_started)
+
+        await status.edit(
+            "✅ ВИДЕО УСПЕШНО ОТПРАВЛЕНО\n"
+            "━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"🎬 YouTube · {quality}p\n"
+            f"📦 Размер: {file_size / 1048576:.1f} MB\n"
+            f"⏬ Скачивание: {download_time} сек.\n"
+            f"📤 Отправка: {upload_time} сек.\n\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            "🟢 ГОТОВО"
         )
 
     except Exception as error:
         message = str(error).replace("<", "").replace(">", "")
-        await event.respond(f"❌ Ошибка скачивания:\n{message[:1000]}")
+        if status:
+            try:
+                await status.edit(f"❌ Ошибка:\n{message[:1000]}")
+            except Exception:
+                await event.respond(f"❌ Ошибка:\n{message[:1000]}")
+        else:
+            await event.respond(f"❌ Ошибка:\n{message[:1000]}")
 
     finally:
         if directory:
             shutil.rmtree(directory, ignore_errors=True)
 
-        if status:
-            try:
-                await status.delete()
-            except Exception:
-                pass
-
-# END YOUTUBE_PROGRESS_V2
+# END YOUTUBE_PROGRESS_V3
 
 
 async def main():
