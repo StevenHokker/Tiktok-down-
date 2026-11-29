@@ -1,3 +1,4 @@
+import random
 import html
 
 from telethon import events
@@ -374,12 +375,24 @@ def mention(user):
 
 
 def get_level(chat_id=0):
-    title, chance, predictions = no_repeat_choice(
-        "predictions.levels", LEVELS, chat_id
+    # Взвешенный выбор категории по её весу.
+    titles = [level[0] for level in LEVELS]
+    weights = [level[1] for level in LEVELS]
+    selected_title = random.choices(titles, weights=weights, k=1)[0]
+
+    predictions = next(
+        level[2] for level in LEVELS
+        if level[0] == selected_title
     )
-    return title, no_repeat_choice(
-        f"predictions.items.{title}", predictions, chat_id
+
+    # Отдельная история исключает повторение текста в категории.
+    prediction = no_repeat_choice(
+        f"predictions.items.{selected_title}",
+        predictions,
+        chat_id
     )
+    return selected_title, prediction
+
 
 def register_predictions(client):
 
