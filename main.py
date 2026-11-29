@@ -1146,6 +1146,334 @@ _original_add_event_handler(
     )
 )
 
+
+
+# DIAGNOSTICS_V1
+
+async def diagnostics_command(event):
+    if not is_owner_event(event):
+        return
+
+    import json
+    import datetime
+    import platform
+    import importlib.metadata
+
+    root = Path(__file__).parent
+    errors = 0
+    warnings = 0
+    checks = 0
+
+    lines = [
+        "╭━━━ 🔬 DIAGNOSTICS ━━━╮",
+        "      ПОЛНАЯ ДИАГНОСТИКА",
+        "╰━━━━━━━━━━━━━━━━━━━━╯",
+    ]
+
+    def add_check(ok, message, warning=False):
+        nonlocal errors, warnings, checks
+        checks += 1
+
+        if ok:
+            icon = "🟢"
+        elif warning:
+            icon = "🟡"
+            warnings += 1
+        else:
+            icon = "🔴"
+            errors += 1
+
+        lines.append(f"{icon} {message}")
+
+    def size_text(path):
+        size = path.stat().st_size
+        if size >= 1024**2:
+            return f"{size / 1024**2:.2f} MB"
+        return f"{size / 1024:.1f} KB"
+
+    # PROCESS
+    lines.extend(["", "┏ ⚙️ ПРОЦЕСС"])
+
+    add_check(True, f"PID: {os.getpid()}")
+    add_check(True, f"Python: {platform.python_version()}")
+    add_check(True, f"Система: {platform.system()} {platform.release()}")
+    add_check(True, f"Архитектура: {platform.machine()}")
+
+    uptime = int(time.monotonic() - STATUS_STARTED)
+    d, r = divmod(uptime, 86400)
+    h, r = divmod(r, 3600)
+    m, sec = divmod(r, 60)
+
+    add_check(True, f"Время работы: {d}д {h}ч {m}м {sec}с")
+
+    try:
+        version = importlib.metadata.version("Telethon")
+        add_check(True, f"Telethon: {version}")
+    except Exception:
+        add_check(False, "Telethon: версия неизвестна")
+
+    # TELEGRAM
+    lines.extend(["", "┏ 📡 TELEGRAM"])
+
+    connected = client.is_connected()
+    add_check(connected, "Соединение с Telegram")
+
+    try:
+        session = client.session
+        add_check(True, f"DC: {getattr(session, 'dc_id', '?')}")
+        add_check(True, f"Сервер: {getattr(session, 'server_address', '?')}")
+    except Exception:
+        add_check(False, "Информация о сервере", True)
+
+    try:
+        me = await client.get_me()
+        add_check(True, f"Аккаунт: {me.first_name}")
+        add_check(me.id == OWNER_ID, "ID владельца совпадает")
+    except Exception as e:
+        add_check(False, f"Получение аккаунта: {type(e).__name__}")
+
+    # PROJECT
+    lines.extend(["", "┏ 📦 ФАЙЛЫ ПРОЕКТА"])
+
+    py_files = sorted(root.glob("*.py"))
+    json_files = sorted(root.glob("*.json"))
+    db_files = sorted(root.glob("*.db"))
+
+    total_size = sum(f.stat().st_size for f in root.iterdir() if f.is_file())
+
+    add_check(True, f"Python-файлов: {len(py_files)}")
+    add_check(True, f"JSON-файлов: {len(json_files)}")
+    add_check(True, f"Баз данных: {len(db_files)}")
+    add_check(True, f"Размер файлов проекта: {total_size / 1024:.1f} KB")
+
+    for file in py_files:
+        add_check(True, f"{file.name}: {size_text(file)}")
+
+    # SQLITE
+    lines.extend(["", "┏ 💾 SQLITE"])
+
+    for path in db_files:
+        try:
+            with sqlite3.connect(
+                f"file:{path}?mode=ro",
+                uri=True,
+                timeout=3
+            ) as db:
+
+                result = db.execute("PRAGMA quick_check").fetchone()[0]
+
+                tables = db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+
+                records = 0
+
+                for (table,) in tables:
+                    safe = table.replace('"', '""')
+                    records += db.execute(
+                        f'SELECT COUNT(*) FROM "{safe}"'
+                    ).fetchone()[0]
+
+            add_check(
+                result == "ok",
+                f"{path.name}: {result}"
+            )
+
+            add_check(
+                True,
+                f"  Таблиц: {len(tables)}, записей: {records}, размер: {size_text(path)}"
+            )
+
+        except Exception as e:
+            add_check(False, f"{path.name}: {type(e).__name__}")
+
+    # JSON
+    lines.extend(["", "┏ 📄 JSON"])
+
+    for path in json_files:
+        try:
+            with path.open(encoding="utf-8") as f:
+                json.load(f)
+
+            add_check(True, f"{path.name}: корректный JSON ({size_text(path)})")
+
+        except Exception as e:
+            add_check(False, f"{path.name}: {type(e).__name__}")
+
+    # RANDOMIZER
+    lines.extend(["", "┏ 🎲 RANDOMIZER"])
+
+    try:
+        import randomizer
+
+        state = getattr(randomizer, "STATE_FILE", None)
+
+        add_check(True, "Модуль импортирован")
+        add_check(
+            bool(state and Path(state).is_file()),
+            "Файл состояния найден"
+        )
+
+    except Exception as e:
+        add_check(False, f"Импорт: {type(e).__name__}")
+
+    # MEMORY
+    lines.extend(["", "┏ 🧠 ОПЕРАТИВНАЯ ПАМЯТЬ"])
+
+    try:
+        with open("/proc/self/status") as f:
+            info = {}
+
+            for line in f:
+                if ":" in line:
+                    key, value = line.split(":", 1)
+                    info[key] = value.strip()
+
+        rss = info.get("VmRSS", "?")
+        peak = info.get("VmHWM", "?")
+        threads = info.get("Threads", "?")
+
+        add_check(True, f"Текущая ОЗУ: {rss}")
+        add_check(True, f"Пиковая ОЗУ: {peak}")
+        add_check(True, f"Потоки: {threads}")
+
+    except Exception:
+        add_check(False, "Не удалось получить информацию об ОЗУ", True)
+
+    # DEVICE MEMORY
+    lines.extend(["", "┏ 📱 ПАМЯТЬ УСТРОЙСТВА"])
+
+    try:
+        with open("/proc/meminfo") as f:
+            mem = {
+                line.split(":")[0]: int(line.split()[1])
+                for line in f if ":" in line
+            }
+
+        total = mem["MemTotal"]
+        available = mem.get("MemAvailable", mem.get("MemFree", 0))
+        used = 100 * (total - available) / total
+
+        add_check(True, f"Всего: {total / 1024:.0f} MB")
+        add_check(True, f"Доступно: {available / 1024:.0f} MB")
+        add_check(True, f"Использовано: {used:.1f}%")
+
+    except Exception:
+        add_check(False, "Системная память недоступна", True)
+
+    # DISK
+    lines.extend(["", "┏ 💽 ХРАНИЛИЩЕ"])
+
+    try:
+        disk = shutil.disk_usage(root)
+
+        add_check(True, f"Всего: {disk.total / 1024**3:.2f} GB")
+        add_check(True, f"Свободно: {disk.free / 1024**3:.2f} GB")
+
+    except Exception:
+        add_check(False, "Информация о диске недоступна", True)
+
+    # BATTERY
+    lines.extend(["", "┏ 🔋 БАТАРЕЯ"])
+
+    try:
+        battery = Path("/sys/class/power_supply/battery")
+        capacity = battery / "capacity"
+        status = battery / "status"
+
+        if capacity.exists():
+            charge = capacity.read_text().strip()
+            state = status.read_text().strip() if status.exists() else "?"
+
+            add_check(True, f"Заряд: {charge}%")
+            add_check(True, f"Состояние: {state}")
+        else:
+            add_check(False, "Информация о батарее недоступна", True)
+
+    except Exception:
+        add_check(False, "Ошибка чтения батареи", True)
+
+    # ASYNC
+    lines.extend(["", "┏ 🔄 АСИНХРОННОСТЬ"])
+
+    try:
+        tasks = asyncio.all_tasks()
+        active = sum(not task.done() for task in tasks)
+
+        add_check(True, f"Активных задач: {active}")
+        add_check(True, "Event loop работает")
+
+    except Exception:
+        add_check(False, "Не удалось проверить задачи", True)
+
+    # HANDLERS
+    lines.extend(["", "┏ ⚡ ОБРАБОТЧИКИ"])
+
+    try:
+        handlers = client.list_event_handlers()
+        add_check(True, f"Зарегистрировано: {len(handlers)}")
+    except Exception:
+        add_check(False, "Не удалось получить обработчики", True)
+
+    # SECURITY
+    lines.extend(["", "┏ 🛡 БЕЗОПАСНОСТЬ"])
+
+    add_check(OWNER_ID is not None, "Владелец определён")
+    add_check(True, f"Чатов в белом списке: {len(ALLOWED_CHATS)}")
+    add_check(True, f"Команд в реестре: {len(KNOWN_COMMANDS)}")
+
+    # SUMMARY
+    lines.extend([
+        "",
+        "━━━━━━━━━━━━━━━━━━━━",
+        "📊 ИТОГИ ДИАГНОСТИКИ",
+        f"Всего проверок: {checks}",
+        f"Ошибок: {errors}",
+        f"Предупреждений: {warnings}",
+        "",
+    ])
+
+    if errors:
+        lines.append("🔴 ОБНАРУЖЕНЫ ОШИБКИ")
+    elif warnings:
+        lines.append("🟡 ЕСТЬ ПРЕДУПРЕЖДЕНИЯ")
+    else:
+        lines.append("🟢 ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ")
+
+    lines.append("━━━━━━━━━━━━━━━━━━━━")
+
+    report = "\n".join(lines)
+
+    # Telegram message limit protection
+    chunks = []
+
+    while len(report) > 3500:
+        cut = report.rfind("\n", 0, 3500)
+
+        if cut <= 0:
+            cut = 3500
+
+        chunks.append(report[:cut])
+        report = report[cut:].lstrip("\n")
+
+    chunks.append(report)
+
+    for chunk in chunks:
+        await event.reply(chunk)
+
+
+_original_add_event_handler(
+    diagnostics_command,
+    events.NewMessage(
+        incoming=True,
+        outgoing=True,
+        pattern=r"^/diagnostics(?:@\w+)?$"
+    )
+)
+
+# END DIAGNOSTICS_V1
+
+
 # END STATUS_MONITOR_V1
 
 
