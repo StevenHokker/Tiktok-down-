@@ -5,6 +5,8 @@ import random
 import asyncio
 import shutil
 import urllib.request
+import urllib.parse
+import urllib.error
 
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
@@ -408,18 +410,63 @@ TIKTOK_REGEX = re.compile(
 processing = set()
 
 
+class TikTokRedirectGuard(urllib.request.HTTPRedirectHandler):
+    ALLOWED_DOMAIN = "tiktok.com"
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlsplit(newurl)
+        host = (parsed.hostname or "").lower()
+
+        allowed = (
+            host == self.ALLOWED_DOMAIN
+            or host.endswith("." + self.ALLOWED_DOMAIN)
+        )
+
+        if parsed.scheme != "https" or not allowed:
+            raise urllib.error.HTTPError(
+                newurl, code, "Unsafe redirect blocked", headers, fp
+            )
+
+        return super().redirect_request(
+            req, fp, code, msg, headers, newurl
+        )
+
+
 def resolve_url(url):
     try:
+        parsed = urllib.parse.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+
+        if not (
+            host == "tiktok.com"
+            or host.endswith(".tiktok.com")
+        ):
+            return url
+
+        opener = urllib.request.build_opener(TikTokRedirectGuard())
         request = urllib.request.Request(
             url,
             headers={"User-Agent": "Mozilla/5.0"}
         )
 
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.geturl()
+        with opener.open(request, timeout=20) as response:
+            final_url = response.geturl()
+            final = urllib.parse.urlsplit(final_url)
+            final_host = (final.hostname or "").lower()
+
+            if (
+                final.scheme == "https"
+                and (
+                    final_host == "tiktok.com"
+                    or final_host.endswith(".tiktok.com")
+                )
+            ):
+                return final_url
 
     except Exception:
-        return url
+        pass
+
+    return url
 
 
 @client.on(events.NewMessage(outgoing=True))

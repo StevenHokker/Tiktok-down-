@@ -14,3 +14,25 @@ autogit.log
 .autogit.lock
 autogit.sh
 check_project.py
+
+# Security
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+# Private bot state
+randomizer_state.json
+# Local backups
+security_backup/
+backup_randomizer/
+backup_reputation/
+optimization_backup/
+main.py.*backup*
+main.py.before_*
+main.py.broken_backup
+# Python
+*.pyc
+# Downloads
