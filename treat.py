@@ -132,19 +132,28 @@ def register_treat(client):
             f'{name}</a>'
         )
 
+        async def send_treat(message):
+            if reply:
+                await client.send_message(
+                    event.chat_id,
+                    message,
+                    reply_to=reply.id,
+                    parse_mode="html"
+                )
+            else:
+                await event.reply(message, parse_mode="html")
+
         if treat == "💩 кусок говна":
-            await event.reply(
+            await send_treat(
                 f"🎁 {mention}, тебя угостили!\n\n"
                 "Лови кусок говна 💩\n\n"
-                "Ну ты и лох ебаный, конечно 😂",
-                parse_mode="html"
+                "Ну ты и лох ебаный, конечно 😂"
             )
         else:
-            await event.reply(
+            await send_treat(
                 f"🎁 {mention}, тебя угощают!\n\n"
                 f"Лови {treat}!\n\n"
-                "Приятного аппетита! 😋",
-                parse_mode="html"
+                "Приятного аппетита! 😋"
             )
 
     print("🎁 Модуль угощений загружен")
