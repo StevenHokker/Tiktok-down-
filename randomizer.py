@@ -124,18 +124,25 @@ def reset(category=None, chat_id=None):
 
         if category is None and chat_id is None:
             state.clear()
+
         elif category is not None and chat_id is not None:
             state.pop(f"{chat_id}:{category}", None)
+
         elif category is not None:
-            state = {
-                k: v for k, v in state.items()
-                if not k.endswith(f":{category}")
-            }
+            keys = [
+                k for k in state
+                if k.endswith(f":{category}")
+            ]
+            for k in keys:
+                state.pop(k, None)
+
         else:
-            state = {
-                k: v for k, v in state.items()
-                if not k.startswith(f"{chat_id}:")
-            }
+            keys = [
+                k for k in state
+                if k.startswith(f"{chat_id}:")
+            ]
+            for k in keys:
+                state.pop(k, None)
 
         _save(state)
 
