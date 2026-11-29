@@ -36,6 +36,7 @@ def download_youtube(url, height, progress_queue):
     command = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
+        "--cookies", os.path.abspath("cookies.txt"),
         "--js-runtimes", "node",
         "--extractor-args", "youtube:player_client=web_embedded",
         "--no-warnings",
