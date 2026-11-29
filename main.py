@@ -552,42 +552,109 @@ async def handle_message(event):
 
 
 
-# YOUTUBE_DOWNLOAD_HANDLER_V1
+# YOUTUBE_PROGRESS_V2
 @client.on(events.NewMessage(
     outgoing=True,
     pattern=r"(?i)^/download(?:@\w+)?(?:\s|$)"
 ))
 async def handle_youtube_download(event):
+    import queue
+    import time
+
     parts = (event.raw_text or "").strip().split(maxsplit=2)
 
     if len(parts) != 3:
         await event.reply(
-            "📥 Использование:\n"
-            "/download 720 ссылка\n\n"
+            "📥 Использование:\n/download 720 ссылка\n\n"
             "Доступно: 360, 480, 720, 1080, 1440, 2160"
         )
         return
 
     quality, url = parts[1], parts[2]
 
-    if quality not in {
-        "360", "480", "720", "1080", "1440", "2160"
-    }:
+    if quality not in {"360", "480", "720", "1080", "1440", "2160"}:
         await event.reply("❌ Неподдерживаемое разрешение.")
         return
 
     status = None
     directory = None
+    progress_queue = queue.Queue()
+    latest = {}
+    started = time.monotonic()
+    frames = ["🟩", "🟦", "🟪", "🟧"]
+
+    def render():
+        try:
+            percent = float(
+                str(latest.get("percent", "0%")).replace("%", "").strip()
+            )
+        except (ValueError, TypeError):
+            percent = 0
+
+        percent = max(0, min(100, percent))
+        filled = int(percent // 5)
+        bar = "🟩" * filled + "⬜" * (20 - filled)
+        frame = frames[int(time.monotonic() * 3) % len(frames)]
+
+        return (
+            "📥 YOUTUBE DOWNLOADER\n"
+            "━━━━━━━━━━━━━━━━━━━━\n\n"
+            f"🎬 Качество: {quality}p\n\n"
+            f"{bar}\n\n"
+            f"📊 Прогресс: {percent:.1f}%\n"
+            f"⚡ Скорость: {latest.get('speed', 'расчёт...')}\n"
+            f"⏳ Осталось: {latest.get('eta', 'расчёт...')}\n"
+            f"📦 Размер: {latest.get('downloaded', '—')} / "
+            f"{latest.get('total', '—')}\n\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            f"{frame} ЗАГРУЗКА В ПРОЦЕССЕ"
+        )
 
     try:
         await event.delete()
+        status = await event.respond(render())
 
-        status = await event.respond(
-            f"⏬ Скачиваю YouTube в качестве {quality}p..."
-        )
+        task = asyncio.create_task(asyncio.to_thread(
+            download_youtube, url, quality, progress_queue
+        ))
 
-        directory, filepath = await asyncio.to_thread(
-            download_youtube, url, quality
+        last_edit = 0
+
+        while not task.done():
+            changed = False
+
+            while True:
+                try:
+                    latest.update(progress_queue.get_nowait())
+                    changed = True
+                except queue.Empty:
+                    break
+
+            now = time.monotonic()
+
+            if now - last_edit >= 2:
+                try:
+                    await status.edit(render())
+                except Exception:
+                    pass
+                last_edit = now
+
+            await asyncio.sleep(0.5)
+
+        directory, filepath = await task
+
+        while True:
+            try:
+                latest.update(progress_queue.get_nowait())
+            except queue.Empty:
+                break
+
+        await status.edit(
+            "✅ СКАЧИВАНИЕ ЗАВЕРШЕНО\n"
+            "━━━━━━━━━━━━━━━━━━━━\n"
+            f"🎬 Качество: {quality}p\n"
+            f"⏱ Время: {int(time.monotonic() - started)} сек.\n"
+            "📤 Отправляю видео в Telegram..."
         )
 
         await client.send_file(
@@ -599,9 +666,7 @@ async def handle_youtube_download(event):
 
     except Exception as error:
         message = str(error).replace("<", "").replace(">", "")
-        await event.respond(
-            f"❌ Ошибка скачивания:\n{message[:1000]}"
-        )
+        await event.respond(f"❌ Ошибка скачивания:\n{message[:1000]}")
 
     finally:
         if directory:
@@ -613,7 +678,7 @@ async def handle_youtube_download(event):
             except Exception:
                 pass
 
-# END YOUTUBE_DOWNLOAD_HANDLER_V1
+# END YOUTUBE_PROGRESS_V2
 
 
 async def main():

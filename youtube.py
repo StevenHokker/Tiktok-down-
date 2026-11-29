@@ -1,19 +1,16 @@
-
 import os
-import re
 import sys
 import glob
+import json
 import subprocess
 import tempfile
-from pathlib import Path
+import shutil
 from urllib.parse import urlsplit
 from config import MAX_FILE_SIZE
 
 
-def download_youtube(url, height):
-    allowed = {
-        "360", "480", "720", "1080", "1440", "2160"
-    }
+def download_youtube(url, height, progress_queue):
+    allowed = {"360", "480", "720", "1080", "1440", "2160"}
 
     if str(height) not in allowed:
         raise ValueError("Неподдерживаемое разрешение.")
@@ -28,6 +25,7 @@ def download_youtube(url, height):
     ):
         raise ValueError("Разрешены только ссылки YouTube.")
 
+    os.makedirs("downloads", exist_ok=True)
     directory = tempfile.mkdtemp(prefix="youtube_", dir="downloads")
 
     fmt = (
@@ -39,6 +37,10 @@ def download_youtube(url, height):
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
         "--no-warnings",
+        "--newline",
+        "--progress",
+        "--progress-template",
+        "download:%(progress)j",
         "--concurrent-fragments", "8",
         "--retries", "5",
         "--fragment-retries", "5",
@@ -51,16 +53,37 @@ def download_youtube(url, height):
     ]
 
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             command,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-            timeout=900
+            bufsize=1
         )
 
-        if result.returncode != 0:
-            error = (result.stderr or result.stdout or "Неизвестная ошибка")
-            raise RuntimeError(error[-1200:])
+        for line in process.stdout:
+            line = line.strip()
+
+            if not line.startswith("download:"):
+                continue
+
+            try:
+                data = json.loads(line[len("download:"):])
+                progress_queue.put({
+                    "percent": data.get("_percent_str", "0%"),
+                    "speed": data.get("_speed_str", "расчёт..."),
+                    "eta": data.get("_eta_str", "расчёт..."),
+                    "downloaded": data.get("_downloaded_bytes_str", ""),
+                    "total": data.get("_total_bytes_str") or
+                             data.get("_total_bytes_estimate_str", "")
+                })
+            except Exception:
+                pass
+
+        return_code = process.wait(timeout=900)
+
+        if return_code != 0:
+            raise RuntimeError("yt-dlp завершился с ошибкой. Проверь доступность видео и качество.")
 
         files = [
             p for p in glob.glob(os.path.join(directory, "*"))
@@ -69,7 +92,7 @@ def download_youtube(url, height):
         ]
 
         if not files:
-            raise RuntimeError("YouTube не вернул готовый видеофайл.")
+            raise RuntimeError("Готовый видеофайл не найден.")
 
         filepath = max(files, key=os.path.getsize)
 
@@ -79,6 +102,8 @@ def download_youtube(url, height):
         return directory, filepath
 
     except Exception:
-        import shutil
+        if 'process' in locals() and process.poll() is None:
+            process.kill()
+            process.wait()
         shutil.rmtree(directory, ignore_errors=True)
         raise
