@@ -137,11 +137,11 @@ def generate_text():
     culprit_line = random.choice(CULPRIT_LINES[culprit])
 
     return (
-        "🚨 BREAKING NEWS\\n\\n"
-        f"{topic}: {headline}.\\n\\n"
-        f"По предварительной версии, {source_line}.\\n\\n"
-        f"▪ Предполагаемый мотив: {motive} — {MOTIVES[motive]}.\\n"
-        f"▪ Виновные: {culprit} — {culprit_line}.\\n"
+        "🚨 BREAKING NEWS\n\n"
+        f"{topic}: {headline}.\n\n"
+        f"По предварительной версии, {source_line}.\n\n"
+        f"▪ Предполагаемый мотив: {motive} — {MOTIVES[motive]}.\n"
+        f"▪ Виновные: {culprit} — {culprit_line}.\n"
     )
 
 
