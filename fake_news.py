@@ -49,6 +49,6 @@ def register_fake_news(client):
     client.add_event_handler(
         generate_fake_news,
         events.NewMessage(
-            pattern=r"(?i)^/(?:fakenews|фейкньюс)(?:@\w+)?$"
+            pattern=r"(?i)^/fakenews(?:@\w+)?$"
         )
     )

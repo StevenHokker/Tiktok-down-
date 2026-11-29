@@ -85,7 +85,8 @@ KNOWN_COMMANDS = {
     "/removechat",
     "/chats",
     "/download",
-}
+
+    "/fakenews",}
 
 
 # AUTO COMMAND DISCOVERY
@@ -168,7 +169,8 @@ COMMAND_DESCRIPTIONS = {
     "/removechat": "Удаление чата",
     "/chats": "Белый список",
     "/download": "Скачивание видео YouTube",
-}
+
+    "/fakenews": "Генератор BREAKING NEWS",}
 
 
 def command_rights_init():
@@ -565,6 +567,8 @@ register_reputation(client)
 
 from treat import register_treat
 register_treat(client)
+from fake_news import register_fake_news
+register_fake_news(client)
 
 TIKTOK_REGEX = re.compile(
     r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
