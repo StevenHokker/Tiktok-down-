@@ -113,9 +113,13 @@ def register_treat(client):
             event.chat_id
         )
 
-        name = html.escape(
-            getattr(target, "first_name", None) or "Участник"
+        name = (
+            getattr(target, "first_name", None)
+            or getattr(target, "username", None)
+            or "Участник"
         )
+
+        name = html.escape(str(name))
 
         mention = (
             f'<a href="tg://user?id={target.id}">'
