@@ -28,22 +28,70 @@ MOTIVES = [
 ]
 
 
+PARTY_CIRCUMSTANCE_POOL = ['после закрытия родительского чата', 'на фоне внезапной пересдачи', 'во время спора о пульте', 'из-за исчезнувшего списка покупок', 'после путаницы в расписании', 'из-за анкеты на ещё одну анкету', 'после совещания, которое могло быть письмом', 'когда перерыв перенесли на потом', 'после обновления условий пользования', 'на фоне квартального отчёта', 'после публикации спорного заголовка', 'во время рекламной паузы', 'после эксперимента с сомнительным бюджетом', 'на фоне срочного заседания', 'после закрытого ужина без десерта', 'из-за сбоя протокола', 'после спора о символике', 'из-за последней пиццы', 'после неудачной формулировки заявления', 'после встречи без протокола', 'из-за внезапной проверки капчи', 'после массового побега с фотосессии', 'из-за кота на переговорном столе', 'после перехвата сигнала с караоке', 'на секретном заседании без повестки']
+PARTICIPANT_CIRCUMSTANCE_POOL = ['потребовали добавить пункт в школьный чат', 'перепутали аудитории', 'собрали встречную комиссию', 'организовали встречный опрос', 'принесли архив старых расписаний', 'запросили ещё одну справку', 'создали рабочую группу', 'объявили технический перерыв', 'выпустили обновление с новым названием', 'представили презентацию на 80 слайдов', 'опубликовали уточнение к уточнению', 'назначили прямой эфир', 'попросили повторить эксперимент', 'перенесли заседание', 'выпустили заявление без глаголов', 'потребовали официальный перевод', 'предложили запретить двусмысленность', 'создали комитет по формулировкам', 'потребовали убрать одно слово из документа', 'согласовали несогласие', 'ответили ошибкой вместо заявления', 'заняли все свободные кресла', 'уснули прямо на протоколе', 'запросили пароль от гостевого Wi-Fi', 'забыли, где спрятали секретную повестку']
+MOTIVE_DETAILS = {'Политическая выгода': ['рейтинг решили считать по лайкам', 'опрос завершился ничьей с принтером'], 'Слава': ['пресс-релиз прочитали только авторы', 'на награждение забыли прислать адрес'], 'Месть': ['всё началось из-за последнего пончика', 'старый спор всплыл в общем чате'], 'Финансовая выгода': ['бюджет ушёл на печать отчёта', 'прибыль округлили до ближайшего бутерброда'], 'Подрыв демократии': ['голосование сорвалось из-за принтера', 'бюллетени перепутали с меню столовой'], 'Хаос': ['план действий расписали по минутам', 'ответственный за хаос ушёл в отпуск'], 'Издевательство (троллинг)': ['шутку пришлось объяснять комиссии', 'никто не понял, где заканчивается протокол'], 'Скука': ['отменили третье совещание подряд', 'в календаре освободилось целых 12 минут']}
+
+
+# Короткие обстоятельства для каждого пункта.
+PARTY_DETAILS = {
+    item: [
+        PARTY_CIRCUMSTANCE_POOL[i],
+        PARTY_CIRCUMSTANCE_POOL[(i + 9) % len(PARTY_CIRCUMSTANCE_POOL)]
+    ]
+    for i, item in enumerate(PARTIES)
+}
+
+PARTICIPANT_DETAILS = {
+    item: [
+        PARTICIPANT_CIRCUMSTANCE_POOL[i],
+        PARTICIPANT_CIRCUMSTANCE_POOL[(i + 11) % len(PARTICIPANT_CIRCUMSTANCE_POOL)]
+    ]
+    for i, item in enumerate(PARTIES)
+}
+
+MOTIVE_DETAILS = motive_details
+
+
 async def generate_fake_news(event):
     chat_id = event.chat_id or 0
 
-    topic = randomizer_choice("fake_news_topic", TOPICS, chat_id)
-    story = randomizer_choice(f"fake_news_story_{topic}", TOPIC_STORIES[topic], chat_id)
-    party = randomizer_choice("fake_news_party", PARTIES, chat_id)
-    motive = randomizer_choice("fake_news_motive", MOTIVES, chat_id)
-    suspects = randomizer_choice("fake_news_suspects", PARTIES, chat_id)
+    topic = randomizer_choice(
+        "fake_news_topic", TOPICS, chat_id
+    )
+    story = randomizer_choice(
+        f"fake_news_story_{topic}", TOPIC_STORIES[topic], chat_id
+    )
+    party = randomizer_choice(
+        "fake_news_party", PARTIES, chat_id
+    )
+    motive = randomizer_choice(
+        "fake_news_motive", MOTIVES, chat_id
+    )
+    suspects = randomizer_choice(
+        "fake_news_suspects", PARTIES, chat_id
+    )
+
+    party_detail = randomizer_choice(
+        f"fake_news_party_detail_{party}",
+        PARTY_DETAILS[party], chat_id
+    )
+    motive_detail = randomizer_choice(
+        f"fake_news_motive_detail_{motive}",
+        MOTIVE_DETAILS[motive], chat_id
+    )
+    suspect_detail = randomizer_choice(
+        f"fake_news_participant_detail_{suspects}",
+        PARTICIPANT_DETAILS[suspects], chat_id
+    )
 
     message = (
         "🔴 BREAKING NEWS\n\n"
         f"**{topic}: {story}**\n\n"
-        f"▪ Сторона: {party}\n"
-        f"▪ Мотив: {motive}\n"
-        f"▪ Участники: {suspects}\n\n"
-        "_Данные не подтверждены независимыми источниками._"
+        f"▪ Сторона: {party} — {party_detail}\n"
+        f"▪ Мотив: {motive} — {motive_detail}\n"
+        f"▪ Участники: {suspects} — {suspect_detail}\n\n"
+        "_Обстоятельства уточняются._"
     )
 
     await event.reply(message, parse_mode="md")
