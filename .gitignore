@@ -75,3 +75,6 @@ cookies.txt
 *.session
 *.session-journal
 *.mp4
+
+# YouTube authentication cookies
+cookies.txt
