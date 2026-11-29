@@ -212,7 +212,6 @@ def get_level(chat_id=0):
 def register_predictions(client):
 
     @client.on(events.NewMessage(
-        outgoing=True,
         pattern=r"^/(судьба|апокалипсис|проклятие)(?:@\w+)?(?:\s+(\d+|я|@\w+))?\s*$"
     ))
     async def prediction_handler(event):
