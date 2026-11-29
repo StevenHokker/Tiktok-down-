@@ -721,7 +721,6 @@ async def diagnostics_command(event):
     while report:
         if len(report) <= 3500:
             await client.send_message("me", report)
-            await event.reply("Отчёт отправлен в Избранное.")
             break
 
         cut = report.rfind("\n", 0, 3500)
@@ -730,8 +729,9 @@ async def diagnostics_command(event):
             cut = 3500
 
         await client.send_message("me", report[:cut])
-        await event.reply("Отчёт отправлен в Избранное.")
         report = report[cut:].lstrip("\n")
+
+    await event.reply("Отчёт отправлен в Избранное.")
 
 def register_diagnostics(client, add_handler, owner_check, main_namespace):
     # Сохраняем доступ к существующим функциям и переменным проекта.
