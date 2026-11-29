@@ -1719,11 +1719,13 @@ async def selftest_command(event):
 
     test("Python syntax", syntax)
 
-    modules = [
-        "randomizer", "downloader", "youtube",
-        "predictions", "court", "pidor",
-        "reputation", "treat"
-    ]
+    # Автоматически обнаруживаем Python-модули проекта.
+    modules = sorted(
+        file.stem
+        for file in root.glob("*.py")
+        if file.stem.isidentifier()
+        and file.stem not in {"main", "config"}
+    )
 
     loaded = {}
 
