@@ -44,3 +44,11 @@ main.py.broken_backup
 main.py.bak*
 predictions.py.bak*
 treat.py.bak*
+
+# Дополнительные резервные копии
+*.bak_*
+*.before_*
+*.broken_backup
+main.py.bak*
+predictions.py.bak*
+treat.py.bak*
