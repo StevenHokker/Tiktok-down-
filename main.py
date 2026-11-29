@@ -319,17 +319,30 @@ async def whitelist_commands(event):
         )
 
     elif command == "/removechat":
+        parts = (event.raw_text or "").strip().split(maxsplit=1)
+
+        try:
+            target_id = int(parts[1]) if len(parts) > 1 else event.chat_id
+        except ValueError:
+            await event.reply("❌ Укажи корректный ID чата.")
+            return
+
         with sqlite3.connect(WHITELIST_DB) as db:
             cursor = db.execute(
                 "DELETE FROM allowed_chats WHERE chat_id=?",
-                (event.chat_id,)
+                (target_id,)
             )
-        ALLOWED_CHATS.discard(event.chat_id)
+
+        ALLOWED_CHATS.discard(target_id)
 
         if cursor.rowcount:
-            await event.reply("🗑 Чат удалён из белого списка.")
+            await event.reply(
+                f"🗑 Чат {target_id} удалён из белого списка."
+            )
         else:
-            await event.reply("ℹ️ Чата нет в белом списке.")
+            await event.reply(
+                f"ℹ️ Чат {target_id} отсутствует в белом списке."
+            )
 
     elif command == "/chats":
         with sqlite3.connect(WHITELIST_DB) as db:
