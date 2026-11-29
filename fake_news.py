@@ -164,11 +164,11 @@ def generate_text(chat_id=0):
         )
 
     return (
-        "🚨 BREAKING NEWS\\n\\n"
-        f"{topic}: {headline}.\\n\\n"
-        f"По предварительной версии, {source_line}.\\n\\n"
-        f"▪ Предполагаемый мотив: {motive} — {MOTIVES[motive]}.\\n"
-        f"▪ Виновные: {culprit} — {culprit_line}.\\n"
+        "🚨 BREAKING NEWS\n\n"
+        f"{topic}: {headline}.\n\n"
+        f"По предварительной версии, {source_line}.\n\n"
+        f"▪ Предполагаемый мотив: {motive} — {MOTIVES[motive]}.\n"
+        f"▪ Виновные: {culprit} — {culprit_line}.\n"
     )
 
 
