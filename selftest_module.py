@@ -51,7 +51,7 @@ async def selftest_command(event):
 
     checks = {
         "Randomizer": ("randomizer", ["choice", "sample", "remaining"]),
-        "Downloader": ("downloader", ["download_video", "download_photos"]),
+        "Downloader": ("tiktok.downloader", ["download_video", "download_photos"]),
         "YouTube": ("youtube", ["download_youtube"]),
         "Predictions": ("predictions", ["get_level"]),
         "Court": ("court", ["is_criminal_article", "random_article"]),
