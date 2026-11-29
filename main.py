@@ -1720,11 +1720,17 @@ async def selftest_command(event):
     test("Python syntax", syntax)
 
     # Автоматически обнаруживаем Python-модули проекта.
+    # Проверяем только импортируемые модули проекта.
+    excluded = {
+        "main", "config", "check_project",
+        "remove_status", "update_diagnostics",
+    }
     modules = sorted(
         file.stem
         for file in root.glob("*.py")
         if file.stem.isidentifier()
-        and file.stem not in {"main", "config"}
+        and file.stem not in excluded
+        and not file.stem.startswith("test_")
     )
 
     loaded = {}
