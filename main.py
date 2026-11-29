@@ -567,9 +567,6 @@ register_reputation(client)
 
 from treat import register_treat
 register_treat(client)
-from fake_news import register_fake_news
-register_fake_news(client)
-
 TIKTOK_REGEX = re.compile(
     r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
     re.IGNORECASE
