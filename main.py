@@ -1799,11 +1799,43 @@ async def main():
 
     me = await client.get_me()
 
-    print("=" * 35)
+    import sys
+
+    modules = [
+        ("Основное ядро", "main"),
+        ("TikTok: видео и фото", "downloader"),
+        ("YouTube: скачивание", "youtube"),
+        ("Генератор случайных значений", "randomizer"),
+        ("Выбор участника дня", "pidor"),
+        ("Предсказания", "predictions"),
+        ("Суд и статьи УК", "court"),
+        ("Репутация", "reputation"),
+        ("Угощения", "treat"),
+        ("Сатирические новости", "fake_news"),
+    ]
+
+    print()
+    print("╭━━━━ 🔧 ПРОВЕРКА МОДУЛЕЙ ━━━━╮")
+
+    for label, name in modules:
+        if name in sys.modules:
+            print(f"🟢 {label}: загружен")
+        else:
+            print(f"🔴 {label}: НЕ ЗАГРУЖЕН")
+
+    status_file = Path(__file__).with_name("remove_status.py")
+    if status_file.is_file():
+        print("🟡 Удаление статусов: файл найден")
+    else:
+        print("⚪ Удаление статусов: отдельный файл не найден")
+
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print("🎉 ДОБРО ПОЖАЛОВАТЬ!")
     print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
     print(f"👤 Аккаунт: {me.first_name}")
     print("🔎 Ожидаю ссылки TikTok...")
-    print("=" * 35)
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print()
 
     await client.run_until_disconnected()
 
