@@ -66,7 +66,8 @@ RESTRICTED_COMMANDS = {
     "/апокалипсис",
     "/проклятие",
 
-    "/download",}
+    "/download",
+    "/cmdlog",}
 
 # COMMAND_RIGHTS_SYSTEM_V1
 
@@ -87,6 +88,7 @@ KNOWN_COMMANDS = {
     "/download",
 
     "/fakenews",
+    "/cmdlog",
 }
 
 
@@ -172,6 +174,7 @@ COMMAND_DESCRIPTIONS = {
     "/download": "Скачивание видео YouTube",
 
     "/fakenews": "Генератор сатирических BREAKING NEWS",
+    "/cmdlog": "Журнал использования команд (только создатель)",
 }
 
 
@@ -238,7 +241,7 @@ async def _whitelist_dispatch(callback, event):
 
     # Вне белого списка разрешаем только скачивание TikTok.
     # handle_message — обработчик TikTok.
-    if callback_name not in ("handle_message", "diagnostics_command", "selftest_command"):
+    if callback_name not in ("handle_message", "diagnostics_command", "selftest_command", "command_log_handler"):
         if not chat_allowed(event.chat_id):
             return
 
@@ -246,6 +249,51 @@ async def _whitelist_dispatch(callback, event):
     parts = text.split()
 
     command = parts[0].split("@")[0].lower() if parts else ""
+
+    # COMMAND_AUDIT_LOG_V1
+    if command.startswith("/") and command != "/cmdlog":
+        try:
+            sender = await event.get_sender()
+            if sender is not None and not getattr(sender, "bot", False):
+                username = getattr(sender, "username", None)
+                first_name = getattr(sender, "first_name", None) or ""
+                last_name = getattr(sender, "last_name", None) or ""
+                display_name = (first_name + " " + last_name).strip() or "Без имени"
+                now = int(time.time())
+
+                with sqlite3.connect(
+                    Path(__file__).with_name("command_audit.db"),
+                    timeout=10
+                ) as audit_db:
+                    audit_db.execute("""
+                        CREATE TABLE IF NOT EXISTS command_log (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            timestamp INTEGER NOT NULL,
+                            chat_id INTEGER,
+                            user_id INTEGER,
+                            username TEXT,
+                            display_name TEXT,
+                            command TEXT NOT NULL,
+                            message TEXT
+                        )
+                    """)
+                    audit_db.execute("""
+                        INSERT INTO command_log
+                        (timestamp, chat_id, user_id, username,
+                         display_name, command, message)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        now,
+                        event.chat_id,
+                        event.sender_id,
+                        username,
+                        display_name,
+                        command,
+                        (text[:500] if text else "")
+                    ))
+        except Exception as exc:
+            print(f"[CMDLOG] Ошибка записи журнала: {exc}")
+    # END COMMAND_AUDIT_LOG_V1
 
     management = command in {
         "/addchat", "/removechat", "/chats",
@@ -1790,6 +1838,132 @@ _original_add_event_handler(
 )
 
 # END SELFTEST_FINAL
+
+
+
+# COMMAND_AUDIT_LOG_V1
+async def command_log_handler(event):
+    # Строго только владелец userbot.
+    if not is_owner_event(event):
+        return
+
+    args = (event.raw_text or "").strip().split()
+    period = args[1].lower() if len(args) > 1 else "24h"
+
+    periods = {
+        "24h": 86400,
+        "7d": 7 * 86400,
+        "30d": 30 * 86400,
+    }
+
+    now = int(time.time())
+
+    if period == "all":
+        since = 0
+        period_title = "за всё время"
+    elif period in periods:
+        since = now - periods[period]
+        period_title = {
+            "24h": "за последние 24 часа",
+            "7d": "за последние 7 дней",
+            "30d": "за последние 30 дней",
+        }[period]
+    else:
+        await event.reply(
+            "📋 Использование:\n"
+            "/cmdlog 24h — последние 24 часа\n"
+            "/cmdlog 7d — последние 7 дней\n"
+            "/cmdlog 30d — последние 30 дней\n"
+            "/cmdlog all — весь журнал"
+        )
+        return
+
+    db_path = Path(__file__).with_name("command_audit.db")
+
+    if not db_path.exists():
+        await event.reply("📭 Журнал пока пуст.")
+        return
+
+    try:
+        with sqlite3.connect(db_path, timeout=10) as db:
+            rows = db.execute("""
+                SELECT timestamp, chat_id, user_id, username,
+                       display_name, command, message
+                FROM command_log
+                WHERE timestamp >= ?
+                ORDER BY timestamp DESC
+                LIMIT 500
+            """, (since,)).fetchall()
+    except Exception as exc:
+        await event.reply(f"❌ Ошибка чтения журнала: {exc}")
+        return
+
+    if not rows:
+        await event.reply(f"📭 Записей {period_title} нет.")
+        return
+
+    lines = [
+        "╭━━━━ 📋 ЖУРНАЛ КОМАНД ━━━━╮",
+        f"Период: {period_title}",
+        f"Записей в отчёте: {len(rows)}",
+        "━━━━━━━━━━━━━━━━━━━━",
+        ""
+    ]
+
+    for timestamp, chat_id, user_id, username, display_name, command, message in rows:
+        dt = datetime.fromtimestamp(timestamp).strftime("%d.%m.%Y %H:%M:%S")
+        nick = f"@{username}" if username else display_name
+        safe_message = (message or "").replace("\n", " ")[:160]
+
+        lines.extend([
+            f"🕒 {dt}",
+            f"👤 {nick}",
+            f"🪪 Имя: {display_name}",
+            f"🆔 User ID: {user_id}",
+            f"💬 Chat ID: {chat_id}",
+            f"⚙️ Команда: {command}",
+        ])
+        if safe_message and safe_message != command:
+            lines.append(f"📝 Текст: {safe_message}")
+        lines.append("")
+
+    lines.append("╰━━━━━━━━━━━━━━━━━━━━╯")
+    report = "\n".join(lines)
+
+    # Отправляем отчёт в Telegram «Избранное».
+    # Разбиваем длинные отчёты на сообщения до лимита Telegram.
+    chunks = []
+    current = ""
+    for line in report.splitlines():
+        if len(current) + len(line) + 1 > 3500:
+            chunks.append(current)
+            current = ""
+        current += line + "\n"
+    if current:
+        chunks.append(current)
+
+    try:
+        for index, chunk in enumerate(chunks, 1):
+            prefix = f"Часть {index}/{len(chunks)}\n" if len(chunks) > 1 else ""
+            await client.send_message("me", prefix + chunk)
+        await event.reply(
+            f"✅ Отчёт отправлен в Избранное.\n"
+            f"📊 Записей: {len(rows)}\n"
+            f"📅 Период: {period_title}"
+        )
+    except Exception as exc:
+        await event.reply(f"❌ Не удалось отправить отчёт в Избранное: {exc}")
+
+
+_original_add_event_handler(
+    command_log_handler,
+    events.NewMessage(
+        incoming=True,
+        outgoing=True,
+        pattern=r"^/cmdlog(?:@\w+)?(?:\s+.*)?$"
+    )
+)
+# END COMMAND_AUDIT_LOG_V1
 
 async def main():
     global OWNER_ID, START_TIME
