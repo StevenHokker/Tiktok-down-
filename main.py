@@ -11,6 +11,7 @@ import urllib.error
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
 from downloader import download_video, download_photos
+from youtube import download_youtube
 
 client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
 
@@ -81,6 +82,7 @@ KNOWN_COMMANDS = {
     "/addchat",
     "/removechat",
     "/chats",
+    "/download",
 }
 
 COMMAND_DESCRIPTIONS = {
@@ -95,6 +97,7 @@ COMMAND_DESCRIPTIONS = {
     "/addchat": "Добавление чата",
     "/removechat": "Удаление чата",
     "/chats": "Белый список",
+    "/download": "Скачивание видео YouTube",
 }
 
 
@@ -546,6 +549,71 @@ async def handle_message(event):
                     pass
 
             processing.discard(url)
+
+
+
+# YOUTUBE_DOWNLOAD_HANDLER_V1
+@client.on(events.NewMessage(
+    outgoing=True,
+    pattern=r"(?i)^/download(?:@\w+)?(?:\s|$)"
+))
+async def handle_youtube_download(event):
+    parts = (event.raw_text or "").strip().split(maxsplit=2)
+
+    if len(parts) != 3:
+        await event.reply(
+            "📥 Использование:\n"
+            "/download 720 ссылка\n\n"
+            "Доступно: 360, 480, 720, 1080, 1440, 2160"
+        )
+        return
+
+    quality, url = parts[1], parts[2]
+
+    if quality not in {
+        "360", "480", "720", "1080", "1440", "2160"
+    }:
+        await event.reply("❌ Неподдерживаемое разрешение.")
+        return
+
+    status = None
+    directory = None
+
+    try:
+        await event.delete()
+
+        status = await event.respond(
+            f"⏬ Скачиваю YouTube в качестве {quality}p..."
+        )
+
+        directory, filepath = await asyncio.to_thread(
+            download_youtube, url, quality
+        )
+
+        await client.send_file(
+            event.chat_id,
+            filepath,
+            caption=f"📥 YouTube · {quality}p",
+            supports_streaming=True
+        )
+
+    except Exception as error:
+        message = str(error).replace("<", "").replace(">", "")
+        await event.respond(
+            f"❌ Ошибка скачивания:\n{message[:1000]}"
+        )
+
+    finally:
+        if directory:
+            shutil.rmtree(directory, ignore_errors=True)
+
+        if status:
+            try:
+                await status.delete()
+            except Exception:
+                pass
+
+# END YOUTUBE_DOWNLOAD_HANDLER_V1
 
 
 async def main():
