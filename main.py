@@ -1818,7 +1818,7 @@ async def main():
     print("╭━━━━ 🔧 ПРОВЕРКА МОДУЛЕЙ ━━━━╮")
 
     for label, name in modules:
-        if name in sys.modules:
+        if name == "main" or name in sys.modules:
             print(f"🟢 {label}: загружен")
         else:
             print(f"🔴 {label}: НЕ ЗАГРУЖЕН")
