@@ -442,7 +442,7 @@ async def command_rights_commands(event):
         refresh_known_commands()
         groups = {
             "🟢 ДОСТУПНЫ ВСЕМ": [],
-            "🔒 ТОЛЬКО СОЗДАТЕЛЬ": [],
+            "🔒 ТОЛЬКО СОЗДАТЕЛЬ": ["/diagnostics", "/selftest"],
             "👑 УПРАВЛЕНИЕ БОТОМ": [
                 "/addchat", "/removechat", "/chats"
             ],
@@ -450,6 +450,9 @@ async def command_rights_commands(event):
 
         for cmd in sorted(KNOWN_COMMANDS):
             if cmd in groups["👑 УПРАВЛЕНИЕ БОТОМ"]:
+                continue
+
+            if cmd in {"/diagnostics", "/selftest"}:
                 continue
 
             denied = command_is_denied(event.chat_id, cmd)
