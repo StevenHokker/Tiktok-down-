@@ -2,6 +2,7 @@ import re
 import html
 import unicodedata
 import json
+import os
 import asyncio
 from pathlib import Path
 from urllib.parse import urljoin
@@ -36,10 +37,18 @@ def load_cache():
 
 
 def save_cache(data):
-    CACHE.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
+    temp = CACHE.with_suffix(CACHE.suffix + ".tmp")
+    try:
+        temp.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        os.replace(temp, CACHE)
+    finally:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def get_soup(url):
