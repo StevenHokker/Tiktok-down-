@@ -86,7 +86,7 @@ KNOWN_COMMANDS = {
     "/chats",
     "/download",
 
-    "/fakenews",    "/fakenews",
+    "/fakenews",
 }
 
 
@@ -171,7 +171,7 @@ COMMAND_DESCRIPTIONS = {
     "/chats": "Белый список",
     "/download": "Скачивание видео YouTube",
 
-    "/fakenews": "Генератор BREAKING NEWS",    "/fakenews": "Генератор сатирических BREAKING NEWS",
+    "/fakenews": "Генератор сатирических BREAKING NEWS",
 }
 
 
