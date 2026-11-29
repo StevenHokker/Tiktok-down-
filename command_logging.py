@@ -3,6 +3,7 @@
 
 import sqlite3
 import time
+import re
 from pathlib import Path
 from datetime import datetime
 
@@ -70,7 +71,7 @@ def log_command(event, text, command):
 
 
 async def command_log_handler(event, is_owner_event):
-    """Отчёт доступен исключительно создателю userbot."""
+    """Формирует журнал текущего диалога или всех чатов."""
     if not is_owner_event(event):
         return
 
@@ -96,8 +97,10 @@ async def command_log_handler(event, is_owner_event):
     else:
         await event.reply(
             "📋 Использование:\n"
-            "/cmdlog 24h\n/cmdlog 7d\n"
-            "/cmdlog 30d\n/cmdlog all"
+            "/cmdlog 24h\n"
+            "/cmdlog 7d\n"
+            "/cmdlog 30d\n"
+            "/cmdlog all"
         )
         return
 
@@ -105,16 +108,34 @@ async def command_log_handler(event, is_owner_event):
         await event.reply("📭 Журнал пока пуст.")
         return
 
+    current_chat_id = getattr(event, "chat_id", None)
+
     try:
+        me = await event.client.get_me()
+        is_saved_messages = current_chat_id == me.id
+
         with sqlite3.connect(DB_PATH, timeout=10) as db:
-            rows = db.execute("""
-                SELECT timestamp, chat_id, user_id, username,
-                       display_name, command, message
-                FROM command_log
-                WHERE timestamp >= ?
-                ORDER BY timestamp DESC
-                LIMIT 500
-            """, (since,)).fetchall()
+            db.execute("PRAGMA busy_timeout=10000")
+
+            if is_saved_messages:
+                rows = db.execute("""
+                    SELECT timestamp, chat_id, user_id, username,
+                           display_name, command, message
+                    FROM command_log
+                    WHERE timestamp >= ?
+                    ORDER BY timestamp DESC, id DESC
+                    LIMIT 500
+                """, (since,)).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT timestamp, chat_id, user_id, username,
+                           display_name, command, message
+                    FROM command_log
+                    WHERE timestamp >= ? AND chat_id = ?
+                    ORDER BY timestamp DESC, id DESC
+                    LIMIT 500
+                """, (since, current_chat_id)).fetchall()
+
     except Exception as exc:
         await event.reply(f"❌ Ошибка чтения журнала: {exc}")
         return
@@ -123,28 +144,87 @@ async def command_log_handler(event, is_owner_event):
         await event.reply(f"📭 Записей {title} нет.")
         return
 
+    # Объединяем одинаковые команды одного пользователя в пределах секунды.
+    grouped = []
+    indexes = {}
+
+    for row in rows:
+        ts, chat_id, user_id, username, display_name, command, message = row
+        key = (ts, chat_id, user_id, command)
+
+        if key in indexes:
+            grouped[indexes[key]]["count"] += 1
+            continue
+
+        indexes[key] = len(grouped)
+        grouped.append({
+            "ts": ts,
+            "chat_id": chat_id,
+            "user_id": user_id,
+            "username": username,
+            "name": display_name or "Без имени",
+            "command": command,
+            "count": 1,
+        })
+
+    # Получаем названия чатов. Если Telegram не отдаёт название,
+    # показываем ID, чтобы не потерять записи.
+    chat_titles = {}
+
+    for item in grouped:
+        cid = item["chat_id"]
+
+        if cid in chat_titles:
+            continue
+
+        try:
+            entity = await event.client.get_entity(cid)
+            name = (
+                getattr(entity, "title", None)
+                or " ".join(filter(None, [
+                    getattr(entity, "first_name", None),
+                    getattr(entity, "last_name", None),
+                ]))
+                or getattr(entity, "username", None)
+            )
+            chat_titles[cid] = name or f"Чат ID: {cid}"
+        except Exception:
+            chat_titles[cid] = f"Чат ID: {cid}"
+
+    # Сохраняем порядок по последней активности каждого чата.
+    chats = {}
+    for item in grouped:
+        chats.setdefault(item["chat_id"], []).append(item)
+
     lines = [
-        "📋 ЖУРНАЛ КОМАНД",
-        f"Период: {title}",
-        f"Записей: {len(rows)}",
-        ""
+        "📋 ОБЩИЙ ЖУРНАЛ КОМАНД" if is_saved_messages
+        else f"📋 ЖУРНАЛ КОМАНД · {chat_titles.get(current_chat_id, 'Текущий чат')}",
+        f"📅 {title}",
+        f"📊 Записей: {len(rows)} · Чатов: {len(chats)}",
+        "",
     ]
 
-    for ts, chat_id, user_id, username, name, command, message in rows:
-        dt = datetime.fromtimestamp(ts).strftime("%d.%m.%Y %H:%M:%S")
-        nick = f"@{username}" if username else name
-
+    for cid, items in chats.items():
+        chat_name = chat_titles.get(cid, f"Чат ID: {cid}")
         lines.extend([
-            f"🕒 {dt}",
-            f"👤 {nick}",
-            f"🪪 {name}",
-            f"🆔 User ID: {user_id}",
-            f"💬 Chat ID: {chat_id}",
-            f"⚙️ {command}",
+            "━━━━━━━━━━━━━━━━",
+            f"💬 {chat_name} · {sum(x['count'] for x in items)} команд",
+            "━━━━━━━━━━━━━━━━",
         ])
 
-        if message and message.strip() != command:
-            lines.append(f"📝 {message[:160]}")
+        for item in items:
+            dt = datetime.fromtimestamp(item["ts"]).strftime("%H:%M:%S")
+            nick = (
+                "@" + item["username"]
+                if item["username"]
+                else item["name"]
+            )
+            line = f"{dt} │ {nick} │ {item['command']}"
+
+            if item["count"] > 1:
+                line += f" ×{item['count']}"
+
+            lines.append(line)
 
         lines.append("")
 
@@ -154,8 +234,10 @@ async def command_log_handler(event, is_owner_event):
 
     for line in report.splitlines():
         if len(current) + len(line) + 1 > 3500:
-            chunks.append(current)
+            if current:
+                chunks.append(current)
             current = ""
+
         current += line + "\n"
 
     if current:
@@ -167,12 +249,12 @@ async def command_log_handler(event, is_owner_event):
             await event.client.send_message("me", prefix + chunk)
 
         await event.reply(
-            f"✅ Отчёт отправлен в Избранное.\n"
-            f"📊 Записей: {len(rows)}\n📅 {title}"
+            "✅ Отчёт отправлен в Избранное.\n"
+            f"📊 Записей: {len(rows)} · Чатов: {len(chats)}\n"
+            f"📅 {title}"
         )
     except Exception as exc:
         await event.reply(f"❌ Ошибка отправки отчёта: {exc}")
-
 
 def register_command_logging(client, original_add_event_handler, is_owner_event):
     """Регистрирует обработчик журнала."""
@@ -189,3 +271,68 @@ def register_command_logging(client, original_add_event_handler, is_owner_event)
             pattern=r"^/cmdlog(?:@\w+)?(?:\s+.*)?$"
         )
     )
+
+
+# COMMAND_AUDIT_CAPTURE_V2
+async def register_command_audit_capture(client, original_add_event_handler):
+    """Записывает входящие и исходящие команды независимо от обработчиков бота."""
+    import asyncio
+
+    init_db()
+
+    async def audit_handler(event):
+        try:
+            text = (getattr(event, "raw_text", None) or "").strip()
+            if not text.startswith("/"):
+                return
+
+            # Не записываем запросы самого журнала, чтобы не засорять отчёт.
+            first_token = text.split(maxsplit=1)[0]
+            command = first_token.split("@", 1)[0].lower()
+            if command == "/cmdlog":
+                return
+
+            # Записываем только сообщения, похожие на команды.
+            if not re.match(r"^/[A-Za-zА-Яа-яЁё0-9_]+(?:@\w+)?(?:\s|$)", text):
+                return
+
+            sender = await event.get_sender()
+            if sender is None or getattr(sender, "bot", False):
+                return
+
+            username = getattr(sender, "username", None)
+            first = getattr(sender, "first_name", None) or ""
+            last = getattr(sender, "last_name", None) or ""
+            display_name = (first + " " + last).strip() or "Без имени"
+
+            chat_id = getattr(event, "chat_id", None)
+            user_id = getattr(sender, "id", None)
+            if user_id is None:
+                user_id = getattr(event, "sender_id", None)
+
+            with sqlite3.connect(DB_PATH, timeout=10) as db:
+                db.execute("PRAGMA busy_timeout=10000")
+                db.execute("""
+                    INSERT INTO command_log
+                    (timestamp, chat_id, user_id, username, display_name, command, message)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    int(time.time()),
+                    chat_id,
+                    user_id,
+                    username,
+                    display_name,
+                    first_token,
+                    text[:500],
+                ))
+
+            print(
+                f"[CMDLOG] Записана команда {first_token!r}; "
+                f"user_id={user_id}; chat_id={chat_id}"
+            )
+        except Exception as exc:
+            print(f"[CMDLOG] Ошибка обработчика аудита: {exc}")
+
+    # Без incoming/outgoing-фильтров: направление проверяется самим Telethon.
+    original_add_event_handler(audit_handler, events.NewMessage())
+
