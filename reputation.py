@@ -164,18 +164,11 @@ def register_reputation(client):
                     await event.reply("ℹ️ Ты уже оставлял такую оценку.")
                     return
 
-                if existing and now - existing["updated_at"] < 86400:
-                    await event.reply("⏳ Изменить оценку можно через 24 часа.")
-                    return
 
-                last = db.execute("""
-                    SELECT MAX(created_at) AS last
-                    FROM vote_log
-                    WHERE chat_id = ? AND voter_id = ?
-                """, (chat_id, voter_id)).fetchone()["last"]
+                target_last = db.execute("SELECT MAX(updated_at) AS last FROM votes WHERE chat_id = ? AND voter_id = ? AND target_id = ?", (chat_id, voter_id, target_id)).fetchone()["last"]
 
-                if last and now - last < 30:
-                    await event.reply("⏳ Не так быстро! Подожди 30 секунд.")
+                if target_last and now - target_last < 180:
+                    await event.reply("⏳ Повторно оценить этого участника можно через 3 минуты.")
                     return
 
                 daily = db.execute("""

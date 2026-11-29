@@ -58,3 +58,20 @@ update_diagnostics.py
 *.tar.gz
 *.tar
 *.zip
+cookies.txt
+
+# Локальные резервные копии
+backup_*/
+backup_before_refactor_*/
+optimization_backup/
+*.bak
+*.bak*
+*.speedbak*
+*.cookiesbak
+treat_backup_*.py
+
+# Локальные данные и загрузки
+cookies.txt
+*.session
+*.session-journal
+*.mp4

@@ -36,14 +36,16 @@ def download_youtube(url, height, progress_queue):
     command = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
+        "--js-runtimes", "node",
+        "--extractor-args", "youtube:player_client=web_embedded",
         "--no-warnings",
         "--newline",
         "--progress",
         "--progress-template",
         "download:%(progress)j",
         "--concurrent-fragments", "8",
-        "--retries", "5",
-        "--fragment-retries", "5",
+        "--retries", "3",
+        "--fragment-retries", "3",
         "--file-access-retries", "3",
         "--format", fmt,
         "--merge-output-format", "mp4",
@@ -52,6 +54,7 @@ def download_youtube(url, height, progress_queue):
         url
     ]
 
+    errors = []
     try:
         process = subprocess.Popen(
             command,
@@ -63,6 +66,8 @@ def download_youtube(url, height, progress_queue):
 
         for line in process.stdout:
             line = line.strip()
+            if "ERROR:" in line or "WARNING:" in line:
+                errors.append(line)
 
             if not line.startswith("download:"):
                 continue
@@ -83,7 +88,11 @@ def download_youtube(url, height, progress_queue):
         return_code = process.wait(timeout=900)
 
         if return_code != 0:
-            raise RuntimeError("yt-dlp завершился с ошибкой. Проверь доступность видео и качество.")
+            details = "\\n".join(errors[-5:])
+            raise RuntimeError(
+                "yt-dlp завершился с ошибкой."
+                + ("\\n" + details if details else " Проверь доступность видео и качество.")
+            )
 
         files = [
             p for p in glob.glob(os.path.join(directory, "*"))

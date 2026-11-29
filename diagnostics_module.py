@@ -171,9 +171,12 @@ async def diagnostics_command(event):
     check(True, f"Резервных копий: {len(backups)}")
     check(True, f"Общий размер: {human_size(project_size)}")
 
+    # Исключаем временные служебные файлы SQLite из проверки пустых файлов.
+    sqlite_sidecars = (".db-wal", ".db-shm", ".db-journal")
     empty_files = [
         f.name for f in project_files
         if f.stat().st_size == 0
+        and not f.name.endswith(sqlite_sidecars)
     ]
 
     check(
@@ -717,7 +720,8 @@ async def diagnostics_command(event):
     # Разбивка на сообщения Telegram
     while report:
         if len(report) <= 3500:
-            await event.reply(report)
+            await client.send_message("me", report)
+            await event.reply("Отчёт отправлен в Избранное.")
             break
 
         cut = report.rfind("\n", 0, 3500)
@@ -725,7 +729,8 @@ async def diagnostics_command(event):
         if cut <= 0:
             cut = 3500
 
-        await event.reply(report[:cut])
+        await client.send_message("me", report[:cut])
+        await event.reply("Отчёт отправлен в Избранное.")
         report = report[cut:].lstrip("\n")
 
 def register_diagnostics(client, add_handler, owner_check, main_namespace):
