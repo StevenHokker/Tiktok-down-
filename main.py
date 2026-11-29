@@ -53,9 +53,9 @@ def refresh_allowed_chats():
         )
 
 
-refresh_allowed_chats()
-
 whitelist_init()
+
+refresh_allowed_chats()
 
 _original_add_event_handler = client.add_event_handler
 
