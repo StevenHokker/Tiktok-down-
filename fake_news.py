@@ -34,12 +34,12 @@ async def generate_fake_news(event):
     suspects = randomizer_choice("fake_news_suspects", PARTIES, chat_id)
 
     message = (
-        "🚨 BREAKING NEWS\n"
-        f"**{topic}: новые обстоятельства**\n\n"
-        f"• **Затронутая сторона:** {party}\n"
-        f"• **Возможный мотив:** {motive}\n"
-        f"• **Упоминаемые участники:** {suspects}\n\n"
-        "_Сведения требуют независимого подтверждения._"
+        "🔴 BREAKING NEWS\n\n"
+        f"**{topic}: появились новые сведения**\n\n"
+        f"▪ Сторона: {party}\n"
+        f"▪ Мотив: {motive}\n"
+        f"▪ Участники: {suspects}\n\n"
+        "_Данные не подтверждены независимыми источниками._"
     )
 
     await event.reply(message, parse_mode="md")
