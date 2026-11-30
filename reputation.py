@@ -104,6 +104,10 @@ def get_rank(balance):
     return RANKS[-1][1]
 
 
+def get_overall_rank(positive, negative):
+    return get_rank(positive - negative)
+
+
 def get_stats(chat_id, user_id):
     with connect() as db:
         row = db.execute("""
