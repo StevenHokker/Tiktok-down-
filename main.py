@@ -89,6 +89,9 @@ register_selftest(
 from command_logging import register_command_logging
 register_command_logging(client, _original_add_event_handler, is_owner_event)
 
+from human_behavior import install_human_behavior
+install_human_behavior(client)
+
 async def main():
     global OWNER_ID, START_TIME
     START_TIME = time.monotonic()
