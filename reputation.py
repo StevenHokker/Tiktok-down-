@@ -318,7 +318,7 @@ def register_reputation(client):
             )
 
         lines = [
-            "🏆 ОБЩИЙ РЕЙТИНГ СООБЩЕСТВА",
+            f"🏆 ТОП РЕПУТАЦИИ {getattr(await event.get_chat(), 'title', None) or 'ЧАТ'}",
             "━━━━━━━━━━━━━━━━━━"
         ]
 
@@ -335,7 +335,7 @@ def register_reputation(client):
 
             for name, balance in members:
                 lines.append(
-                    f"{position}. {name} — {balance:+d}"
+                    f"{position}. {name} | {balance:+d}"
                 )
                 position += 1
 
