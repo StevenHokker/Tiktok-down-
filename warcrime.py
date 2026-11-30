@@ -79,23 +79,32 @@ def register_warcrime(client):
             if username:
                 mention += f" (@{html.escape(username)})"
 
+            accused = (
+                f"@{html.escape(username)}"
+                if username else html.escape(get_display_name(target) or "Неизвестный участник")
+            )
+
             result = (
-                "⚖️ <b>МЕЖДУНАРОДНЫЙ УГОЛОВНЫЙ ТРИБУНАЛ</b>\\n"
-                "━━━━━━━━━━━━━━━━━━━━\\n"
-                "<b>ДЕЛО № 0042/ICT</b>\\n\\n"
-                f"<b>ОБВИНЯЕМЫЙ:</b> {mention}\\n\\n"
-                f"<b>ПРЕДЪЯВЛЕННЫЕ ОБВИНЕНИЯ:</b>\\n"
-                f"{html.escape(case['title'])}\\n\\n"
-                f"<b>ДАТА:</b> {html.escape(case['date'])}\\n"
-                f"<b>МЕСТО:</b> {html.escape(case['place'])}\\n\\n"
-                f"<b>СУЩЕСТВО ОБВИНЕНИЯ:</b>\\n"
-                f"{html.escape(case['details'])}\\n\\n"
-                f"<b>ПОСТРАДАВШИЕ:</b> {html.escape(case['scale'])}\\n\\n"
-                f"<b>ВЕРДИКТ ПО ИСТОРИЧЕСКОМУ ДЕЛУ:</b>\\n"
-                f"{html.escape(case['verdict'])}\\n"
-                "━━━━━━━━━━━━━━━━━━━━\\n"
-                "<b>СТАТУС: ОБВИНЕНИЕ СФОРМИРОВАНО</b>\\n"
-                "<i>Упоминание участника не означает его реальной причастности.</i>"
+                "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n\n"
+                "<b>ДЕЛО № 0042/ICT</b>\n\n"
+                "┏━━━━━━━━━━━━━━━━━━━━\n"
+                "┃ <b>ОБВИНЯЕМЫЙ</b>\n"
+                f"┃ <b>{accused}</b>\n"
+                "┗━━━━━━━━━━━━━━━━━━━━\n\n"
+                "📜 <b>ИНКРИМИНИРУЕМОЕ ДЕЯНИЕ</b>\n"
+                f"<b>{html.escape(case['title'])}</b>\n\n"
+                f"📅 {html.escape(case['date'])}\n"
+                f"📍 {html.escape(case['place'])}\n\n"
+                "⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>\n"
+                f"{html.escape(case['details'])}\n\n"
+                f"🩸 <b>ЖЕРТВЫ:</b> {html.escape(case['scale'])}\n\n"
+                "🏛 <b>СУДЕБНОЕ РЕШЕНИЕ</b>\n"
+                f"{html.escape(case['verdict'])}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>\n"
+                "<i>Случайная карточка исторического дела; "
+                "не утверждает причастность участника.</i>"
             )
 
             await event.respond(
