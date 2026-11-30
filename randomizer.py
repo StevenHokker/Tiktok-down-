@@ -1,43 +1,86 @@
-
 import json
 import random
 import hashlib
-import os
+import sqlite3
 import threading
+
 from pathlib import Path
 from functools import lru_cache
+from contextlib import contextmanager
 
-STATE_FILE = Path(__file__).with_name("randomizer_state.json")
+DB_FILE = Path(__file__).with_name("randomizer_state.sqlite3")
+
+# Совместимость с diagnostics_module.py
+STATE_FILE = DB_FILE
+
+LEGACY_FILE = Path(__file__).with_name("randomizer_state.json")
+
 _LOCK = threading.RLock()
-_STATE_CACHE = None
 
 
-def _load():
-    global _STATE_CACHE
+@contextmanager
+def _db():
+    conn = sqlite3.connect(str(DB_FILE), timeout=10)
+    try:
+        conn.execute("PRAGMA busy_timeout=10000")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
-    if _STATE_CACHE is None:
-        try:
-            data = json.loads(
-                STATE_FILE.read_text(encoding="utf-8")
+
+def _init():
+    with _db() as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS randomizer_state (
+                state_key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             )
-            _STATE_CACHE = data if isinstance(data, dict) else {}
-        except (OSError, ValueError, TypeError):
-            _STATE_CACHE = {}
+        """)
 
-    return _STATE_CACHE
+        count = db.execute(
+            "SELECT COUNT(*) FROM randomizer_state"
+        ).fetchone()[0]
 
+        if count == 0 and LEGACY_FILE.exists():
+            try:
+                legacy = json.loads(
+                    LEGACY_FILE.read_text(encoding="utf-8")
+                )
 
-def _save(data):
-    temp = STATE_FILE.with_suffix(".tmp")
-    temp.write_text(
-        json.dumps(
-            data,
-            ensure_ascii=False,
-            separators=(",", ":")
-        ),
-        encoding="utf-8"
-    )
-    os.replace(temp, STATE_FILE)
+                if isinstance(legacy, dict):
+                    db.executemany(
+                        """
+                        INSERT OR REPLACE INTO randomizer_state
+                        (state_key, value)
+                        VALUES (?, ?)
+                        """,
+                        [
+                            (
+                                str(key),
+                                json.dumps(
+                                    value,
+                                    ensure_ascii=False,
+                                    separators=(",", ":")
+                                )
+                            )
+                            for key, value in legacy.items()
+                        ]
+                    )
+
+                    print(
+                        f"[RANDOMIZER] Перенесено записей: {len(legacy)}"
+                    )
+
+            except (OSError, ValueError, TypeError) as exc:
+                raise RuntimeError(
+                    f"Ошибка переноса истории: {exc}"
+                ) from exc
 
 
 @lru_cache(maxsize=8192)
@@ -49,10 +92,47 @@ def _cached_hash(raw):
 
 def _key(item, index):
     raw = json.dumps(
-        item, ensure_ascii=False,
-        sort_keys=True, default=str
+        item,
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str
     )
     return _cached_hash(raw) + ":" + str(index)
+
+
+def _get(db, key):
+    row = db.execute(
+        "SELECT value FROM randomizer_state WHERE state_key=?",
+        (key,)
+    ).fetchone()
+
+    if not row:
+        return {}
+
+    try:
+        value = json.loads(row[0])
+        return value if isinstance(value, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def _put(db, key, value):
+    db.execute(
+        """
+        INSERT INTO randomizer_state (state_key, value)
+        VALUES (?, ?)
+        ON CONFLICT(state_key)
+        DO UPDATE SET value=excluded.value
+        """,
+        (
+            key,
+            json.dumps(
+                value,
+                ensure_ascii=False,
+                separators=(",", ":")
+            )
+        )
+    )
 
 
 def choice(category, items, chat_id=0):
@@ -65,172 +145,178 @@ def choice(category, items, chat_id=0):
         return items[0]
 
     ids = [_key(item, i) for i, item in enumerate(items)]
-    id_to_index = {identifier: i for i, identifier in enumerate(ids)}
+    id_to_index = dict(zip(ids, range(len(ids))))
     ids_set = set(ids)
+
     key = f"{chat_id}:{category}"
 
     with _LOCK:
-        state = _load()
-        saved = state.get(key, {})
+        with _db() as db:
+            saved = _get(db, key)
 
-        remaining = [
-            x for x in saved.get("remaining", [])
-            if x in ids_set
-        ]
+            remaining = [
+                x for x in saved.get("remaining", [])
+                if x in ids_set
+            ]
 
-        seen = [
-            x for x in saved.get("seen", [])
-            if x in ids_set
-        ]
+            seen = [
+                x for x in saved.get("seen", [])
+                if x in ids_set
+            ]
 
-        seen_set = set(seen)
+            seen_set = set(seen)
+            last = saved.get("last")
 
-        last = saved.get("last")
+            new_ids = [
+                x for x in ids if x not in seen_set
+            ]
 
-        new_ids = [x for x in ids if x not in seen_set]
+            if new_ids:
+                random.shuffle(new_ids)
+                remaining.extend(new_ids)
+                seen.extend(new_ids)
 
-        if new_ids:
-            random.shuffle(new_ids)
-            remaining.extend(new_ids)
-            seen.extend(new_ids)
+            if not remaining:
+                remaining = ids.copy()
+                random.shuffle(remaining)
 
-        if not remaining:
-            remaining = ids.copy()
-            random.shuffle(remaining)
+                if len(remaining) > 1 and remaining[0] == last:
+                    remaining[0], remaining[1] = (
+                        remaining[1], remaining[0]
+                    )
 
-            if len(remaining) > 1 and remaining[0] == last:
-                remaining[0], remaining[1] = (
-                    remaining[1], remaining[0]
-                )
+                seen = ids.copy()
 
-            seen = ids.copy()
+            selected = remaining.pop(0)
 
-        selected = remaining.pop(0)
+            _put(db, key, {
+                "remaining": remaining,
+                "seen": seen,
+                "last": selected
+            })
 
-        state[key] = {
-            "remaining": remaining,
-            "seen": seen,
-            "last": selected
-        }
-
-        _save(state)
-
-        return items[id_to_index[selected]]
+    return items[id_to_index[selected]]
 
 
 def reset(category=None, chat_id=None):
     with _LOCK:
-        state = _load()
+        with _db() as db:
+            if category is None and chat_id is None:
+                db.execute("DELETE FROM randomizer_state")
 
-        if category is None and chat_id is None:
-            state.clear()
+            elif category is not None and chat_id is not None:
+                db.execute(
+                    "DELETE FROM randomizer_state WHERE state_key=?",
+                    (f"{chat_id}:{category}",)
+                )
 
-        elif category is not None and chat_id is not None:
-            state.pop(f"{chat_id}:{category}", None)
+            elif category is not None:
+                db.execute(
+                    "DELETE FROM randomizer_state WHERE state_key LIKE ?",
+                    (f"%:{category}",)
+                )
 
-        elif category is not None:
-            keys = [
-                k for k in state
-                if k.endswith(f":{category}")
-            ]
-            for k in keys:
-                state.pop(k, None)
-
-        else:
-            keys = [
-                k for k in state
-                if k.startswith(f"{chat_id}:")
-            ]
-            for k in keys:
-                state.pop(k, None)
-
-        _save(state)
+            else:
+                db.execute(
+                    "DELETE FROM randomizer_state WHERE state_key LIKE ?",
+                    (f"{chat_id}:%",)
+                )
 
 
 def remaining(category, items, chat_id=0):
     with _LOCK:
-        state = _load()
-        saved = state.get(f"{chat_id}:{category}", {})
-        return len(saved.get("remaining", []))
+        with _db() as db:
+            saved = _get(db, f"{chat_id}:{category}")
+            return len(saved.get("remaining", []))
 
 
 def sample(category, items, k, chat_id=0):
-    """Выбирает k разных элементов с общей историей."""
     items = list(items)
 
     if k < 0 or k > len(items):
         raise ValueError("Некорректный размер выборки")
+
     if k == 0:
         return []
+
     if k == 1:
         return [choice(category, items, chat_id)]
 
     ids = [_key(item, i) for i, item in enumerate(items)]
-    id_to_index = {identifier: i for i, identifier in enumerate(ids)}
+    id_to_index = dict(zip(ids, range(len(ids))))
     ids_set = set(ids)
+
     key = f"{chat_id}:{category}"
     selected = []
 
     with _LOCK:
-        state = _load()
-        saved = state.get(key, {})
+        with _db() as db:
+            saved = _get(db, key)
 
-        remaining = [
-            x for x in saved.get("remaining", [])
-            if x in ids_set
-        ]
+            remaining = [
+                x for x in saved.get("remaining", [])
+                if x in ids_set
+            ]
 
-        seen = [
-            x for x in saved.get("seen", [])
-            if x in ids_set
-        ]
+            seen = [
+                x for x in saved.get("seen", [])
+                if x in ids_set
+            ]
 
-        seen_set = set(seen)
-        last = saved.get("last")
+            seen_set = set(seen)
+            last = saved.get("last")
 
-        new_ids = [x for x in ids if x not in seen_set]
+            new_ids = [
+                x for x in ids if x not in seen_set
+            ]
 
-        if new_ids:
-            random.shuffle(new_ids)
-            remaining.extend(new_ids)
-            seen.extend(new_ids)
+            if new_ids:
+                random.shuffle(new_ids)
+                remaining.extend(new_ids)
+                seen.extend(new_ids)
 
-        for _ in range(k):
-            available = [x for x in remaining if x not in selected]
+            for _ in range(k):
+                available = [
+                    x for x in remaining if x not in selected
+                ]
 
-            if not available:
-                remaining = [x for x in ids if x not in selected]
-                random.shuffle(remaining)
+                if not available:
+                    remaining = [
+                        x for x in ids if x not in selected
+                    ]
+                    random.shuffle(remaining)
 
-                if len(remaining) > 1 and remaining[0] == last:
-                    remaining[0], remaining[1] = remaining[1], remaining[0]
+                    if len(remaining) > 1 and remaining[0] == last:
+                        remaining[0], remaining[1] = (
+                            remaining[1], remaining[0]
+                        )
 
-                seen = ids.copy()
-                available = remaining
+                    seen = ids.copy()
+                    available = remaining
 
-            picked = available[0]
-            remaining.remove(picked)
-            selected.append(picked)
-            last = picked
+                picked = available[0]
+                remaining.remove(picked)
 
-        state[key] = {
-            "remaining": remaining,
-            "seen": seen,
-            "last": last
-        }
+                selected.append(picked)
+                last = picked
 
-        _save(state)
+            _put(db, key, {
+                "remaining": remaining,
+                "seen": seen,
+                "last": last
+            })
 
     return [items[id_to_index[x]] for x in selected]
 
 
 def choice_grouped(category, items, group_key, subgroup_key, chat_id=0):
-    """Выбирает элемент без повторения групп до завершения их цикла."""
     items = list(items)
+
     if not items:
         raise ValueError(f"Пустой список: {category}")
 
     groups = {}
+
     for item in items:
         group = str(item[group_key])
         subgroup = str(item[subgroup_key])
@@ -242,84 +328,97 @@ def choice_grouped(category, items, group_key, subgroup_key, chat_id=0):
     key = f"{chat_id}:{category}:grouped"
 
     with _LOCK:
-        state = _load()
-        saved = state.get(key, {})
+        with _db() as db:
+            saved = _get(db, key)
 
-        group_names = list(groups)
-        seen_groups = [
-            x for x in saved.get("seen_groups", [])
-            if x in groups
-        ]
+            group_names = list(groups)
 
-        available_groups = [
-            x for x in group_names if x not in seen_groups
-        ]
+            seen_groups = [
+                x for x in saved.get("seen_groups", [])
+                if x in groups
+            ]
 
-        if not available_groups:
-            available_groups = group_names[:]
-            seen_groups = []
+            available_groups = [
+                x for x in group_names if x not in seen_groups
+            ]
 
-        random.shuffle(available_groups)
+            if not available_groups:
+                available_groups = group_names[:]
+                seen_groups = []
 
-        last_group = saved.get("last_group")
-        if len(available_groups) > 1 and available_groups[0] == last_group:
-            available_groups[0], available_groups[1] = (
-                available_groups[1], available_groups[0]
+            random.shuffle(available_groups)
+
+            last_group = saved.get("last_group")
+
+            if (
+                len(available_groups) > 1
+                and available_groups[0] == last_group
+            ):
+                available_groups[0], available_groups[1] = (
+                    available_groups[1],
+                    available_groups[0]
+                )
+
+            group = available_groups[0]
+            seen_groups.append(group)
+
+            subgroups = groups[group]
+            seen_subgroups = saved.get("seen_subgroups", {})
+
+            used_subgroups = [
+                x for x in seen_subgroups.get(group, [])
+                if x in subgroups
+            ]
+
+            available_subgroups = [
+                x for x in subgroups if x not in used_subgroups
+            ]
+
+            if not available_subgroups:
+                available_subgroups = list(subgroups)
+                seen_subgroups[group] = []
+
+            subgroup = random.choice(available_subgroups)
+            seen_subgroups.setdefault(group, []).append(subgroup)
+
+            candidates = subgroups[subgroup]
+            seen_items = saved.get("seen_items", {})
+            used_items = set(seen_items.get(group, []))
+
+            available_items = [
+                item for item in candidates
+                if str(item["id"]) not in used_items
+            ]
+
+            if not available_items:
+                available_items = candidates[:]
+                seen_items[group] = []
+
+            last_item = saved.get("last_item")
+
+            if len(available_items) > 1:
+                without_last = [
+                    item for item in available_items
+                    if str(item["id"]) != last_item
+                ]
+
+                if without_last:
+                    available_items = without_last
+
+            selected = random.choice(available_items)
+            seen_items.setdefault(group, []).append(
+                str(selected["id"])
             )
 
-        group = available_groups[0]
-        seen_groups.append(group)
+            _put(db, key, {
+                "seen_groups": seen_groups,
+                "seen_subgroups": seen_subgroups,
+                "seen_items": seen_items,
+                "last_group": group,
+                "last_item": str(selected["id"])
+            })
 
-        subgroups = groups[group]
-        seen_subgroups = saved.get("seen_subgroups", {})
-        used_subgroups = [
-            x for x in seen_subgroups.get(group, [])
-            if x in subgroups
-        ]
+    return selected
 
-        available_subgroups = [
-            x for x in subgroups if x not in used_subgroups
-        ]
 
-        if not available_subgroups:
-            available_subgroups = list(subgroups)
-            seen_subgroups[group] = []
-
-        subgroup = random.choice(available_subgroups)
-        seen_subgroups.setdefault(group, []).append(subgroup)
-
-        candidates = subgroups[subgroup]
-        seen_items = saved.get("seen_items", {})
-        used_items = set(seen_items.get(group, []))
-
-        available_items = [
-            item for item in candidates
-            if str(item["id"]) not in used_items
-        ]
-
-        if not available_items:
-            available_items = candidates[:]
-            seen_items[group] = []
-
-        last_item = saved.get("last_item")
-        if len(available_items) > 1:
-            without_last = [
-                item for item in available_items
-                if str(item["id"]) != last_item
-            ]
-            if without_last:
-                available_items = without_last
-
-        selected = random.choice(available_items)
-        seen_items.setdefault(group, []).append(str(selected["id"]))
-
-        state[key] = {
-            "seen_groups": seen_groups,
-            "seen_subgroups": seen_subgroups,
-            "seen_items": seen_items,
-            "last_group": group,
-            "last_item": str(selected["id"]),
-        }
-
-        _save(state)
-        return selected
+_init()
