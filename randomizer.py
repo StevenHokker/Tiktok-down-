@@ -222,3 +222,104 @@ def sample(category, items, k, chat_id=0):
         _save(state)
 
     return [items[id_to_index[x]] for x in selected]
+
+
+def choice_grouped(category, items, group_key, subgroup_key, chat_id=0):
+    """Выбирает элемент без повторения групп до завершения их цикла."""
+    items = list(items)
+    if not items:
+        raise ValueError(f"Пустой список: {category}")
+
+    groups = {}
+    for item in items:
+        group = str(item[group_key])
+        subgroup = str(item[subgroup_key])
+        groups.setdefault(group, {}).setdefault(subgroup, []).append(item)
+
+    if not groups:
+        raise ValueError(f"Нет групп: {category}")
+
+    key = f"{chat_id}:{category}:grouped"
+
+    with _LOCK:
+        state = _load()
+        saved = state.get(key, {})
+
+        group_names = list(groups)
+        seen_groups = [
+            x for x in saved.get("seen_groups", [])
+            if x in groups
+        ]
+
+        available_groups = [
+            x for x in group_names if x not in seen_groups
+        ]
+
+        if not available_groups:
+            available_groups = group_names[:]
+            seen_groups = []
+
+        random.shuffle(available_groups)
+
+        last_group = saved.get("last_group")
+        if len(available_groups) > 1 and available_groups[0] == last_group:
+            available_groups[0], available_groups[1] = (
+                available_groups[1], available_groups[0]
+            )
+
+        group = available_groups[0]
+        seen_groups.append(group)
+
+        subgroups = groups[group]
+        seen_subgroups = saved.get("seen_subgroups", {})
+        used_subgroups = [
+            x for x in seen_subgroups.get(group, [])
+            if x in subgroups
+        ]
+
+        available_subgroups = [
+            x for x in subgroups if x not in used_subgroups
+        ]
+
+        if not available_subgroups:
+            available_subgroups = list(subgroups)
+            seen_subgroups[group] = []
+
+        subgroup = random.choice(available_subgroups)
+        seen_subgroups.setdefault(group, []).append(subgroup)
+
+        candidates = subgroups[subgroup]
+        seen_items = saved.get("seen_items", {})
+        used_items = set(seen_items.get(group, []))
+
+        available_items = [
+            item for item in candidates
+            if str(item["id"]) not in used_items
+        ]
+
+        if not available_items:
+            available_items = candidates[:]
+            seen_items[group] = []
+
+        last_item = saved.get("last_item")
+        if len(available_items) > 1:
+            without_last = [
+                item for item in available_items
+                if str(item["id"]) != last_item
+            ]
+            if without_last:
+                available_items = without_last
+
+        selected = random.choice(available_items)
+        seen_items.setdefault(group, []).append(str(selected["id"]))
+
+        state[key] = {
+            "seen_groups": seen_groups,
+            "seen_subgroups": seen_subgroups,
+            "seen_items": seen_items,
+            "last_group": group,
+            "last_item": str(selected["id"]),
+        }
+
+        _save(state)
+        return selected
