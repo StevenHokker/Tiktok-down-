@@ -98,7 +98,7 @@ def register_warcrime(client):
                 if username else html.escape(get_display_name(target) or "Неизвестный участник")
             )
 
-            result = "\\n".join([
+            result = "\n".join([
                 "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>",
                 "━━━━━━━━━━━━━━━━━━",
                 "",
