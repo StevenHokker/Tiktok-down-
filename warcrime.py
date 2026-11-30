@@ -32,7 +32,6 @@ def load_warcrime_cases():
 def register_warcrime(client):
 
     @client.on(events.NewMessage(
-        outgoing=True,
         pattern=r"^/warcrime(?:@\w+)?$"
     ))
     async def warcrime_handler(event):
