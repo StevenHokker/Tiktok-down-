@@ -28,6 +28,9 @@ register_predictions(client)
 from court import register_court
 register_court(client)
 
+from warcrime import register_warcrime
+register_warcrime(client)
+
 from reputation import register_reputation
 register_reputation(client)
 
@@ -100,6 +103,7 @@ async def main():
         ("Выбор участника дня", "pidor"),
         ("Предсказания", "predictions"),
         ("Суд и статьи УК", "court"),
+            ("Исторические дела", "warcrime"),
         ("Репутация", "reputation"),
         ("Угощения", "treat"),
         ("Сатирические новости", "fake_news"),
