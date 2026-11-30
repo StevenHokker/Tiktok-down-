@@ -48,6 +48,39 @@ def init_db():
         """)
 
         db.execute("""
+            CREATE TABLE IF NOT EXISTS vote_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                voter_id INTEGER NOT NULL,
+                target_id INTEGER NOT NULL,
+                value INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS reputation_migrations (
+                name TEXT PRIMARY KEY
+            )
+        """)
+
+        migrated = db.execute(
+            "SELECT 1 FROM reputation_migrations WHERE name = 'legacy_votes'"
+        ).fetchone()
+
+        if not migrated:
+            db.execute("""
+                INSERT INTO vote_events
+                    (chat_id, voter_id, target_id, value, created_at)
+                SELECT chat_id, voter_id, target_id, value, created_at
+                FROM votes
+            """)
+            db.execute("""
+                INSERT INTO reputation_migrations(name)
+                VALUES ('legacy_votes')
+            """)
+
+        db.execute("""
             CREATE TABLE IF NOT EXISTS vote_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 chat_id INTEGER NOT NULL,
@@ -97,7 +130,7 @@ def get_stats(chat_id, user_id):
             SELECT
                 COALESCE(SUM(CASE WHEN value = 1 THEN 1 ELSE 0 END), 0) AS positive,
                 COALESCE(SUM(CASE WHEN value = -1 THEN 1 ELSE 0 END), 0) AS negative
-            FROM votes
+            FROM vote_events
             WHERE chat_id = ? AND target_id = ?
         """, (chat_id, user_id)).fetchone()
 
@@ -155,47 +188,55 @@ def register_reputation(client):
             with connect() as db:
                 db.execute("BEGIN IMMEDIATE")
 
-                existing = db.execute("""
-                    SELECT value, updated_at FROM votes
-                    WHERE chat_id = ? AND voter_id = ? AND target_id = ?
+                last = db.execute("""
+                    SELECT value, created_at
+                    FROM vote_events
+                    WHERE chat_id = ?
+                    AND voter_id = ?
+                    AND target_id = ?
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT 1
                 """, (chat_id, voter_id, target_id)).fetchone()
 
-                if existing and existing["value"] == value:
-                    await event.reply("ℹ️ Ты уже оставлял такую оценку.")
-                    return
+                if last:
+                    elapsed = now - last["created_at"]
 
+                    if last["value"] == value and elapsed < 30:
+                        await event.reply(
+                            f"⏳ Повторить оценку можно через "
+                            f"{30 - elapsed} сек."
+                        )
+                        return
 
-                target_last = db.execute("SELECT MAX(updated_at) AS last FROM votes WHERE chat_id = ? AND voter_id = ? AND target_id = ?", (chat_id, voter_id, target_id)).fetchone()["last"]
-
-                if target_last and now - target_last < 180:
-                    await event.reply("⏳ Повторно оценить этого участника можно через 3 минуты.")
-                    return
+                    if last["value"] != value and elapsed < 120:
+                        await event.reply(
+                            f"🔄 Сменить оценку можно через "
+                            f"{120 - elapsed} сек."
+                        )
+                        return
 
                 daily = db.execute("""
-                    SELECT COUNT(*) AS total FROM vote_log
-                    WHERE chat_id = ? AND voter_id = ?
+                    SELECT COUNT(*) AS total
+                    FROM vote_events
+                    WHERE chat_id = ?
+                    AND voter_id = ?
+                    AND value = ?
                     AND created_at > ?
-                """, (chat_id, voter_id, now - 86400)).fetchone()["total"]
+                """, (chat_id, voter_id, value, now - 86400)).fetchone()["total"]
 
-                if daily >= 10:
-                    await event.reply("🚫 Лимит: 10 голосований за сутки.")
+                if daily >= 15:
+                    kind = "плюсов" if value == 1 else "минусов"
+                    await event.reply(
+                        f"🚫 Лимит: 15 {kind} за 24 часа."
+                    )
                     return
 
                 db.execute("""
-                    INSERT INTO votes(
-                        chat_id, voter_id, target_id,
-                        value, created_at, updated_at
+                    INSERT INTO vote_events(
+                        chat_id, voter_id, target_id, value, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(chat_id, voter_id, target_id)
-                    DO UPDATE SET value = excluded.value,
-                                  updated_at = excluded.updated_at
-                """, (chat_id, voter_id, target_id, value, now, now))
-
-                db.execute("""
-                    INSERT INTO vote_log(chat_id, voter_id, created_at)
-                    VALUES (?, ?, ?)
-                """, (chat_id, voter_id, now))
+                    VALUES (?, ?, ?, ?, ?)
+                """, (chat_id, voter_id, target_id, value, now))
 
                 db.execute("""
                     INSERT INTO profiles(chat_id, user_id, name)
@@ -274,7 +315,7 @@ def register_reputation(client):
                     SUM(CASE WHEN v.value = 1 THEN 1 ELSE 0 END) AS positive,
                     SUM(CASE WHEN v.value = -1 THEN 1 ELSE 0 END) AS negative
                 FROM profiles p
-                JOIN votes v
+                JOIN vote_events v
                     ON p.chat_id = v.chat_id
                     AND p.user_id = v.target_id
                 WHERE p.chat_id = ?
@@ -286,7 +327,7 @@ def register_reputation(client):
                     SUM(CASE WHEN v.value = 1 THEN 1 ELSE 0 END) AS positive,
                     SUM(CASE WHEN v.value = -1 THEN 1 ELSE 0 END) AS negative
                 FROM profiles p
-                JOIN votes v
+                JOIN vote_events v
                     ON p.chat_id = v.chat_id
                     AND p.user_id = v.target_id
                 WHERE p.chat_id = ?
