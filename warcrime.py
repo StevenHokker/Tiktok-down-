@@ -93,28 +93,39 @@ def register_warcrime(client):
                 value = " ".join(str(value).split())
                 return value if len(value) <= limit else value[:limit - 1].rsplit(" ", 1)[0] + "…"
 
-            result = (
-                "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>\\n"
-                "━━━━━━━━━━━━━━━━\\n"
-                "<b>ДЕЛО № 0042/ICT</b>\\n\\n"
-                "<b>ОБВИНЯЕМЫЙ</b>\\n"
-                f"<b>{accused}</b>\\n\\n"
-                "📜 <b>ИНКРИМИНИРУЕМОЕ ДЕЯНИЕ</b>\\n"
-                f"<b>{html.escape(case['title'])}</b>\\n"
-                f"📅 {html.escape(case['date'])}\\n"
-                f"📍 {html.escape(case['place'])}\\n\\n"
-                "⚖️ <b>ОБСТОЯТЕЛЬСТВА</b>\\n"
-                f"{html.escape(compact(case['details'], 260))}\\n\\n"
-                "🩸 <b>ПОСТРАДАВШИЕ</b>\\n"
-                f"{html.escape(compact(case['scale'], 150))}\\n\\n"
-                "🏛 <b>СУДЕБНОЕ РЕШЕНИЕ</b>\\n"
-                f"{html.escape(compact(case['verdict'], 180))}\\n"
-                "━━━━━━━━━━━━━━━━\\n"
-                "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>\\n"
-                "<i>Случайная историческая карточка; "
-                "не свидетельствует о причастности адресата.</i>"
+            accused = (
+                f"@{html.escape(username)}"
+                if username else html.escape(get_display_name(target) or "Неизвестный участник")
             )
 
+            result = "\\n".join([
+                "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>",
+                "━━━━━━━━━━━━━━━━━━",
+                "",
+                "<b>ДЕЛО № 0042/ICT</b>",
+                "",
+                "<b>ОБВИНЯЕМЫЙ</b>",
+                f"<b>{accused}</b>",
+                "",
+                "📜 <b>ПРЕДЪЯВЛЕННОЕ ОБВИНЕНИЕ</b>",
+                f"<b>{html.escape(case['title'])}</b>",
+                "",
+                f"📅 {html.escape(case['date'])}",
+                f"📍 {html.escape(case['place'])}",
+                "",
+                "⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>",
+                html.escape(compact(case['details'], 220)),
+                "",
+                "🩸 <b>ПОСТРАДАВШИЕ</b>",
+                html.escape(compact(case['scale'], 120)),
+                "",
+                "🏛 <b>СУДЕБНОЕ РЕШЕНИЕ</b>",
+                html.escape(compact(case['verdict'], 150)),
+                "",
+                "━━━━━━━━━━━━━━━━━━",
+                "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>",
+                "<i>Случайная историческая карточка; не свидетельствует о причастности адресата.</i>"
+            ])
             await event.respond(
                 result,
                 parse_mode="html",
