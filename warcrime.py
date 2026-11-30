@@ -80,17 +80,22 @@ def register_warcrime(client):
                 mention += f" (@{html.escape(username)})"
 
             result = (
-                "⚖️ <b>ОБВИНИТЕЛЬНОЕ ЗАКЛЮЧЕНИЕ</b>\n"
-                "━━━━━━━━━━━━━━━━━━\n"
-                f"👤 <b>Обвиняемый:</b> {mention}\n\n"
-                f"📜 <b>Пункт обвинения:</b> {html.escape(case['title'])}\n"
-                f"📅 {html.escape(case['date'])} | 📍 {html.escape(case['place'])}\n\n"
-                f"🩸 <b>Преступление:</b>\n{html.escape(case['details'])}\n\n"
-                f"📊 <b>Жертвы:</b> {html.escape(case['scale'])}\n\n"
-                f"🏛 <b>Вердикт истории:</b>\n{html.escape(case['verdict'])}\n"
-                "━━━━━━━━━━━━━━━━━━\n"
-                "<i>Случайная игровая карточка. Не является утверждением "
-                "о реальной причастности участника.</i>"
+                "⚖️ <b>МЕЖДУНАРОДНЫЙ УГОЛОВНЫЙ ТРИБУНАЛ</b>\\n"
+                "━━━━━━━━━━━━━━━━━━━━\\n"
+                "<b>ДЕЛО № 0042/ICT</b>\\n\\n"
+                f"<b>ОБВИНЯЕМЫЙ:</b> {mention}\\n\\n"
+                f"<b>ПРЕДЪЯВЛЕННЫЕ ОБВИНЕНИЯ:</b>\\n"
+                f"{html.escape(case['title'])}\\n\\n"
+                f"<b>ДАТА:</b> {html.escape(case['date'])}\\n"
+                f"<b>МЕСТО:</b> {html.escape(case['place'])}\\n\\n"
+                f"<b>СУЩЕСТВО ОБВИНЕНИЯ:</b>\\n"
+                f"{html.escape(case['details'])}\\n\\n"
+                f"<b>ПОСТРАДАВШИЕ:</b> {html.escape(case['scale'])}\\n\\n"
+                f"<b>ВЕРДИКТ ПО ИСТОРИЧЕСКОМУ ДЕЛУ:</b>\\n"
+                f"{html.escape(case['verdict'])}\\n"
+                "━━━━━━━━━━━━━━━━━━━━\\n"
+                "<b>СТАТУС: ОБВИНЕНИЕ СФОРМИРОВАНО</b>\\n"
+                "<i>Упоминание участника не означает его реальной причастности.</i>"
             )
 
             await event.respond(
