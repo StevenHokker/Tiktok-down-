@@ -18,7 +18,8 @@ def load_warcrime_cases():
 
     required = {
         "id", "title", "date", "place", "victims",
-        "details", "scale", "qualification", "verdict", "reference"
+        "details", "scale", "qualification", "verdict",
+        "country", "conflict"
     }
 
     for case in data:
