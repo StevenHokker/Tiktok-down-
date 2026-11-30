@@ -90,8 +90,7 @@ def register_warcrime(client):
             )
 
             def compact(value, limit):
-                value = " ".join(str(value).split())
-                return value if len(value) <= limit else value[:limit - 1].rsplit(" ", 1)[0] + "…"
+                return " ".join(str(value).split())
 
             accused = (
                 f"@{html.escape(username)}"
@@ -124,7 +123,6 @@ def register_warcrime(client):
                 "",
                 "━━━━━━━━━━━━━━━━━━",
                 "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>",
-                "<i>Случайная историческая карточка; не свидетельствует о причастности адресата.</i>"
             ])
             await event.respond(
                 result,
