@@ -13,7 +13,16 @@ from config import API_ID, API_HASH, SESSION_NAME
 from tiktok.downloader import download_video, download_photos
 from youtube import download_youtube
 
-client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
+client = TelegramClient(
+    SESSION_NAME,
+    API_ID,
+    API_HASH,
+    device_model="Xiaomi Poco F6",
+    system_version="Android 16",
+    app_version="Telethon 1.46.0",
+    lang_code="ru",
+    system_lang_code="ru-RU"
+)
 
 from access_control import install_access_control
 _access_runtime = install_access_control(globals(), client)
