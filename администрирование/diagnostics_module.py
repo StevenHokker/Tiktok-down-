@@ -395,7 +395,7 @@ async def diagnostics_command(event):
     section("┏ 🎲 RANDOMIZER")
 
     try:
-        import randomizer
+        import внутренняя_кухня.randomizer as randomizer
 
         check(True, "Импорт randomizer")
 
