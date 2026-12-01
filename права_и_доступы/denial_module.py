@@ -59,12 +59,18 @@ async def send_denial(event, randomizer_choice, client=None):
         event.chat_id
     )
 
-    # Заглушка обязательно проходит через Human Behavior.
-    if client is not None and hasattr(client, "send_human_message"):
-        await client.send_human_message(
-            event.chat_id,
-            phrase,
-            reply_to=event.id
+    # Отправка отказа исключительно через Human Behavior.
+    if client is None:
+        client = getattr(event, "client", None)
+
+    if client is None or not hasattr(client, "send_human_message"):
+        raise RuntimeError(
+            "Human Behavior не установлен: отказ не отправлен"
         )
-    else:
-        await event.client.send_message(event.chat_id, phrase, reply_to=event.id)
+
+    await client.send_human_message(
+        event.chat_id,
+        phrase,
+        reply_to=event.id,
+        human_delay=0.18
+    )

@@ -42,7 +42,7 @@ def register_warcrime(client):
             reply = await event.get_reply_message()
 
             if reply is None:
-                await event.respond(
+                await event.client.send_human_message(event.chat_id, 
                     "⚖️ Ответь командой /warcrime на сообщение участника."
                 )
                 return
@@ -54,7 +54,7 @@ def register_warcrime(client):
                 or getattr(target, "bot", False)
                 or getattr(target, "deleted", False)
             ):
-                await event.respond("❌ Не удалось определить участника.")
+                await event.client.send_human_message(event.chat_id, "❌ Не удалось определить участника.")
                 return
 
             cases = load_warcrime_cases()
@@ -83,18 +83,10 @@ def register_warcrime(client):
                 if username else html.escape(get_display_name(target) or "Неизвестный участник")
             )
 
-            accused = (
-                f"@{html.escape(username)}"
-                if username else html.escape(get_display_name(target) or "Неизвестный участник")
-            )
 
             def compact(value, limit):
                 return " ".join(str(value).split())
 
-            accused = (
-                f"@{html.escape(username)}"
-                if username else html.escape(get_display_name(target) or "Неизвестный участник")
-            )
 
             result = "\n".join([
                 "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>",
@@ -126,14 +118,17 @@ def register_warcrime(client):
                 "━━━━━━━━━━━━━━━━━━",
                 "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>",
             ])
-            await event.respond(
+            await event.client.send_human_message(
+                event.chat_id,
                 result,
                 parse_mode="html",
-                link_preview=False
+                link_preview=False,
+                reply_to=event.id,
+                human_delay=0.18
             )
 
         except Exception as error:
             print(f"[WARCRIME] {error}")
-            await event.respond(
+            await event.client.send_human_message(event.chat_id, 
                 "❌ Не удалось сформировать карточку исторического дела."
             )

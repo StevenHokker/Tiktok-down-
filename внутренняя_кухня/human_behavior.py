@@ -6,8 +6,13 @@ def install_human_behavior(client):
     original_send_message = client.send_message
 
     async def human_send_message(*args, **kwargs):
-        message = kwargs.get("message")
+        fast = kwargs.pop("fast", False)
+        custom_delay = kwargs.pop("human_delay", None)
 
+        if fast and custom_delay is None:
+            custom_delay = 0.18
+
+        message = kwargs.get("message")
         if message is None and len(args) > 1:
             message = args[1]
 
@@ -17,34 +22,32 @@ def install_human_behavior(client):
         if not text.strip() or entity is None:
             return await original_send_message(*args, **kwargs)
 
-        try:
-            peer = await client.get_input_entity(entity)
-            me = await client.get_me()
+        self_id = getattr(client, "_self_id", None)
 
-            is_self = (
-                getattr(peer, "user_id", None) == me.id
-            )
-        except Exception:
-            is_self = False
+        is_self = (
+            entity == "me"
+            or (self_id is not None and entity == self_id)
+            or getattr(entity, "user_id", None) == self_id
+        )
 
-        if is_self:
-            return await original_send_message(*args, **kwargs)
+        if not is_self:
+            if custom_delay is None:
+                delay = min(1.2, max(0.5, len(text) / 1000))
+            else:
+                delay = max(0.05, float(custom_delay))
+            delay *= random.uniform(0.8, 1.2)
 
-        delay = min(2.0, max(0.3, len(text) / 100))
-        delay *= random.uniform(0.9, 1.1)
-
-        try:
-            async with client.action(entity, "typing"):
+            try:
+                async with client.action(entity, "typing"):
+                    await asyncio.sleep(delay)
+            except Exception:
                 await asyncio.sleep(delay)
-        except Exception:
-            await asyncio.sleep(delay)
 
         return await original_send_message(*args, **kwargs)
 
-    # Общий механизм отправки с имитацией поведения.
     client.send_human_message = human_send_message
     client.send_message = human_send_message
 
-    print("✍️ Имитация печати: включена")
-    print("👁 Авточтение личных сообщений: отключено")
-    print("⚡ Задержка: 0.3–2 секунды")
+    print("Human Behavior: активен")
+    print("Обычные сообщения: 0.5–1.2 сек.")
+    print("Быстрые сообщения: без искусственной задержки")

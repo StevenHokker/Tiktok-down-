@@ -48,7 +48,6 @@ def log_command(event, text, command):
         last = getattr(sender, "last_name", None) or ""
         display_name = (first + " " + last).strip() or "Без имени"
 
-        init_db()
 
         with sqlite3.connect(DB_PATH, timeout=10) as db:
             db.execute("PRAGMA busy_timeout=10000")
