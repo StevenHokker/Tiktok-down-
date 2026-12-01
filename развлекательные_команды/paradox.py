@@ -9,6 +9,7 @@ LOBBIES = {}
 GAMES = {}
 
 ROLES = ("Программист", "Архиватор", "Пилот")
+CIPHER_WORDS = ["ЗАПУСК", "ОРБИТА", "СИГНАЛ", "КОСМОС", "РАКЕТА", "ХРОНОС"]
 
 COLORS = {
     "красный": "🔴",
@@ -227,7 +228,7 @@ def register_paradox(client):
         prompt = await send(
             pilot,
             "⏱ <b>ВРЕМЯ ПОШЛО!</b>\n\n"
-            "У тебя 10 секунд. Введи цвета по порядку:\n"
+            "У тебя 20 секунд. Введи цвета по порядку:\n"
             "<code>/цвета красный синий зелёный жёлтый</code>"
         )
 
@@ -236,7 +237,7 @@ def register_paradox(client):
             return
 
         game["stage"] = "pilot"
-        start_stage_timer(game, 10)
+        start_stage_timer(game, 20)
 
     @client.on(events.NewMessage(
         outgoing=True,
@@ -287,7 +288,8 @@ def register_paradox(client):
                 "chat_id": event.chat_id,
                 "players": {},
                 "active": True,
-                "stage": "programmer",
+                "stage": "ready",
+                "ready_players": set(),
                 "math_index": 0,
                 "math_tasks": generate_math_tasks(),
                 "timer_token": 0,
@@ -306,7 +308,7 @@ def register_paradox(client):
                     text = (
                         "💻 <b>ТВОЯ РОЛЬ: ПРОГРАММИСТ</b>\n\n"
                         "Реши 5 математических примеров.\n"
-                        "На всё испытание — 15 секунд.\n\n"
+                        "На всё испытание — 30 секунд.\n\n"
                         "Отправляй ответы командой:\n"
                         "<code>/ответ число</code>\n\n"
                         "После решения получишь шифр."
@@ -327,9 +329,10 @@ def register_paradox(client):
                         "🚀 <b>ТВОЯ РОЛЬ: ПИЛОТ</b>\n\n"
                         "Ожидай инструкцию от Архиватора.\n"
                         "Затем запомни последовательность цветов.\n"
-                        "На ответ будет 10 секунд."
+                        "На ответ будет 20 секунд."
                     )
 
+                text += "\n\nКогда будешь готов, отправь: <code>/готов</code>"
                 if not await send(user_id, text):
                     await finish(
                         game,
@@ -342,25 +345,9 @@ def register_paradox(client):
 
             await send(
                 event.chat_id,
-                "⚡ <b>ПАРАДОКС ЗАПУЩЕН!</b>\n\n"
-                "Три участника. Три испытания.\n"
-                "Общение проходит в личных сообщениях.\n"
-                "На выполнение всей миссии времени мало."
+                "🕒 <b>УЧАСТНИКИ СОБРАНЫ</b>\n\n"
+                "Каждый игрок должен подтвердить готовность командой /готов в личных сообщениях."
             )
-
-            programmer = get_player(game, "Программист")
-
-            await send(
-                programmer,
-                "💻 <b>ПЕРВОЕ ИСПЫТАНИЕ</b>\n\n"
-                + "\n".join(
-                    f"{i}) {task[0]}"
-                    for i, task in enumerate(game["math_tasks"], 1)
-                )
-                + "\n\nОтправляй ответы по одному."
-            )
-
-            start_stage_timer(game, 15)
             return
 
         if event.chat_id in LOBBIES:
@@ -440,6 +427,47 @@ def register_paradox(client):
         role = game["players"][user_id]
         stage = game["stage"]
 
+        if message == "/готов" and stage == "ready":
+            ready = game["ready_players"]
+
+            if user_id in ready:
+                await send(user_id, "✅ Ты уже подтвердил готовность.")
+                return
+
+            ready.add(user_id)
+            await send(user_id, f"✅ Готовность подтверждена: {len(ready)}/3.")
+
+            if len(ready) == 3:
+                game["stage"] = "programmer"
+                await send(
+                    game["chat_id"],
+                    "⚡ <b>ПАРАДОКС ЗАПУЩЕН!</b>\n\n"
+                    "Все трое подтвердили готовность. Миссия начинается!"
+                )
+
+                programmer = get_player(game, "Программист")
+                sent = await send(
+                    programmer,
+                    "💻 <b>ПЕРВОЕ ИСПЫТАНИЕ</b>\n\n"
+                    + "\n".join(
+                        f"{i}) {task[0]}"
+                        for i, task in enumerate(game["math_tasks"], 1)
+                    )
+                    + "\n\nНа решение пяти примеров — 30 секунд.\n"
+                    "Отправляй ответы по одному."
+                )
+
+                if not sent:
+                    await finish(
+                        game, False,
+                        "Не удалось отправить первое задание Программисту."
+                    )
+                    return
+
+                start_stage_timer(game, 30)
+
+            return
+
         if message == "/статус":
             remaining = max(
                 0,
@@ -480,7 +508,7 @@ def register_paradox(client):
 
             game["math_index"] += 1
 
-            if game["math_index"] < len(MATH_TASKS):
+            if game["math_index"] < len(game["math_tasks"]):
                 await send(
                     user_id,
                     f"✅ Верно! "
@@ -490,18 +518,20 @@ def register_paradox(client):
 
             game["stage"] = "programmer_transfer"
 
-            cipher = shift_text("ЗАПУСК", 3)
+            word = random.choice(CIPHER_WORDS)
+            game["cipher_word"] = word
+            cipher = shift_text(word, 3)
             game["cipher"] = cipher
 
             await send(
                 user_id,
                 "🟢 <b>МАТЕМАТИКА ПРОЙДЕНА!</b>\n\n"
                 f"Твой шифр: <code>{cipher}</code>\n\n"
-                "У тебя ещё 5 секунд, чтобы передать его Архиватору:\n"
+                "У тебя ещё 7 секунд, чтобы передать его Архиватору:\n"
                 "<code>/передать</code>"
             )
 
-            start_stage_timer(game, 5)
+            start_stage_timer(game, 7)
             return
 
         if role == "Программист" and stage == "programmer_transfer":
@@ -515,6 +545,7 @@ def register_paradox(client):
                 archivist,
                 "📡 <b>ПОЛУЧЕН ШИФР</b>\n\n"
                 f"<code>{game['cipher']}</code>\n\n"
+                f"Алфавит: <code>{ALPHABET}</code>\n\n"
                 "Ключ: сдвиг на 3 буквы назад.\n"
                 "Расшифруй и передай результат:\n"
                 "<code>/передать текст</code>"
@@ -535,7 +566,7 @@ def register_paradox(client):
 
             answer = message[len("/передать "):].strip().upper()
 
-            if answer != "ЗАПУСК":
+            if answer != game["cipher_word"]:
                 penalty(game, 3)
                 await send(user_id, "❌ Ошибка расшифровки. Минус 3 секунды.")
                 return
@@ -545,7 +576,7 @@ def register_paradox(client):
             await send(
                 pilot,
                 "📡 <b>ИНСТРУКЦИЯ ПОЛУЧЕНА</b>\n\n"
-                "Архиватор передал команду: <b>ЗАПУСК</b>.\n"
+                f"Архиватор передал команду: <b>{game['cipher_word']}</b>.\n"
                 "Подготовься к последнему испытанию."
             )
 
