@@ -67,4 +67,4 @@ async def send_denial(event, randomizer_choice, client=None):
             reply_to=event.id
         )
     else:
-        await event.reply(phrase)
+        await event.client.send_message(event.chat_id, phrase, reply_to=event.id)
