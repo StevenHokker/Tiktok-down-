@@ -309,7 +309,7 @@ def register_reputation(client):
 
         if not rows:
             await event.client.send_human_message(event.chat_id, "📊 Пока рейтингов нет.")
-            retur, reply_to=event.idn
+            return
 
         groups = {}
 
