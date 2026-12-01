@@ -92,3 +92,12 @@ backup_randomizer/
 *.tmp
 *.swp
 *~
+
+# ALL BACKUP VARIANTS
+*.bak*
+*.backup*
+*.backups
+*.backup_*
+*.bak_*
+*.before_*
+backup*
