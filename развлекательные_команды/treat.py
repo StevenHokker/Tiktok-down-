@@ -97,15 +97,15 @@ def register_treat(client):
             try:
                 target = await client.get_entity(username)
             except Exception:
-                await event.reply("❌ Не удалось найти участника.")
+                await event.client.send_human_message(event.chat_id, "❌ Не удалось найти участника.", reply_to=event.id)
                 return
 
         if not isinstance(target, User):
-            await event.reply(
+            await event.client.send_human_message(event.chat_id,
                 "🎁 Как угостить участника?\n\n"
                 "Ответь на его сообщение командой /угостить\n"
                 "Или напиши /угостить @username"
-            )
+            , reply_to=event.id)
             return
 
         treat = choice(
@@ -134,14 +134,14 @@ def register_treat(client):
 
         async def send_treat(message):
             if reply:
-                await client.send_message(
+                await client.send_human_message(
                     event.chat_id,
                     message,
                     reply_to=reply.id,
                     parse_mode="html"
                 )
             else:
-                await event.reply(message, parse_mode="html")
+                await event.client.send_human_message(event.chat_id, message, parse_mode="html", reply_to=event.id)
 
         if treat == "💩 кусок говна":
             await send_treat(

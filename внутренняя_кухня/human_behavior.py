@@ -1,6 +1,12 @@
 import asyncio
 import random
 
+NORMAL_MIN_DELAY = 0.7
+NORMAL_MAX_DELAY = 1.5
+NORMAL_CHARS_PER_SECOND = 800
+FAST_DELAY = 0.3
+DELAY_JITTER = (0.9, 1.1)
+
 
 def install_human_behavior(client):
     original_send_message = client.send_message
@@ -10,7 +16,7 @@ def install_human_behavior(client):
         custom_delay = kwargs.pop("human_delay", None)
 
         if fast and custom_delay is None:
-            custom_delay = 0.18
+            custom_delay = FAST_DELAY
 
         message = kwargs.get("message")
         if message is None and len(args) > 1:
@@ -32,10 +38,10 @@ def install_human_behavior(client):
 
         if not is_self:
             if custom_delay is None:
-                delay = min(1.2, max(0.5, len(text) / 1000))
+                delay = min(NORMAL_MAX_DELAY, max(NORMAL_MIN_DELAY, len(text) / NORMAL_CHARS_PER_SECOND))
             else:
                 delay = max(0.05, float(custom_delay))
-            delay *= random.uniform(0.8, 1.2)
+            delay *= random.uniform(*DELAY_JITTER)
 
             try:
                 async with client.action(entity, "typing"):
@@ -49,5 +55,5 @@ def install_human_behavior(client):
     client.send_message = human_send_message
 
     print("Human Behavior: активен")
-    print("Обычные сообщения: 0.5–1.2 сек.")
-    print("Быстрые сообщения: без искусственной задержки")
+    print("Обычные сообщения: 0.7–1.5 сек.")
+    print("Быстрые сообщения: 0.3 сек.")

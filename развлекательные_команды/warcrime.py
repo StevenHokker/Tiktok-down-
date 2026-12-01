@@ -42,7 +42,7 @@ def register_warcrime(client):
             reply = await event.get_reply_message()
 
             if reply is None:
-                await event.client.send_human_message(event.chat_id, 
+                await event.client.send_human_message(event.chat_id,
                     "⚖️ Ответь командой /warcrime на сообщение участника."
                 )
                 return
@@ -124,11 +124,11 @@ def register_warcrime(client):
                 parse_mode="html",
                 link_preview=False,
                 reply_to=event.id,
-                human_delay=0.18
+
             )
 
         except Exception as error:
             print(f"[WARCRIME] {error}")
-            await event.client.send_human_message(event.chat_id, 
+            await event.client.send_human_message(event.chat_id,
                 "❌ Не удалось сформировать карточку исторического дела."
             )

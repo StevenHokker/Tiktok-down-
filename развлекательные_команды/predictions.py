@@ -674,7 +674,7 @@ def register_predictions(client):
                     target = await reply.get_sender()
 
                     if not target or target.bot or target.deleted:
-                        await event.respond("❌ Не удалось определить участника.")
+                        await event.client.send_human_message(event.chat_id, "❌ Не удалось определить участника.")
                         return
 
                     users = [target]
@@ -696,14 +696,14 @@ def register_predictions(client):
                 ]
 
                 if not participants:
-                    await event.respond("💀 Не удалось найти участников.")
+                    await event.client.send_human_message(event.chat_id, "💀 Не удалось найти участников.")
                     return
 
                 if command == "судьба":
                     count = int(argument) if argument else 1
 
                     if count < 1 or count > 10:
-                        await event.respond("⚠️ Укажи число от 1 до 10.")
+                        await event.client.send_human_message(event.chat_id, "⚠️ Укажи число от 1 до 10.")
                         return
 
                     users = randomizer_sample(
@@ -744,13 +744,13 @@ def register_predictions(client):
                         f"📜 {prediction}"
                     )
 
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 "\n\n━━━━━━━━━━━━━━\n\n".join(results),
                 parse_mode="html"
             )
 
         except Exception as error:
             print(f"Ошибка предсказаний: {error}")
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 "❌ Не удалось создать предсказание."
             )

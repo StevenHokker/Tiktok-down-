@@ -87,7 +87,7 @@ async def selftest_command(event):
         f"{passed}/{len(results)} OK · {failed} ERRORS"
     ])
 
-    await event.reply("\n".join(lines))
+    await event.client.send_human_message(event.chat_id, "\n".join(lines), reply_to=event.id)
 
 def register_selftest(add_handler, owner_check, main_namespace):
     # Самотест использует существующие модули и пути проекта.

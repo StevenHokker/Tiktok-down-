@@ -72,5 +72,5 @@ async def send_denial(event, randomizer_choice, client=None):
         event.chat_id,
         phrase,
         reply_to=event.id,
-        human_delay=0.18
+
     )

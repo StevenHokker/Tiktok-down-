@@ -219,7 +219,7 @@ def register_reputation(client):
                     """, (chat_id, target_id, target_name))
 
             if error_message:
-                await event.reply(error_message)
+                await event.client.send_human_message(event.chat_id, error_message, reply_to=event.id)
                 return
 
             positive, negative = get_stats(chat_id, target_id)
@@ -240,13 +240,13 @@ def register_reputation(client):
             action = "повысил" if value == 1 else "понизил"
             emoji = "🟢" if value == 1 else "🔴"
 
-            await event.reply(
+            await event.client.send_human_message(event.chat_id,
                 f"{emoji} {voter_label} {action} репутацию "
                 f"{target_label} на 1.\n\n"
                 f"👍 {positive}  |  👎 {negative}\n"
                 f"📊 Баланс: {balance:+d}\n"
                 f"🏆 Ранг: {get_rank(balance)}"
-            )
+            , reply_to=event.id)
 
         except Exception as error:
             print(f"Ошибка репутации: {error}")
@@ -271,7 +271,7 @@ def register_reputation(client):
 
         name = getattr(user, "first_name", "Пользователь")
 
-        await event.reply(
+        await event.client.send_human_message(event.chat_id,
             f"⚖️ РЕПУТАЦИЯ\n"
             f"━━━━━━━━━━━━━━\n"
             f"👤 {name}\n\n"
@@ -280,7 +280,7 @@ def register_reputation(client):
             f"📊 Баланс: {balance:+d}\n"
             f"🏆 Ранг: {get_rank(balance)}\n"
             f"━━━━━━━━━━━━━━"
-        )
+        , reply_to=event.id)
 
     @client.on(events.NewMessage(pattern=r"^/reptop(?:@\w+)?$"))
     async def reputation_top(event):
@@ -308,8 +308,8 @@ def register_reputation(client):
             """, (event.chat_id,)).fetchall()
 
         if not rows:
-            await event.reply("📊 Пока рейтингов нет.")
-            return
+            await event.client.send_human_message(event.chat_id, "📊 Пока рейтингов нет.")
+            retur, reply_to=event.idn
 
         groups = {}
 
@@ -364,6 +364,6 @@ def register_reputation(client):
             chunks.append(current)
 
         for chunk in chunks:
-            await event.reply(chunk.rstrip())
+            await event.client.send_human_message(event.chat_id, chunk.rstrip(), reply_to=event.id)
 
     print("⚖️ Модуль репутации загружен")

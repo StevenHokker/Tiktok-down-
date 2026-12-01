@@ -720,7 +720,7 @@ async def diagnostics_command(event):
     # Разбивка на сообщения Telegram
     while report:
         if len(report) <= 3500:
-            await client.send_message("me", report)
+            await client.send_human_message("me", report)
             break
 
         cut = report.rfind("\n", 0, 3500)
@@ -728,10 +728,10 @@ async def diagnostics_command(event):
         if cut <= 0:
             cut = 3500
 
-        await client.send_message("me", report[:cut])
+        await client.send_human_message("me", report[:cut])
         report = report[cut:].lstrip("\n")
 
-    await event.reply("Отчёт отправлен в Избранное.")
+    await event.client.send_human_message(event.chat_id, "Отчёт отправлен в Избранное.", reply_to=event.id)
 
 def register_diagnostics(client, add_handler, owner_check, main_namespace):
     # Сохраняем доступ к существующим функциям и переменным проекта.

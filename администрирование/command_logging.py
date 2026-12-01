@@ -94,17 +94,17 @@ async def command_log_handler(event, is_owner_event):
             "30d": "за последние 30 дней",
         }[period]
     else:
-        await event.reply(
+        await event.client.send_human_message(event.chat_id,
             "📋 Использование:\n"
             "/cmdlog 24h\n"
             "/cmdlog 7d\n"
             "/cmdlog 30d\n"
             "/cmdlog all"
-        )
+        , reply_to=event.id)
         return
 
     if not DB_PATH.exists():
-        await event.reply("📭 Журнал пока пуст.")
+        await event.client.send_human_message(event.chat_id, "📭 Журнал пока пуст.", reply_to=event.id)
         return
 
     current_chat_id = getattr(event, "chat_id", None)
@@ -136,11 +136,11 @@ async def command_log_handler(event, is_owner_event):
                 """, (since, current_chat_id)).fetchall()
 
     except Exception as exc:
-        await event.reply(f"❌ Ошибка чтения журнала: {exc}")
+        await event.client.send_human_message(event.chat_id, f"❌ Ошибка чтения журнала: {exc}", reply_to=event.id)
         return
 
     if not rows:
-        await event.reply(f"📭 Записей {title} нет.")
+        await event.client.send_human_message(event.chat_id, f"📭 Записей {title} нет.", reply_to=event.id)
         return
 
     # Объединяем одинаковые команды одного пользователя в пределах секунды.
@@ -245,15 +245,15 @@ async def command_log_handler(event, is_owner_event):
     try:
         for i, chunk in enumerate(chunks, 1):
             prefix = f"Часть {i}/{len(chunks)}\n" if len(chunks) > 1 else ""
-            await event.client.send_message("me", prefix + chunk)
+            await event.client.send_human_message("me", prefix + chunk)
 
-        await event.reply(
+        await event.client.send_human_message(event.chat_id,
             "✅ Отчёт отправлен в Избранное.\n"
             f"📊 Записей: {len(rows)} · Чатов: {len(chats)}\n"
             f"📅 {title}"
-        )
+        , reply_to=event.id)
     except Exception as exc:
-        await event.reply(f"❌ Ошибка отправки отчёта: {exc}")
+        await event.client.send_human_message(event.chat_id, f"❌ Ошибка отправки отчёта: {exc}", reply_to=event.id)
 
 def register_command_logging(client, original_add_event_handler, is_owner_event):
     """Регистрирует обработчик журнала."""

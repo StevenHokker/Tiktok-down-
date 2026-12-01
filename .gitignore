@@ -63,3 +63,8 @@ criminal_code_cache.json
 __pycache__/
 *.pyc
 *.pyo
+
+# Automatic backups
+.human_unification_*/
+.human_path_backup_*/
+.human_unification_backup_*/

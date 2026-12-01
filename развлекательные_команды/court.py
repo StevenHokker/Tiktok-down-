@@ -241,7 +241,7 @@ def register_court(client):
                 reply = await event.get_reply_message()
 
                 if not reply:
-                    await event.respond(
+                    await event.client.send_human_message(event.chat_id,
                         "⚖️ Ответь на сообщение участника командой /суд "
                         "или используй /суд @username."
                     )
@@ -254,7 +254,7 @@ def register_court(client):
                 or getattr(accused, "bot", False)
                 or getattr(accused, "deleted", False)
             ):
-                await event.respond("❌ Не удалось определить подсудимого.")
+                await event.client.send_human_message(event.chat_id, "❌ Не удалось определить подсудимого.")
                 return
 
             participants = await client.get_participants(
@@ -270,7 +270,7 @@ def register_court(client):
             ]
 
             if len(participants) < 2:
-                await event.respond("⚖️ Недостаточно участников для суда.")
+                await event.client.send_human_message(event.chat_id, "⚖️ Недостаточно участников для суда.")
                 return
 
             prosecutor_user, lawyer_user = randomizer_sample("court.participants", participants, 2, event.chat_id)
@@ -316,7 +316,7 @@ def register_court(client):
                 "━━━━━━━━━━━━━━━━"
             )
 
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 result,
                 parse_mode="html",
                 link_preview=False
@@ -324,6 +324,6 @@ def register_court(client):
 
         except Exception as error:
             print(f"[COURT] {error}")
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 "❌ Ошибка суда. Подробности в консоли."
             )

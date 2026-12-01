@@ -328,6 +328,6 @@ def register_fake_news(client):
     @client.on(events.NewMessage(pattern=r"(?i)^/fakenews(?:@\w+)?$"))
     async def fake_news_handler(event):
         try:
-            await event.reply(generate_text(getattr(event, 'chat_id', 0) or 0))
+            await event.client.send_human_message(event.chat_id, generate_text(getattr(event, 'chat_id', 0) or 0), reply_to=event.id)
         except Exception as exc:
             print(f"Ошибка /fakenews: {exc}")

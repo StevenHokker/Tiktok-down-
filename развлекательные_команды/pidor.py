@@ -496,7 +496,7 @@ def register_pidor(client):
             ]
 
             if not participants:
-                await event.respond("Некого номинировать.")
+                await event.client.send_human_message(event.chat_id, "Некого номинировать.")
                 return
 
             winner = no_repeat_choice("pidor.winner", participants, event.chat_id)
@@ -507,25 +507,25 @@ def register_pidor(client):
                 hours = remaining // 3600
                 minutes = (remaining % 3600) // 60
 
-                await event.respond(
+                await event.client.send_human_message(event.chat_id,
                     f"Сегодняшний пидор уже выбран. "
                     f"Следующая церемония через {hours} ч. {minutes} мин."
                 )
                 return
 
-            await event.respond(no_repeat_choice("pidor.introductions", INTRODUCTIONS, event.chat_id))
+            await event.client.send_human_message(event.chat_id, no_repeat_choice("pidor.introductions", INTRODUCTIONS, event.chat_id))
             await asyncio.sleep(1.5)
 
-            await event.respond(no_repeat_choice("pidor.preparations", PREPARATIONS, event.chat_id))
+            await event.client.send_human_message(event.chat_id, no_repeat_choice("pidor.preparations", PREPARATIONS, event.chat_id))
             await asyncio.sleep(1.5)
 
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 f"СЕГОДНЯШНИЙ ПИДОР: {mention(winner)}",
                 parse_mode="html"
             )
 
         except Exception as error:
             print(f"[PIDOR] {error}")
-            await event.respond(
+            await event.client.send_human_message(event.chat_id,
                 "Церемония сорвалась. Даже судьба не выдержала."
             )
