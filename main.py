@@ -1,12 +1,7 @@
-from pathlib import Path
-import os
-import re
 import asyncio
+import sys
 import time
-import shutil
-import urllib.request
-import urllib.parse
-import urllib.error
+from pathlib import Path
 
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
@@ -55,20 +50,6 @@ from рабочие_команды.youtube import install_youtube_handler
 _youtube_runtime = install_youtube_handler(client, download_youtube)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # Отдельные модули диагностики и самотеста.
 from администрирование.diagnostics_module import register_diagnostics
 register_diagnostics(
@@ -107,9 +88,6 @@ async def main():
     _access_runtime['START_TIME'] = START_TIME
 
     me = await client.get_me()
-
-    import sys
-    from pathlib import Path
 
     # Единый автоматический реестр модулей.
     root = Path(__file__).resolve().parent
