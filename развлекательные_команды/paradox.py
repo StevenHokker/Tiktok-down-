@@ -140,7 +140,16 @@ def register_paradox(client):
         refresh_timer(game)
 
     async def start_pilot(game):
-        game["stage"] = "pilot"
+        game["stage"] = "pilot_preview"
+
+        old_task = game.get("timer_task")
+        game["timer_token"] += 1
+
+        if old_task and not old_task.done():
+            old_task.cancel()
+
+        game["timer_task"] = None
+
         game["pilot_sequence"] = [
             random.choice(list(COLORS))
             for _ in range(4)
@@ -148,7 +157,6 @@ def register_paradox(client):
 
         pilot = get_player(game, "Пилот")
         sequence = game["pilot_sequence"]
-
         visual = " ".join(COLORS[color] for color in sequence)
 
         message = await send(
@@ -156,27 +164,56 @@ def register_paradox(client):
             "🚀 <b>ИСПЫТАНИЕ ПИЛОТА</b>\n\n"
             "Запомни последовательность цветов!\n\n"
             f"<b>{visual}</b>\n\n"
-            "У тебя будет 10 секунд на ответ."
+            "Через 2 секунды последовательность исчезнет."
         )
+
+        if not message:
+            await finish(game, False, "Не удалось показать последовательность Пилоту.")
+            return
 
         await asyncio.sleep(2)
 
-        if not game["active"] or game["stage"] != "pilot":
+        if not game["active"] or game["stage"] != "pilot_preview":
             return
 
-        if message:
-            try:
-                await client.delete_messages(pilot, message.id)
-            except Exception:
-                pass
+        deleted = False
 
-        await send(
+        try:
+            await client.delete_messages(pilot, [message.id])
+            deleted = True
+        except Exception as error:
+            print(f"[PARADOX] Первая попытка удаления: {error}")
+
+        if not deleted:
+            try:
+                await message.delete()
+                deleted = True
+            except Exception as error:
+                print(f"[PARADOX] Вторая попытка удаления: {error}")
+
+        if not deleted:
+            await finish(
+                game,
+                False,
+                "Не удалось скрыть последовательность цветов."
+            )
+            return
+
+        if not game["active"]:
+            return
+
+        prompt = await send(
             pilot,
             "⏱ <b>ВРЕМЯ ПОШЛО!</b>\n\n"
-            "Введи последовательность словами:\n"
+            "У тебя 10 секунд. Введи цвета по порядку:\n"
             "<code>/цвета красный синий зелёный жёлтый</code>"
         )
 
+        if not prompt:
+            await finish(game, False, "Не удалось отправить задание Пилоту.")
+            return
+
+        game["stage"] = "pilot"
         start_stage_timer(game, 10)
 
     @client.on(events.NewMessage(
@@ -438,9 +475,11 @@ def register_paradox(client):
                 user_id,
                 "🟢 <b>МАТЕМАТИКА ПРОЙДЕНА!</b>\n\n"
                 f"Твой шифр: <code>{cipher}</code>\n\n"
-                "Передай его Архиватору:\n"
+                "У тебя ещё 5 секунд, чтобы передать его Архиватору:\n"
                 "<code>/передать</code>"
             )
+
+            start_stage_timer(game, 5)
             return
 
         if role == "Программист" and stage == "programmer_transfer":
