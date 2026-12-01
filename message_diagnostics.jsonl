@@ -1,2 +1,3 @@
 {"event": "OUTGOING", "message_id": 5371092, "chat_id": -1002081650924, "length": 4, "media": false, "time": "2026-12-01T03:10:13+03:00"}
 {"event": "DELETED", "message_id": 5371097, "chat_id": -1002081650924, "was_outgoing": false, "seconds_after_send": null, "time": "2026-12-01T03:10:26+03:00"}
+{"event": "DELETED", "message_id": 5371092, "chat_id": -1002081650924, "was_outgoing": true, "seconds_after_send": 28.77, "time": "2026-12-01T03:10:42+03:00"}
