@@ -4,7 +4,6 @@ import subprocess
 import tempfile
 import shutil
 import urllib.parse
-import uuid
 import yt_dlp
 
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
