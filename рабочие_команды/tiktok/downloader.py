@@ -3,6 +3,8 @@ import glob
 import subprocess
 import tempfile
 import shutil
+import urllib.parse
+import uuid
 import yt_dlp
 
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
@@ -10,10 +12,28 @@ from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 
+def _validate_tiktok_url(url):
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower()
+
+    if parsed.scheme != "https" or not (
+        host == "tiktok.com"
+        or host.endswith(".tiktok.com")
+    ):
+        raise ValueError("Разрешены только HTTPS-ссылки TikTok.")
+
+    if parsed.username or parsed.password:
+        raise ValueError("Некорректная ссылка.")
+
+    return url
+
+
+
 def download_video(url):
+    url = _validate_tiktok_url(url)
     base_options = {
         "format": "best[ext=mp4]/best",
-        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
+        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s_%(epoch)s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
@@ -53,6 +73,7 @@ def download_video(url):
 
 
 def download_photos(url):
+    url = _validate_tiktok_url(url)
     temp_dir = tempfile.mkdtemp(prefix="tiktok_photos_", dir=DOWNLOAD_DIR)
 
     try:
@@ -60,7 +81,8 @@ def download_photos(url):
             ["gallery-dl", "-D", temp_dir, url],
             capture_output=True,
             text=True,
-            timeout=600
+            timeout=600,
+            check=True
         )
 
         extensions = (".jpg", ".jpeg", ".png", ".webp", ".gif")
