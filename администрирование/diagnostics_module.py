@@ -273,7 +273,7 @@ async def diagnostics_command(event):
 
         except Exception as exc:
             syntax_errors.append(
-                f"{path.name}: {type(exc).__name__}: {exc}"
+                f"{path.relative_to(root)}: {type(exc).__name__}: {exc}"
             )
 
     check(
