@@ -10,6 +10,7 @@ from datetime import datetime
 from telethon import events
 
 DB_PATH = Path(__file__).with_name("command_audit.db")
+_SEEN_MESSAGE_KEYS = set()
 
 
 def init_db():
@@ -36,6 +37,15 @@ def init_db():
 def log_command(event, text, command):
     """Записывает команду, не прерывая основной обработчик при ошибке."""
     try:
+        message_id = getattr(event, "id", None)
+        chat_id = getattr(event, "chat_id", None)
+
+        # Одно сообщение Telegram учитывается только один раз.
+        dedup_key = (chat_id, message_id)
+
+        if message_id is not None and dedup_key in _SEEN_MESSAGE_KEYS:
+            return
+
         sender = getattr(event, "sender", None)
         if sender is None:
             return
@@ -65,6 +75,14 @@ def log_command(event, text, command):
                 command,
                 (text or "")[:500]
             ))
+
+        if message_id is not None:
+            _SEEN_MESSAGE_KEYS.add(dedup_key)
+
+            if len(_SEEN_MESSAGE_KEYS) > 10000:
+                _SEEN_MESSAGE_KEYS.clear()
+                _SEEN_MESSAGE_KEYS.add(dedup_key)
+
     except Exception as exc:
         print(f"[CMDLOG] Ошибка записи: {exc}")
 
