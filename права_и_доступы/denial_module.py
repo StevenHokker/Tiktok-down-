@@ -41,12 +41,14 @@ DENIAL_PHRASES = [
 
 DENIED_EVENTS = set()
 
-async def send_denial(event, randomizer_choice):
+async def send_denial(event, randomizer_choice, client=None):
     key = (event.chat_id, event.id)
+
     if key in DENIED_EVENTS:
         return
 
     DENIED_EVENTS.add(key)
+
     if len(DENIED_EVENTS) > 2000:
         DENIED_EVENTS.clear()
         DENIED_EVENTS.add(key)
@@ -56,4 +58,13 @@ async def send_denial(event, randomizer_choice):
         DENIAL_PHRASES,
         event.chat_id
     )
-    await event.reply(phrase)
+
+    # Заглушка обязательно проходит через Human Behavior.
+    if client is not None and hasattr(client, "send_human_message"):
+        await client.send_human_message(
+            event.chat_id,
+            phrase,
+            reply_to=event.id
+        )
+    else:
+        await event.reply(phrase)

@@ -19,9 +19,10 @@ def install_human_behavior(client):
 
         try:
             peer = await client.get_input_entity(entity)
+            me = await client.get_me()
+
             is_self = (
-                getattr(peer, "user_id", None)
-                == (await client.get_me()).id
+                getattr(peer, "user_id", None) == me.id
             )
         except Exception:
             is_self = False
@@ -36,10 +37,12 @@ def install_human_behavior(client):
             async with client.action(entity, "typing"):
                 await asyncio.sleep(delay)
         except Exception:
-            pass
+            await asyncio.sleep(delay)
 
         return await original_send_message(*args, **kwargs)
 
+    # Общий механизм отправки с имитацией поведения.
+    client.send_human_message = human_send_message
     client.send_message = human_send_message
 
     print("✍️ Имитация печати: включена")
