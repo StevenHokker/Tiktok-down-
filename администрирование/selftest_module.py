@@ -12,6 +12,8 @@ import sys
 import time
 from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 from telethon import events
 
 
@@ -69,7 +71,7 @@ def collect_files(root):
 
 
 def run_tests(root=None, client=None):
-    root = Path(root or Path(__file__).resolve().parents[1])
+    root = Path(root).resolve() if root else PROJECT_ROOT
 
     results = []
 
@@ -453,7 +455,7 @@ def run_tests(root=None, client=None):
     # =====================================
 
     def owner_test():
-        owner = globals().get("OWNER_ID")
+        owner = _MAIN_NAMESPACE.get("OWNER_ID")
 
         if owner is None:
             raise RuntimeError("OWNER_ID пока не определён")
@@ -553,6 +555,7 @@ async def selftest_command(event):
 def register_selftest(add_handler, owner_check, main_namespace):
     globals().update(main_namespace)
     globals()["is_owner_event"] = owner_check
+    globals()["_MAIN_NAMESPACE"] = main_namespace
 
     add_handler(
         selftest_command,
