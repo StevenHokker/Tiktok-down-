@@ -109,31 +109,80 @@ async def main():
     me = await client.get_me()
 
     import sys
+    from pathlib import Path
 
-    modules = [
-        ("Основное ядро", "main"),
-        ("TikTok: видео и фото", "рабочие_команды.tiktok.downloader"),
-        ("YouTube: скачивание", "рабочие_команды.youtube"),
-        ("Генератор случайных значений", "внутренняя_кухня.randomizer"),
-        ("Выбор участника дня", "развлекательные_команды.pidor"),
-        ("Предсказания", "развлекательные_команды.predictions"),
-        ("Суд и статьи УК", "развлекательные_команды.court"),
-        ("Исторические дела", "развлекательные_команды.warcrime"),
-        ("Репутация", "развлекательные_команды.reputation"),
-        ("Угощения", "развлекательные_команды.treat"),
-        ("Сатирические новости", "развлекательные_команды.fake_news"),
-    ]
+    # Единый автоматический реестр модулей.
+    root = Path(__file__).resolve().parent
+
+    excluded_dirs = {
+        ".git", "__pycache__", ".venv", "venv",
+        "backups", "backup", "вспомогательные_инструменты"
+    }
+
+    labels = {
+        "main": "Основное ядро",
+        "рабочие_команды.tiktok.downloader": "TikTok: видео и фото",
+        "рабочие_команды.youtube": "YouTube: скачивание",
+        "внутренняя_кухня.randomizer": "Генератор случайных значений",
+        "развлекательные_команды.pidor": "Выбор участника дня",
+        "развлекательные_команды.predictions": "Предсказания",
+        "развлекательные_команды.court": "Суд и статьи УК",
+        "развлекательные_команды.warcrime": "Исторические дела",
+        "развлекательные_команды.reputation": "Репутация",
+        "развлекательные_команды.treat": "Угощения",
+        "развлекательные_команды.fake_news": "Сатирические новости",
+        "администрирование.diagnostics_module": "Диагностика",
+        "администрирование.selftest_module": "Самотестирование",
+        "администрирование.command_logging": "Журнал команд",
+        "права_и_доступы.access_control": "Контроль доступа",
+        "права_и_доступы.denial_module": "Ограничения доступа",
+        "внутренняя_кухня.human_behavior": "Имитация поведения",
+    }
+
+    discovered = set()
+
+    for file in root.rglob("*.py"):
+        relative = file.relative_to(root)
+
+        if any(part in excluded_dirs or part.startswith(".")
+               for part in relative.parts):
+            continue
+
+        if relative.name == "__init__.py":
+            parts = relative.parent.parts
+        else:
+            parts = relative.with_suffix("").parts
+
+        if not parts:
+            continue
+
+        module_name = ".".join(parts)
+
+        if module_name != "main":
+            discovered.add(module_name)
+
+    modules = [("Основное ядро", "main")]
+    modules.extend(
+        (labels.get(name, name), name)
+        for name in sorted(discovered)
+    )
 
     print()
     print("╭━━━━ 🔧 ПРОВЕРКА МОДУЛЕЙ ━━━━╮")
 
+    loaded_count = 0
+
     for label, name in modules:
         if name == "main" or name in sys.modules:
             print(f"🟢 {label}: загружен")
+            loaded_count += 1
         else:
             print(f"🔴 {label}: НЕ ЗАГРУЖЕН")
 
-
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print(
+        f"📊 МОДУЛИ: {loaded_count}/{len(modules)} загружено"
+    )
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print("🎉 ДОБРО ПОЖАЛОВАТЬ!")
     print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
