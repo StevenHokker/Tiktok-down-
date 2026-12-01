@@ -101,3 +101,37 @@ backup_randomizer/
 *.bak_*
 *.before_*
 backup*
+
+# All local backups
+*.bak
+*.bak_*
+*.backup
+*.backup*
+*.before_*
+*.broken_backup
+*.speedbak*
+backup_*/
+backup*/
+optimization_backup/
+security_backup/
+
+# Private local data
+*.jsonl
+*.log
+criminal_code_cache.json
+randomizer_state.json
+*.db-shm
+*.db-wal
+*.db-journal
+*.session
+*.session-journal
+.env*
+config.py
+cookies.txt
+
+# Local automation
+autopush
+autogit
+autogit.sh
+autogit.log
+.autogit.*
