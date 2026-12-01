@@ -4,7 +4,7 @@ from pathlib import Path
 
 from telethon import events
 from telethon.utils import get_display_name
-from randomizer import choice_grouped
+from внутренняя_кухня.randomizer import choice_grouped
 
 
 CASES_FILE = Path(__file__).with_name("warcrime_cases.json")

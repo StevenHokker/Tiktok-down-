@@ -3,7 +3,7 @@ import html
 
 from telethon import events
 from telethon.utils import get_display_name
-from randomizer import choice as no_repeat_choice
+from внутренняя_кухня.randomizer import choice as no_repeat_choice
 
 
 INTRODUCTIONS = [

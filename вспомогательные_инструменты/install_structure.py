@@ -66,7 +66,7 @@ try:
 
     # Совместимость со старыми импортами
     (ROOT / "downloader.py").write_text(
-        "from tiktok.downloader import download_video, download_photos\n",
+        "from рабочие_команды.tiktok.downloader import download_video, download_photos\n",
         encoding="utf-8"
     )
 
@@ -76,7 +76,7 @@ try:
     )
 
     (ROOT / "tiktok_handler.py").write_text(
-        "from tiktok.handler import install_tiktok_handler\n",
+        "from рабочие_команды.tiktok.handler import install_tiktok_handler\n",
         encoding="utf-8"
     )
 
@@ -91,13 +91,13 @@ try:
 
     replacements = {
         "from downloader import download_video, download_photos":
-        "from tiktok.downloader import download_video, download_photos",
+        "from рабочие_команды.tiktok.downloader import download_video, download_photos",
 
-        "from youtube import download_youtube":
+        "from рабочие_команды.youtube import download_youtube":
         "from youtube.downloader import download_youtube",
 
         "from tiktok_handler import install_tiktok_handler":
-        "from tiktok.handler import install_tiktok_handler",
+        "from рабочие_команды.tiktok.handler import install_tiktok_handler",
 
         "from youtube_handler import install_youtube_handler":
         "from youtube.handler import install_youtube_handler",

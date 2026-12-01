@@ -1,6 +1,6 @@
 import random
 from telethon import events
-from randomizer import choice as randomizer_choice
+from внутренняя_кухня.randomizer import choice as randomizer_choice
 
 TOPICS = {
     "Наука": [

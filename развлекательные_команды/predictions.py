@@ -2,7 +2,7 @@ import random
 import html
 
 from telethon import events
-from randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 LEVELS = [('РОЗОВАЯ',
   ['Ты получишь доказательство того, что некоторые люди способны оставаться рядом, даже когда им '

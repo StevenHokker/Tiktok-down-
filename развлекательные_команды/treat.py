@@ -1,7 +1,7 @@
 import html
 from telethon import events
 from telethon.tl.types import User
-from randomizer import choice
+from внутренняя_кухня.randomizer import choice
 
 TREATS = [
     "🍕 пиццу",

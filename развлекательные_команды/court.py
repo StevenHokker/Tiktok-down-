@@ -11,7 +11,7 @@ import requests
 from bs4 import BeautifulSoup
 from telethon import events
 from telethon.utils import get_display_name
-from randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 
 CATALOG_URL = "https://infocodex.ru/kodeksy/code.php?c=uk-rf"
