@@ -57,7 +57,7 @@ def download_video(url):
             info = ydl.extract_info(url, download=True)
 
     video_id = info.get("id")
-    files = glob.glob(os.path.join(DOWNLOAD_DIR, video_id + ".*"))
+    files = glob.glob(os.path.join(DOWNLOAD_DIR, video_id + "_*.*"))
 
     if not files:
         raise Exception("Не удалось найти скачанное видео")
