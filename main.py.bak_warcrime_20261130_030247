@@ -1,0 +1,133 @@
+from pathlib import Path
+import os
+import re
+import asyncio
+import time
+import shutil
+import urllib.request
+import urllib.parse
+import urllib.error
+
+from telethon import TelegramClient, events
+from config import API_ID, API_HASH, SESSION_NAME
+from tiktok.downloader import download_video, download_photos
+from youtube import download_youtube
+
+client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
+
+from access_control import install_access_control
+_access_runtime = install_access_control(globals(), client)
+globals().update(_access_runtime)
+
+from pidor import register_pidor
+register_pidor(client)
+
+from predictions import register_predictions
+register_predictions(client)
+
+from court import register_court
+register_court(client)
+
+from reputation import register_reputation
+register_reputation(client)
+
+from treat import register_treat
+register_treat(client)
+from fake_news import register_fake_news
+register_fake_news(client)
+
+from tiktok.handler import install_tiktok_handler
+_tiktok_runtime = install_tiktok_handler(client, download_video, download_photos)
+
+from youtube import install_youtube_handler
+_youtube_runtime = install_youtube_handler(client, download_youtube)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Отдельные модули диагностики и самотеста.
+from diagnostics_module import register_diagnostics
+register_diagnostics(
+    client,
+    _original_add_event_handler,
+    is_owner_event,
+    globals(),
+)
+
+from selftest_module import register_selftest
+register_selftest(
+    _original_add_event_handler,
+    is_owner_event,
+    globals(),
+)
+
+# COMMAND_AUDIT_LOG_V1: обработчик вынесен в command_logging.py
+from command_logging import register_command_logging
+register_command_logging(client, _original_add_event_handler, is_owner_event)
+
+async def main():
+    global OWNER_ID, START_TIME
+    START_TIME = time.monotonic()
+    await client.start()
+
+    from command_logging import register_command_audit_capture
+    await register_command_audit_capture(client, _original_add_event_handler)
+    OWNER_ID = (await client.get_me()).id
+    _access_runtime['OWNER_ID'] = OWNER_ID
+    _access_runtime['START_TIME'] = START_TIME
+
+    me = await client.get_me()
+
+    import sys
+
+    modules = [
+        ("Основное ядро", "main"),
+        ("TikTok: видео и фото", "tiktok.downloader"),
+        ("YouTube: скачивание", "youtube"),
+        ("Генератор случайных значений", "randomizer"),
+        ("Выбор участника дня", "pidor"),
+        ("Предсказания", "predictions"),
+        ("Суд и статьи УК", "court"),
+        ("Репутация", "reputation"),
+        ("Угощения", "treat"),
+        ("Сатирические новости", "fake_news"),
+    ]
+
+    print()
+    print("╭━━━━ 🔧 ПРОВЕРКА МОДУЛЕЙ ━━━━╮")
+
+    for label, name in modules:
+        if name == "main" or name in sys.modules:
+            print(f"🟢 {label}: загружен")
+        else:
+            print(f"🔴 {label}: НЕ ЗАГРУЖЕН")
+
+
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print("🎉 ДОБРО ПОЖАЛОВАТЬ!")
+    print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
+    print(f"👤 Аккаунт: {me.first_name}")
+    print("🔎 Ожидаю ссылки TikTok...")
+    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+    print()
+
+    await client.run_until_disconnected()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\n🛑 БОТ ОСТАНОВЛЕН ПОЛЬЗОВАТЕЛЕМ")

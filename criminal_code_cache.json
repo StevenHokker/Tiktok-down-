@@ -1,0 +1,2662 @@
+{
+  "articles": [
+    {
+      "number": "1",
+      "title": "Статья 1 УК РФ. Уголовное законодательство Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3630"
+    },
+    {
+      "number": "2",
+      "title": "Статья 2 УК РФ. Задачи Уголовного кодекса Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3631"
+    },
+    {
+      "number": "3",
+      "title": "Статья 3 УК РФ. Принцип законности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3632"
+    },
+    {
+      "number": "4",
+      "title": "Статья 4 УК РФ. Принцип равенства граждан перед законом.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3633"
+    },
+    {
+      "number": "5",
+      "title": "Статья 5 УК РФ. Принцип вины.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3634"
+    },
+    {
+      "number": "6",
+      "title": "Статья 6 УК РФ. Принцип справедливости.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3635"
+    },
+    {
+      "number": "7",
+      "title": "Статья 7 УК РФ. Принцип гуманизма.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3636"
+    },
+    {
+      "number": "8",
+      "title": "Статья 8 УК РФ. Основание уголовной ответственности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3637"
+    },
+    {
+      "number": "9",
+      "title": "Статья 9 УК РФ. Действие уголовного закона во времени.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3639"
+    },
+    {
+      "number": "10",
+      "title": "Статья 10 УК РФ. Обратная сила уголовного закона.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3640"
+    },
+    {
+      "number": "11",
+      "title": "Статья 11 УК РФ. Действие уголовного закона в отношении лиц, совершивших преступление на территории Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3641"
+    },
+    {
+      "number": "12",
+      "title": "Статья 12 УК РФ. Действие уголовного закона в отношении лиц, совершивших преступление вне пределов Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3642"
+    },
+    {
+      "number": "13",
+      "title": "Статья 13 УК РФ. Выдача лиц, совершивших преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3643"
+    },
+    {
+      "number": "14",
+      "title": "Статья 14 УК РФ. Понятие преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3646"
+    },
+    {
+      "number": "15",
+      "title": "Статья 15 УК РФ. Категории преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3647"
+    },
+    {
+      "number": "16",
+      "title": "Статья 16 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932043"
+    },
+    {
+      "number": "17",
+      "title": "Статья 17 УК РФ. Совокупность преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3649"
+    },
+    {
+      "number": "18",
+      "title": "Статья 18 УК РФ. Рецидив преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3650"
+    },
+    {
+      "number": "19",
+      "title": "Статья 19 УК РФ. Общие условия уголовной ответственности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3652"
+    },
+    {
+      "number": "20",
+      "title": "Статья 20 УК РФ. Возраст, с которого наступает уголовная ответственность.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3653"
+    },
+    {
+      "number": "21",
+      "title": "Статья 21 УК РФ. Невменяемость.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3654"
+    },
+    {
+      "number": "22",
+      "title": "Статья 22 УК РФ. Уголовная ответственность лиц с психическим расстройством, не исключающим вменяемости.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3655"
+    },
+    {
+      "number": "23",
+      "title": "Статья 23 УК РФ. Уголовная ответственность лиц, совершивших преступление в состоянии опьянения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3656"
+    },
+    {
+      "number": "24",
+      "title": "Статья 24 УК РФ. Формы вины.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3658"
+    },
+    {
+      "number": "25",
+      "title": "Статья 25 УК РФ. Преступление, совершенное умышленно.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3659"
+    },
+    {
+      "number": "26",
+      "title": "Статья 26 УК РФ. Преступление, совершенное по неосторожности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3660"
+    },
+    {
+      "number": "27",
+      "title": "Статья 27 УК РФ. Ответственность за преступление, совершенное с двумя формами вины.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3661"
+    },
+    {
+      "number": "28",
+      "title": "Статья 28 УК РФ. Невиновное причинение вреда.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3662"
+    },
+    {
+      "number": "29",
+      "title": "Статья 29 УК РФ. Оконченное и неоконченное преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3664"
+    },
+    {
+      "number": "30",
+      "title": "Статья 30 УК РФ. Приготовление к преступлению и покушение на преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3665"
+    },
+    {
+      "number": "31",
+      "title": "Статья 31 УК РФ. Добровольный отказ от преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3666"
+    },
+    {
+      "number": "32",
+      "title": "Статья 32 УК РФ. Понятие соучастия в преступлении.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3668"
+    },
+    {
+      "number": "33",
+      "title": "Статья 33 УК РФ. Виды соучастников преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3669"
+    },
+    {
+      "number": "34",
+      "title": "Статья 34 УК РФ. Ответственность соучастников преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3670"
+    },
+    {
+      "number": "35",
+      "title": "Статья 35 УК РФ. Совершение преступления группой лиц, группой лиц по предварительному сговору, организованной группой или преступным сообществом (преступной организацией).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3671"
+    },
+    {
+      "number": "36",
+      "title": "Статья 36 УК РФ. Эксцесс исполнителя преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3672"
+    },
+    {
+      "number": "37",
+      "title": "Статья 37 УК РФ. Необходимая оборона.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3674"
+    },
+    {
+      "number": "38",
+      "title": "Статья 38 УК РФ. Причинение вреда при задержании лица, совершившего преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3675"
+    },
+    {
+      "number": "39",
+      "title": "Статья 39 УК РФ. Крайняя необходимость.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3676"
+    },
+    {
+      "number": "40",
+      "title": "Статья 40 УК РФ. Физическое или психическое принуждение.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3677"
+    },
+    {
+      "number": "41",
+      "title": "Статья 41 УК РФ. Обоснованный риск.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3678"
+    },
+    {
+      "number": "42",
+      "title": "Статья 42 УК РФ. Исполнение приказа или распоряжения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3679"
+    },
+    {
+      "number": "43",
+      "title": "Статья 43 УК РФ. Понятие и цели наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3682"
+    },
+    {
+      "number": "44",
+      "title": "Статья 44 УК РФ. Виды наказаний.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3683"
+    },
+    {
+      "number": "45",
+      "title": "Статья 45 УК РФ. Основные и дополнительные виды наказаний.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3684"
+    },
+    {
+      "number": "46",
+      "title": "Статья 46 УК РФ. Штраф.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3685"
+    },
+    {
+      "number": "47",
+      "title": "Статья 47 УК РФ. Лишение права занимать определенные должности или заниматься определенной деятельностью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3686"
+    },
+    {
+      "number": "48",
+      "title": "Статья 48 УК РФ. Лишение специального, воинского или почетного звания, классного чина и государственных наград.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3687"
+    },
+    {
+      "number": "49",
+      "title": "Статья 49 УК РФ. Обязательные работы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3688"
+    },
+    {
+      "number": "50",
+      "title": "Статья 50 УК РФ. Исправительные работы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3689"
+    },
+    {
+      "number": "51",
+      "title": "Статья 51 УК РФ. Ограничение по военной службе.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3690"
+    },
+    {
+      "number": "52",
+      "title": "Статья 52 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932044"
+    },
+    {
+      "number": "53",
+      "title": "Статья 53 УК РФ. Ограничение свободы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3692"
+    },
+    {
+      "number": "53.1",
+      "title": "Статья 53.1 УК РФ. Принудительные работы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3693"
+    },
+    {
+      "number": "54",
+      "title": "Статья 54 УК РФ. Арест.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3694"
+    },
+    {
+      "number": "55",
+      "title": "Статья 55 УК РФ. Содержание в дисциплинарной воинской части.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3695"
+    },
+    {
+      "number": "56",
+      "title": "Статья 56 УК РФ. Лишение свободы на определенный срок.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3696"
+    },
+    {
+      "number": "57",
+      "title": "Статья 57 УК РФ. Пожизненное лишение свободы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3697"
+    },
+    {
+      "number": "58",
+      "title": "Статья 58 УК РФ. Назначение осужденным к лишению свободы вида исправительного учреждения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3698"
+    },
+    {
+      "number": "59",
+      "title": "Статья 59 УК РФ. Смертная казнь.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3699"
+    },
+    {
+      "number": "60",
+      "title": "Статья 60 УК РФ. Общие начала назначения наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3701"
+    },
+    {
+      "number": "61",
+      "title": "Статья 61 УК РФ. Обстоятельства, смягчающие наказание.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3702"
+    },
+    {
+      "number": "62",
+      "title": "Статья 62 УК РФ. Назначение наказания при наличии смягчающих обстоятельств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3703"
+    },
+    {
+      "number": "63",
+      "title": "Статья 63 УК РФ. Обстоятельства, отягчающие наказание.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3704"
+    },
+    {
+      "number": "63.1",
+      "title": "Статья 63.1 УК РФ. Назначение наказания в случае нарушения досудебного соглашения о сотрудничестве.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3705"
+    },
+    {
+      "number": "64",
+      "title": "Статья 64 УК РФ. Назначение более мягкого наказания, чем предусмотрено за данное преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3706"
+    },
+    {
+      "number": "65",
+      "title": "Статья 65 УК РФ. Назначение наказания при вердикте присяжных заседателей о снисхождении.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3707"
+    },
+    {
+      "number": "66",
+      "title": "Статья 66 УК РФ. Назначение наказания за неоконченное преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3708"
+    },
+    {
+      "number": "67",
+      "title": "Статья 67 УК РФ. Назначение наказания за преступление, совершенное в соучастии.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3709"
+    },
+    {
+      "number": "68",
+      "title": "Статья 68 УК РФ. Назначение наказания при рецидиве преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3710"
+    },
+    {
+      "number": "69",
+      "title": "Статья 69 УК РФ. Назначение наказания по совокупности преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3711"
+    },
+    {
+      "number": "70",
+      "title": "Статья 70 УК РФ. Назначение наказания по совокупности приговоров.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3712"
+    },
+    {
+      "number": "71",
+      "title": "Статья 71 УК РФ. Порядок определения сроков наказаний при сложении наказаний.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3713"
+    },
+    {
+      "number": "72",
+      "title": "Статья 72 УК РФ. Исчисление сроков наказаний и зачет наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3714"
+    },
+    {
+      "number": "72.1",
+      "title": "Статья 72.1 УК РФ. Назначение наказания лицу, признанному больным наркоманией.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3715"
+    },
+    {
+      "number": "73",
+      "title": "Статья 73 УК РФ. Условное осуждение.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3716"
+    },
+    {
+      "number": "74",
+      "title": "Статья 74 УК РФ. Отмена условного осуждения или продление испытательного срока.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3717"
+    },
+    {
+      "number": "75",
+      "title": "Статья 75 УК РФ. Освобождение от уголовной ответственности в связи с деятельным раскаянием.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3720"
+    },
+    {
+      "number": "76",
+      "title": "Статья 76 УК РФ. Освобождение от уголовной ответственности в связи с примирением с потерпевшим.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3721"
+    },
+    {
+      "number": "76.1",
+      "title": "Статья 76.1 УК РФ. . Освобождение от уголовной ответственности в связи с возмещением ущерба",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932105"
+    },
+    {
+      "number": "76.2",
+      "title": "Статья 76.2 УК РФ. Освобождение от уголовной ответственности с назначением судебного штрафа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3723"
+    },
+    {
+      "number": "77",
+      "title": "Статья 77 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932045"
+    },
+    {
+      "number": "78",
+      "title": "Статья 78 УК РФ. Освобождение от уголовной ответственности в связи с истечением сроков давности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3725"
+    },
+    {
+      "number": "78.1",
+      "title": "Статья 78.1 УК РФ. Освобождение от уголовной ответственности в связи с призывом на военную службу в период мобилизации или в военное время либо заключением в период мобилизации, в период военного положения или в военное время контракта о прохождении военной службы, а равно в связи с прохождением военной службы в указанные периоды или время.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3726"
+    },
+    {
+      "number": "79",
+      "title": "Статья 79 УК РФ. Условно-досрочное освобождение от отбывания наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3728"
+    },
+    {
+      "number": "80",
+      "title": "Статья 80 УК РФ. Замена неотбытой части наказания более мягким видом наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3729"
+    },
+    {
+      "number": "80.1",
+      "title": "Статья 80.1 УК РФ. Освобождение от наказания в связи с изменением обстановки.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3730"
+    },
+    {
+      "number": "80.2",
+      "title": "Статья 80.2 УК РФ. Освобождение от наказания в связи с прохождением военной службы в период мобилизации, в период военного положения или в военное время.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3731"
+    },
+    {
+      "number": "81",
+      "title": "Статья 81 УК РФ. Освобождение от наказания в связи с болезнью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3732"
+    },
+    {
+      "number": "82",
+      "title": "Статья 82 УК РФ. Отсрочка отбывания наказания",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932046"
+    },
+    {
+      "number": "83",
+      "title": "Статья 83 УК РФ. Освобождение от отбывания наказания в связи с истечением сроков давности обвинительного приговора суда.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3735"
+    },
+    {
+      "number": "84",
+      "title": "Статья 84 УК РФ. Амнистия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3737"
+    },
+    {
+      "number": "85",
+      "title": "Статья 85 УК РФ. Помилование.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3738"
+    },
+    {
+      "number": "86",
+      "title": "Статья 86 УК РФ. Судимость.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3739"
+    },
+    {
+      "number": "87",
+      "title": "Статья 87 УК РФ. Уголовная ответственность несовершеннолетних.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3742"
+    },
+    {
+      "number": "88",
+      "title": "Статья 88 УК РФ. Виды наказаний, назначаемых несовершеннолетним.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3743"
+    },
+    {
+      "number": "89",
+      "title": "Статья 89 УК РФ. Назначение наказания несовершеннолетнему.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3744"
+    },
+    {
+      "number": "90",
+      "title": "Статья 90 УК РФ. Применение принудительных мер воспитательного воздействия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3745"
+    },
+    {
+      "number": "91",
+      "title": "Статья 91 УК РФ. Содержание принудительных мер воспитательного воздействия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3746"
+    },
+    {
+      "number": "92",
+      "title": "Статья 92 УК РФ. Освобождение от наказания несовершеннолетних.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3747"
+    },
+    {
+      "number": "93",
+      "title": "Статья 93 УК РФ. Условно-досрочное освобождение от отбывания наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3748"
+    },
+    {
+      "number": "94",
+      "title": "Статья 94 УК РФ. Сроки давности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3749"
+    },
+    {
+      "number": "95",
+      "title": "Статья 95 УК РФ. Сроки погашения судимости.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3750"
+    },
+    {
+      "number": "96",
+      "title": "Статья 96 УК РФ. Применение положений настоящей главы к лицам в возрасте от восемнадцати до двадцати лет.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3751"
+    },
+    {
+      "number": "97",
+      "title": "Статья 97 УК РФ. Основания применения принудительных мер медицинского характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3754"
+    },
+    {
+      "number": "98",
+      "title": "Статья 98 УК РФ. Цели применения принудительных мер медицинского характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3755"
+    },
+    {
+      "number": "99",
+      "title": "Статья 99 УК РФ. Виды принудительных мер медицинского характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3756"
+    },
+    {
+      "number": "100",
+      "title": "Статья 100 УК РФ. Принудительное наблюдение и лечение у врача-психиатра в амбулаторных условиях",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932047"
+    },
+    {
+      "number": "101",
+      "title": "Статья 101 УК РФ. Принудительное лечение в медицинской организации, оказывающей психиатрическую помощь в стационарных условиях",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932048"
+    },
+    {
+      "number": "102",
+      "title": "Статья 102 УК РФ. Продление, изменение и прекращение применения принудительных мер медицинского характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3759"
+    },
+    {
+      "number": "103",
+      "title": "Статья 103 УК РФ. Зачет времени применения принудительных мер медицинского характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3760"
+    },
+    {
+      "number": "104",
+      "title": "Статья 104 УК РФ. Принудительные меры медицинского характера, соединенные с исполнением наказания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3761"
+    },
+    {
+      "number": "104.2",
+      "title": "Статья 104.2 УК РФ. Конфискация денежных средств или иного имущества взамен предмета, подлежащего конфискации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3763"
+    },
+    {
+      "number": "104.1",
+      "title": "Статья 104.1 УК РФ. Конфискация имущества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3762"
+    },
+    {
+      "number": "104.3",
+      "title": "Статья 104.3 УК РФ. Возмещение причиненного ущерба.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3764"
+    },
+    {
+      "number": "104.4",
+      "title": "Статья 104.4 УК РФ. Судебный штраф.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3765"
+    },
+    {
+      "number": "104.5",
+      "title": "Статья 104.5 УК РФ. Порядок определения размера судебного штрафа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3766"
+    },
+    {
+      "number": "105",
+      "title": "Статья 105 УК РФ. Убийство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3769"
+    },
+    {
+      "number": "106",
+      "title": "Статья 106 УК РФ. Убийство матерью новорожденного ребенка.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3770"
+    },
+    {
+      "number": "107",
+      "title": "Статья 107 УК РФ. Убийство, совершенное в состоянии аффекта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3771"
+    },
+    {
+      "number": "108",
+      "title": "Статья 108 УК РФ. Убийство, совершенное при превышении пределов необходимой обороны либо при превышении мер, необходимых для задержания лица, совершившего преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3772"
+    },
+    {
+      "number": "109",
+      "title": "Статья 109 УК РФ. Причинение смерти по неосторожности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3773"
+    },
+    {
+      "number": "110",
+      "title": "Статья 110 УК РФ. Доведение до самоубийства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3774"
+    },
+    {
+      "number": "110.1",
+      "title": "Статья 110.1 УК РФ. Склонение к совершению самоубийства или содействие совершению самоубийства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3775"
+    },
+    {
+      "number": "110.2",
+      "title": "Статья 110.2 УК РФ. Организация деятельности, направленной на побуждение к совершению самоубийства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3776"
+    },
+    {
+      "number": "111",
+      "title": "Статья 111 УК РФ. Умышленное причинение тяжкого вреда здоровью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3777"
+    },
+    {
+      "number": "112",
+      "title": "Статья 112 УК РФ. Умышленное причинение средней тяжести вреда здоровью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3778"
+    },
+    {
+      "number": "113",
+      "title": "Статья 113 УК РФ. Причинение тяжкого или средней тяжести вреда здоровью в состоянии аффекта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3779"
+    },
+    {
+      "number": "114",
+      "title": "Статья 114 УК РФ. Причинение тяжкого или средней тяжести вреда здоровью при превышении пределов необходимой обороны либо при превышении мер, необходимых для задержания лица, совершившего преступление.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3780"
+    },
+    {
+      "number": "115",
+      "title": "Статья 115 УК РФ. Умышленное причинение легкого вреда здоровью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3781"
+    },
+    {
+      "number": "116",
+      "title": "Статья 116 УК РФ. Побои.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3782"
+    },
+    {
+      "number": "116.1",
+      "title": "Статья 116.1 УК РФ. . Нанесение побоев лицом, подвергнутым административному наказанию или имеющим судимость",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932107"
+    },
+    {
+      "number": "117",
+      "title": "Статья 117 УК РФ. Истязание.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3784"
+    },
+    {
+      "number": "118",
+      "title": "Статья 118 УК РФ. Причинение тяжкого вреда здоровью по неосторожности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3785"
+    },
+    {
+      "number": "119",
+      "title": "Статья 119 УК РФ. Угроза убийством или причинением тяжкого вреда здоровью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3786"
+    },
+    {
+      "number": "120",
+      "title": "Статья 120 УК РФ. Принуждение к изъятию органов или тканей человека для трансплантации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3787"
+    },
+    {
+      "number": "121",
+      "title": "Статья 121 УК РФ. Заражение венерической болезнью.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3788"
+    },
+    {
+      "number": "122",
+      "title": "Статья 122 УК РФ. Заражение ВИЧ-инфекцией.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3789"
+    },
+    {
+      "number": "123",
+      "title": "Статья 123 УК РФ. Незаконное проведение искусственного прерывания беременности",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932049"
+    },
+    {
+      "number": "124",
+      "title": "Статья 124 УК РФ. Неоказание помощи больному.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3791"
+    },
+    {
+      "number": "124.1",
+      "title": "Статья 124.1 УК РФ. Воспрепятствование оказанию медицинской помощи.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3792"
+    },
+    {
+      "number": "125",
+      "title": "Статья 125 УК РФ. Оставление в опасности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3793"
+    },
+    {
+      "number": "126",
+      "title": "Статья 126 УК РФ. Похищение человека.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3795"
+    },
+    {
+      "number": "127",
+      "title": "Статья 127 УК РФ. Незаконное лишение свободы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3796"
+    },
+    {
+      "number": "127.1",
+      "title": "Статья 127.1 УК РФ. Торговля людьми.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3797"
+    },
+    {
+      "number": "127.2",
+      "title": "Статья 127.2 УК РФ. Использование рабского труда.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3798"
+    },
+    {
+      "number": "128.1",
+      "title": "Статья 128.1 УК РФ. Клевета.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3800"
+    },
+    {
+      "number": "129",
+      "title": "Статья 129 УК РФ. (Статья утратила силу - Федеральный закон от 07.12.2011 № 420-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932051"
+    },
+    {
+      "number": "130",
+      "title": "Статья 130 УК РФ. (Статья утратила силу - Федеральный закон от 07.12.2011 № 420-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932052"
+    },
+    {
+      "number": "128",
+      "title": "Статья 128 УК РФ. Незаконная госпитализация в медицинскую организацию, оказывающую психиатрическую помощь в стационарных условиях",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932050"
+    },
+    {
+      "number": "131",
+      "title": "Статья 131 УК РФ. Изнасилование.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3804"
+    },
+    {
+      "number": "132",
+      "title": "Статья 132 УК РФ. Насильственные действия сексуального характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3805"
+    },
+    {
+      "number": "133",
+      "title": "Статья 133 УК РФ. Понуждение к действиям сексуального характера.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3806"
+    },
+    {
+      "number": "134",
+      "title": "Статья 134 УК РФ. Половое сношение и иные действия сексуального характера с лицом, не достигшим шестнадцатилетнего возраста.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3807"
+    },
+    {
+      "number": "135",
+      "title": "Статья 135 УК РФ. Развратные действия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3808"
+    },
+    {
+      "number": "136",
+      "title": "Статья 136 УК РФ. Нарушение равенства прав и свобод человека и гражданина.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3810"
+    },
+    {
+      "number": "137",
+      "title": "Статья 137 УК РФ. Нарушение неприкосновенности частной жизни.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3811"
+    },
+    {
+      "number": "138",
+      "title": "Статья 138 УК РФ. Нарушение тайны переписки, телефонных переговоров, почтовых, телеграфных или иных сообщений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3812"
+    },
+    {
+      "number": "138.1",
+      "title": "Статья 138.1 УК РФ. Незаконный оборот специальных технических средств, предназначенных для негласного получения информации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3813"
+    },
+    {
+      "number": "139",
+      "title": "Статья 139 УК РФ. Нарушение неприкосновенности жилища.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3814"
+    },
+    {
+      "number": "140",
+      "title": "Статья 140 УК РФ. Отказ в предоставлении гражданину информации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3815"
+    },
+    {
+      "number": "141",
+      "title": "Статья 141 УК РФ. Воспрепятствование осуществлению избирательных прав или работе избирательных комиссий.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3816"
+    },
+    {
+      "number": "141.1",
+      "title": "Статья 141.1 УК РФ. . Нарушение порядка финансирования избирательной кампании кандидата, избирательного объединения, деятельности инициативной группы по проведению референдума, иной группы участников референдума",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932108"
+    },
+    {
+      "number": "142",
+      "title": "Статья 142 УК РФ. Фальсификация избирательных документов, документов референдума, документов общероссийского голосования",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932053"
+    },
+    {
+      "number": "142.1",
+      "title": "Статья 142.1 УК РФ. Фальсификация итогов голосования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3819"
+    },
+    {
+      "number": "142.2",
+      "title": "Статья 142.2 УК РФ. Незаконные выдача и получение избирательного бюллетеня, бюллетеня для голосования на референдуме, бюллетеня для общероссийского голосования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3820"
+    },
+    {
+      "number": "143",
+      "title": "Статья 143 УК РФ. Нарушение требований охраны труда",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932054"
+    },
+    {
+      "number": "144",
+      "title": "Статья 144 УК РФ. Воспрепятствование законной профессиональной деятельности журналистов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3822"
+    },
+    {
+      "number": "144.1",
+      "title": "Статья 144.1 УК РФ. Необоснованный отказ в приеме на работу или необоснованное увольнение лица, достигшего предпенсионного возраста.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3823"
+    },
+    {
+      "number": "145",
+      "title": "Статья 145 УК РФ. Необоснованный отказ в приеме на работу или необоснованное увольнение беременной женщины или женщины, имеющей детей в возрасте до трех лет.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3824"
+    },
+    {
+      "number": "145.1",
+      "title": "Статья 145.1 УК РФ. Невыплата заработной платы, пенсий, стипендий, пособий и иных выплат.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3825"
+    },
+    {
+      "number": "146",
+      "title": "Статья 146 УК РФ. Нарушение авторских и смежных прав.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3826"
+    },
+    {
+      "number": "147",
+      "title": "Статья 147 УК РФ. Нарушение изобретательских и патентных прав.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3827"
+    },
+    {
+      "number": "148",
+      "title": "Статья 148 УК РФ. Нарушение права на свободу совести и вероисповеданий",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932055"
+    },
+    {
+      "number": "149",
+      "title": "Статья 149 УК РФ. Воспрепятствование проведению собрания, митинга, демонстрации, шествия, пикетирования или участию в них.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3829"
+    },
+    {
+      "number": "150",
+      "title": "Статья 150 УК РФ. Вовлечение несовершеннолетнего в совершение преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3831"
+    },
+    {
+      "number": "151",
+      "title": "Статья 151 УК РФ. Вовлечение несовершеннолетнего в совершение антиобщественных действий.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3832"
+    },
+    {
+      "number": "151.1",
+      "title": "Статья 151.1 УК РФ. . Розничная продажа несовершеннолетним алкогольной продукции, табачной продукции, табачных изделий, никотинсодержащей продукции или сырья для их производства, кальянов, устройств для потребления никотинсодержащей продукции",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932109"
+    },
+    {
+      "number": "151.2",
+      "title": "Статья 151.2 УК РФ. Вовлечение несовершеннолетнего в совершение действий, представляющих опасность для жизни несовершеннолетнего.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3834"
+    },
+    {
+      "number": "152",
+      "title": "Статья 152 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932056"
+    },
+    {
+      "number": "153",
+      "title": "Статья 153 УК РФ. Подмена ребенка.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3836"
+    },
+    {
+      "number": "154",
+      "title": "Статья 154 УК РФ. Незаконное усыновление (удочерение).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3837"
+    },
+    {
+      "number": "155",
+      "title": "Статья 155 УК РФ. Разглашение тайны усыновления (удочерения).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3838"
+    },
+    {
+      "number": "156",
+      "title": "Статья 156 УК РФ. Неисполнение обязанностей по воспитанию несовершеннолетнего.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3839"
+    },
+    {
+      "number": "157",
+      "title": "Статья 157 УК РФ. Неуплата средств на содержание детей или нетрудоспособных родителей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932057"
+    },
+    {
+      "number": "158",
+      "title": "Статья 158 УК РФ. Кража.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3843"
+    },
+    {
+      "number": "158.1",
+      "title": "Статья 158.1 УК РФ. Мелкое хищение, совершенное лицом, подвергнутым административному наказанию.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3844"
+    },
+    {
+      "number": "159",
+      "title": "Статья 159 УК РФ. Мошенничество.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3845"
+    },
+    {
+      "number": "159.1",
+      "title": "Статья 159.1 УК РФ. Мошенничество в сфере кредитования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3846"
+    },
+    {
+      "number": "159.2",
+      "title": "Статья 159.2 УК РФ. Мошенничество при получении выплат.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3847"
+    },
+    {
+      "number": "159.3",
+      "title": "Статья 159.3 УК РФ. . Мошенничество с использованием электронных средств платежа",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932110"
+    },
+    {
+      "number": "159.4",
+      "title": "Статья 159.4 УК РФ. .",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932111"
+    },
+    {
+      "number": "159.5",
+      "title": "Статья 159.5 УК РФ. Мошенничество в сфере страхования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3850"
+    },
+    {
+      "number": "159.6",
+      "title": "Статья 159.6 УК РФ. Мошенничество в сфере компьютерной информации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3851"
+    },
+    {
+      "number": "160",
+      "title": "Статья 160 УК РФ. Присвоение или растрата.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3852"
+    },
+    {
+      "number": "161",
+      "title": "Статья 161 УК РФ. Грабеж.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3853"
+    },
+    {
+      "number": "162",
+      "title": "Статья 162 УК РФ. Разбой.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3854"
+    },
+    {
+      "number": "163",
+      "title": "Статья 163 УК РФ. Вымогательство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3855"
+    },
+    {
+      "number": "164",
+      "title": "Статья 164 УК РФ. Хищение предметов, имеющих особую ценность.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3856"
+    },
+    {
+      "number": "165",
+      "title": "Статья 165 УК РФ. Причинение имущественного ущерба путем обмана или злоупотребления доверием.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3857"
+    },
+    {
+      "number": "166",
+      "title": "Статья 166 УК РФ. Неправомерное завладение автомобилем или иным транспортным средством без цели хищения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3858"
+    },
+    {
+      "number": "167",
+      "title": "Статья 167 УК РФ. Умышленные уничтожение или повреждение имущества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3859"
+    },
+    {
+      "number": "168",
+      "title": "Статья 168 УК РФ. Уничтожение или повреждение имущества по неосторожности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3860"
+    },
+    {
+      "number": "169",
+      "title": "Статья 169 УК РФ. Воспрепятствование законной предпринимательской или иной деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3862"
+    },
+    {
+      "number": "170.1",
+      "title": "Статья 170.1 УК РФ. Фальсификация единого государственного реестра юридических лиц, реестра владельцев ценных бумаг или системы депозитарного учета.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3864"
+    },
+    {
+      "number": "170.2",
+      "title": "Статья 170.2 УК РФ. Внесение заведомо ложных сведений в межевой план, технический план, акт обследования, проект межевания земельного участка или земельных участков либо карту-план территории.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3865"
+    },
+    {
+      "number": "171",
+      "title": "Статья 171 УК РФ. Незаконное предпринимательство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3866"
+    },
+    {
+      "number": "171.1",
+      "title": "Статья 171.1 УК РФ. . Производство, приобретение, хранение, перевозка или сбыт товаров и продукции без маркировки и (или) нанесения информации, предусмотренной законодательством Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932112"
+    },
+    {
+      "number": "171.2",
+      "title": "Статья 171.2 УК РФ. Незаконные организация и проведение азартных игр.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3868"
+    },
+    {
+      "number": "171.3",
+      "title": "Статья 171.3 УК РФ. . Незаконные производство и (или) оборот этилового спирта, алкогольной и спиртосодержащей продукции , табачной продукции, никотинсодержащей продукции и сырья для их производства",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932113"
+    },
+    {
+      "number": "171.4",
+      "title": "Статья 171.4 УК РФ. Незаконная розничная продажа алкогольной и спиртосодержащей пищевой продукции.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3870"
+    },
+    {
+      "number": "171.5",
+      "title": "Статья 171.5 УК РФ. Незаконное осуществление деятельности по предоставлению потребительских кредитов (займов).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3871"
+    },
+    {
+      "number": "172",
+      "title": "Статья 172 УК РФ. Незаконная банковская деятельность.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3872"
+    },
+    {
+      "number": "172.1",
+      "title": "Статья 172.1 УК РФ. Фальсификация финансовых документов учета и отчетности финансовой организации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3873"
+    },
+    {
+      "number": "172.2",
+      "title": "Статья 172.2 УК РФ. Организация деятельности по привлечению денежных средств и (или) иного имущества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3874"
+    },
+    {
+      "number": "172.3",
+      "title": "Статья 172.3 УК РФ. Невнесение в финансовые документы учета и отчетности кредитной организации сведений о размещенных физическими лицами и индивидуальными предпринимателями денежных средствах.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3875"
+    },
+    {
+      "number": "172.4",
+      "title": "Статья 172.4 УК РФ. Незаконное осуществление деятельности по возврату просроченной задолженности физических лиц.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3876"
+    },
+    {
+      "number": "173",
+      "title": "Статья 173 УК РФ. (Статья утратила силу - Федеральный закон от 07.04.2010 № 60-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932059"
+    },
+    {
+      "number": "173.1",
+      "title": "Статья 173.1 УК РФ. Незаконные образование (создание, реорганизация) юридического лица или государственная регистрация физического лица в качестве индивидуального предпринимателя.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3878"
+    },
+    {
+      "number": "173.2",
+      "title": "Статья 173.2 УК РФ. . Незаконное использование документов для образования (создания, реорганизации) юридического лица, государственной регистрации физического лица в качестве индивидуального предпринимателя",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932114"
+    },
+    {
+      "number": "173.3",
+      "title": "Статья 173.3 УК РФ. Организация деятельности по представлению в налоговые органы Российской Федерации и (или) сбыту заведомо подложных счетов-фактур и (или) налоговых деклараций (расчетов).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3880"
+    },
+    {
+      "number": "174",
+      "title": "Статья 174 УК РФ. Легализация (отмывание) денежных средств или иного имущества, приобретенных другими лицами преступным путем.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3881"
+    },
+    {
+      "number": "174.1",
+      "title": "Статья 174.1 УК РФ. Легализация (отмывание) денежных средств или иного имущества, приобретенных лицом в результате совершения им преступления.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3882"
+    },
+    {
+      "number": "175",
+      "title": "Статья 175 УК РФ. Приобретение или сбыт имущества, заведомо добытого преступным путем.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3883"
+    },
+    {
+      "number": "176",
+      "title": "Статья 176 УК РФ. Незаконное получение кредита.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3884"
+    },
+    {
+      "number": "177",
+      "title": "Статья 177 УК РФ. Злостное уклонение от погашения кредиторской задолженности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3885"
+    },
+    {
+      "number": "178",
+      "title": "Статья 178 УК РФ. Ограничение конкуренции",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932060"
+    },
+    {
+      "number": "179",
+      "title": "Статья 179 УК РФ. Принуждение к совершению сделки или к отказу от ее совершения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3887"
+    },
+    {
+      "number": "180",
+      "title": "Статья 180 УК РФ. Незаконное использование средств индивидуализации товаров (работ, услуг)",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932061"
+    },
+    {
+      "number": "181",
+      "title": "Статья 181 УК РФ. Нарушение правил изготовления и использования государственных пробирных клейм.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3889"
+    },
+    {
+      "number": "182",
+      "title": "Статья 182 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932062"
+    },
+    {
+      "number": "183",
+      "title": "Статья 183 УК РФ. Незаконные получение и разглашение сведений, составляющих коммерческую, налоговую или банковскую тайну.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3891"
+    },
+    {
+      "number": "184",
+      "title": "Статья 184 УК РФ. Оказание противоправного влияния на результат официального спортивного соревнования или зрелищного коммерческого конкурса",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932063"
+    },
+    {
+      "number": "185",
+      "title": "Статья 185 УК РФ. Злоупотребления при эмиссии ценных бумаг.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3893"
+    },
+    {
+      "number": "185.1",
+      "title": "Статья 185.1 УК РФ. . Злостное уклонение от раскрытия или предоставления информации, определенной законодательством Российской Федерации о ценных бумагах",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932115"
+    },
+    {
+      "number": "185.2",
+      "title": "Статья 185.2 УК РФ. Нарушение порядка учета прав на ценные бумаги.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3895"
+    },
+    {
+      "number": "185.3",
+      "title": "Статья 185.3 УК РФ. Манипулирование рынком.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3896"
+    },
+    {
+      "number": "185.4",
+      "title": "Статья 185.4 УК РФ. Воспрепятствование осуществлению или незаконное ограничение прав владельцев ценных бумаг.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3897"
+    },
+    {
+      "number": "185.5",
+      "title": "Статья 185.5 УК РФ. Фальсификация решения общего собрания акционеров (участников) хозяйственного общества или решения совета директоров (наблюдательного совета) хозяйственного общества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3898"
+    },
+    {
+      "number": "185.6",
+      "title": "Статья 185.6 УК РФ. Неправомерное использование инсайдерской информации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3899"
+    },
+    {
+      "number": "186",
+      "title": "Статья 186 УК РФ. Изготовление, хранение, перевозка или сбыт поддельных денег или ценных бумаг",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932064"
+    },
+    {
+      "number": "187",
+      "title": "Статья 187 УК РФ. Неправомерный оборот средств платежей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932065"
+    },
+    {
+      "number": "188",
+      "title": "Статья 188 УК РФ. (Статья утратила силу - Федеральный закон от 07.12.2011 № 420-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932066"
+    },
+    {
+      "number": "189",
+      "title": "Статья 189 УК РФ. Незаконные экспорт из Российской Федерации или передача товаров или технологий, вооружения или военной техники, незаконное выполнение работ либо незаконное оказание услуг, в отношении которых установлен экспортный контроль",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932067"
+    },
+    {
+      "number": "190",
+      "title": "Статья 190 УК РФ. Невозвращение на территорию Российской Федерации культурных ценностей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932068"
+    },
+    {
+      "number": "191.1",
+      "title": "Статья 191.1 УК РФ. Приобретение, хранение, перевозка, переработка в целях сбыта или сбыт заведомо незаконно заготовленной древесины.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3906"
+    },
+    {
+      "number": "192",
+      "title": "Статья 192 УК РФ. Нарушение правил сдачи государству драгоценных металлов и драгоценных камней.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3907"
+    },
+    {
+      "number": "193",
+      "title": "Статья 193 УК РФ. Уклонение от исполнения обязанностей по репатриации денежных средств в иностранной валюте или валюте Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932070"
+    },
+    {
+      "number": "194",
+      "title": "Статья 194 УК РФ. Уклонение от уплаты таможенных платежей, специальных, антидемпинговых и (или) компенсационных пошлин, взимаемых с организации или физического лица",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932071"
+    },
+    {
+      "number": "195",
+      "title": "Статья 195 УК РФ. Неправомерные действия при банкротстве.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3911"
+    },
+    {
+      "number": "196",
+      "title": "Статья 196 УК РФ. Преднамеренное банкротство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3912"
+    },
+    {
+      "number": "197",
+      "title": "Статья 197 УК РФ. Фиктивное банкротство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3913"
+    },
+    {
+      "number": "198",
+      "title": "Статья 198 УК РФ. Уклонение физического лица от уплаты налогов, сборов и (или) физического лица - плательщика страховых взносов от уплаты страховых взносов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932072"
+    },
+    {
+      "number": "199",
+      "title": "Статья 199 УК РФ. Уклонение от уплаты налогов, сборов, подлежащих уплате организацией, и (или) страховых взносов, подлежащих уплате организацией - плательщиком страховых взносов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932073"
+    },
+    {
+      "number": "199.1",
+      "title": "Статья 199.1 УК РФ. Неисполнение обязанностей налогового агента.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3916"
+    },
+    {
+      "number": "199.2",
+      "title": "Статья 199.2 УК РФ. Сокрытие денежных средств либо имущества организации или индивидуального предпринимателя, за счет которых должно производиться взыскание налогов, сборов, страховых взносов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3917"
+    },
+    {
+      "number": "199.3",
+      "title": "Статья 199.3 УК РФ. Уклонение страхователя - физического лица от уплаты страховых взносов на обязательное социальное страхование от несчастных случаев на производстве и профессиональных заболеваний в государственный внебюджетный фонд.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3918"
+    },
+    {
+      "number": "199.4",
+      "title": "Статья 199.4 УК РФ. Уклонение страхователя-организации от уплаты страховых взносов на обязательное социальное страхование от несчастных случаев на производстве и профессиональных заболеваний в государственный внебюджетный фонд.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3919"
+    },
+    {
+      "number": "200",
+      "title": "Статья 200 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932074"
+    },
+    {
+      "number": "200.1",
+      "title": "Статья 200.1 УК РФ. Контрабанда наличных денежных средств и (или) денежных инструментов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3921"
+    },
+    {
+      "number": "200.2",
+      "title": "Статья 200.2 УК РФ. Утратила силу.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3922"
+    },
+    {
+      "number": "200.3",
+      "title": "Статья 200.3 УК РФ. Привлечение денежных средств граждан в нарушение требований законодательства Российской Федерации об участии в долевом строительстве многоквартирных домов и (или) иных объектов недвижимости.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3923"
+    },
+    {
+      "number": "200.4",
+      "title": "Статья 200.4 УК РФ. Злоупотребления в сфере закупок товаров, работ, услуг для обеспечения государственных или муниципальных нужд.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3924"
+    },
+    {
+      "number": "200.5",
+      "title": "Статья 200.5 УК РФ. Подкуп работника контрактной службы, контрактного управляющего, члена комиссии по осуществлению закупок.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3925"
+    },
+    {
+      "number": "200.6",
+      "title": "Статья 200.6 УК РФ. Заведомо ложное экспертное заключение в сфере закупок товаров, работ, услуг для обеспечения государственных и муниципальных нужд.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3926"
+    },
+    {
+      "number": "200.7",
+      "title": "Статья 200.7 УК РФ. Подкуп арбитра (третейского судьи).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3927"
+    },
+    {
+      "number": "170",
+      "title": "Статья 170 УК РФ. Регистрация незаконных сделок с недвижимым имуществом",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932058"
+    },
+    {
+      "number": "191",
+      "title": "Статья 191 УК РФ. Незаконный оборот янтаря, нефрита или иных полудрагоценных камней, драгоценных металлов, драгоценных камней либо жемчуга",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932069"
+    },
+    {
+      "number": "201",
+      "title": "Статья 201 УК РФ. Злоупотребление полномочиями.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3929"
+    },
+    {
+      "number": "201.1",
+      "title": "Статья 201.1 УК РФ. Злоупотребление полномочиями при выполнении государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3930"
+    },
+    {
+      "number": "201.2",
+      "title": "Статья 201.2 УК РФ. Нарушение условий государственного контракта по государственному оборонному заказу либо условий договора, заключенного в целях выполнения государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3931"
+    },
+    {
+      "number": "201.3",
+      "title": "Статья 201.3 УК РФ. Отказ или уклонение лица, подвергнутого административному наказанию, от заключения государственного контракта по государственному оборонному заказу либо договора, необходимого для выполнения государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3932"
+    },
+    {
+      "number": "202",
+      "title": "Статья 202 УК РФ. Злоупотребление полномочиями частными нотариусами и аудиторами.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3933"
+    },
+    {
+      "number": "203",
+      "title": "Статья 203 УК РФ. Превышение полномочий частным детективом или работником частной охранной организации, имеющим удостоверение частного охранника, при выполнении ими своих должностных обязанностей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932075"
+    },
+    {
+      "number": "204",
+      "title": "Статья 204 УК РФ. Коммерческий подкуп.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3935"
+    },
+    {
+      "number": "204.1",
+      "title": "Статья 204.1 УК РФ. Посредничество в коммерческом подкупе.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3936"
+    },
+    {
+      "number": "204.2",
+      "title": "Статья 204.2 УК РФ. Мелкий коммерческий подкуп.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3937"
+    },
+    {
+      "number": "205",
+      "title": "Статья 205 УК РФ. Террористический акт.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3940"
+    },
+    {
+      "number": "205.1",
+      "title": "Статья 205.1 УК РФ. Содействие террористической деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3941"
+    },
+    {
+      "number": "205.2",
+      "title": "Статья 205.2 УК РФ. . Публичные призывы к осуществлению террористической деятельности, публичное оправдание терроризма или пропаганда терроризма",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932116"
+    },
+    {
+      "number": "205.3",
+      "title": "Статья 205.3 УК РФ. Прохождение обучения в целях осуществления террористической деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3943"
+    },
+    {
+      "number": "205.4",
+      "title": "Статья 205.4 УК РФ. Организация террористического сообщества и участие в нем.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3944"
+    },
+    {
+      "number": "205.5",
+      "title": "Статья 205.5 УК РФ. Организация деятельности террористической организации и участие в деятельности такой организации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3945"
+    },
+    {
+      "number": "205.6",
+      "title": "Статья 205.6 УК РФ. Несообщение о преступлении.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3946"
+    },
+    {
+      "number": "206",
+      "title": "Статья 206 УК РФ. Захват заложника.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3947"
+    },
+    {
+      "number": "207",
+      "title": "Статья 207 УК РФ. Заведомо ложное сообщение об акте терроризма.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3948"
+    },
+    {
+      "number": "207.1",
+      "title": "Статья 207.1 УК РФ. Публичное распространение заведомо ложной информации об обстоятельствах, представляющих угрозу жизни и безопасности граждан.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3949"
+    },
+    {
+      "number": "207.2",
+      "title": "Статья 207.2 УК РФ. Публичное распространение заведомо ложной общественно значимой информации, повлекшее тяжкие последствия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3950"
+    },
+    {
+      "number": "207.3",
+      "title": "Статья 207.3 УК РФ. . Публичное распространение заведомо ложной информации об использовании Вооруженных Сил Российской Федерации, исполнении государственными органами Российской Федерации своих полномочий, оказании добровольческими формированиями, организациями или лицами содействия в выполнении задач, возложенных на Вооруженные Силы Российской Федерации или войска национальной гвардии Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932117"
+    },
+    {
+      "number": "208",
+      "title": "Статья 208 УК РФ. Организация незаконного вооруженного формирования или участие в нем , а равно участие в вооруженном конфликте или военных действиях в целях, противоречащих интересам Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932076"
+    },
+    {
+      "number": "209",
+      "title": "Статья 209 УК РФ. Бандитизм.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3953"
+    },
+    {
+      "number": "210",
+      "title": "Статья 210 УК РФ. Организация преступного сообщества (преступной организации) или участие в нем (ней)",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932077"
+    },
+    {
+      "number": "211",
+      "title": "Статья 211 УК РФ. Угон судна воздушного или водного транспорта либо железнодорожного подвижного состава.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3956"
+    },
+    {
+      "number": "212",
+      "title": "Статья 212 УК РФ. Массовые беспорядки.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3957"
+    },
+    {
+      "number": "212.1",
+      "title": "Статья 212.1 УК РФ. Неоднократное нарушение установленного порядка организации либо проведения собрания, митинга, демонстрации, шествия или пикетирования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3958"
+    },
+    {
+      "number": "213",
+      "title": "Статья 213 УК РФ. Хулиганство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3959"
+    },
+    {
+      "number": "214",
+      "title": "Статья 214 УК РФ. Вандализм.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3960"
+    },
+    {
+      "number": "215",
+      "title": "Статья 215 УК РФ. Нарушение правил безопасности на объектах атомной энергетики.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3961"
+    },
+    {
+      "number": "215.1",
+      "title": "Статья 215.1 УК РФ. Прекращение или ограничение подачи электрической энергии либо отключение от других источников жизнеобеспечения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3962"
+    },
+    {
+      "number": "215.2",
+      "title": "Статья 215.2 УК РФ. Приведение в негодность объектов жизнеобеспечения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3963"
+    },
+    {
+      "number": "215.3",
+      "title": "Статья 215.3 УК РФ. . Самовольное подключение к нефтепроводам, нефтепродуктопроводам и газопроводам либо приведение их в негодность",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932118"
+    },
+    {
+      "number": "215.4",
+      "title": "Статья 215.4 УК РФ. Незаконное проникновение на охраняемый объект.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3965"
+    },
+    {
+      "number": "216",
+      "title": "Статья 216 УК РФ. Нарушение правил безопасности при ведении строительных или иных работ",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932078"
+    },
+    {
+      "number": "217.1",
+      "title": "Статья 217.1 УК РФ. Нарушение требований обеспечения безопасности и антитеррористической защищенности объектов топливно-энергетического комплекса.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3968"
+    },
+    {
+      "number": "217.2",
+      "title": "Статья 217.2 УК РФ. Заведомо ложное заключение экспертизы промышленной безопасности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3969"
+    },
+    {
+      "number": "217.3",
+      "title": "Статья 217.3 УК РФ. Нарушение требований к антитеррористической защищенности объектов (территорий).",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3970"
+    },
+    {
+      "number": "218",
+      "title": "Статья 218 УК РФ. Нарушение правил учета, хранения, перевозки и использования взрывчатых, легковоспламеняющихся веществ и пиротехнических изделий.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3971"
+    },
+    {
+      "number": "219",
+      "title": "Статья 219 УК РФ. Нарушение требований пожарной безопасности",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932080"
+    },
+    {
+      "number": "220",
+      "title": "Статья 220 УК РФ. Незаконное обращение с ядерными материалами или радиоактивными веществами.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3973"
+    },
+    {
+      "number": "221",
+      "title": "Статья 221 УК РФ. Хищение либо вымогательство ядерных материалов или радиоактивных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3974"
+    },
+    {
+      "number": "222",
+      "title": "Статья 222 УК РФ. Незаконные приобретение, передача, сбыт, хранение, перевозка, пересылка или ношение оружия, основных частей огнестрельного оружия, боеприпасов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932081"
+    },
+    {
+      "number": "222.1",
+      "title": "Статья 222.1 УК РФ. . Незаконные приобретение, передача, сбыт, хранение, перевозка, пересылка или ношение взрывчатых веществ или взрывных устройств",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932119"
+    },
+    {
+      "number": "223",
+      "title": "Статья 223 УК РФ. Незаконное изготовление оружия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3978"
+    },
+    {
+      "number": "223.1",
+      "title": "Статья 223.1 УК РФ. Незаконное изготовление взрывчатых веществ, незаконные изготовление, переделка или ремонт взрывных устройств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3979"
+    },
+    {
+      "number": "224",
+      "title": "Статья 224 УК РФ. Небрежное хранение огнестрельного оружия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3980"
+    },
+    {
+      "number": "225",
+      "title": "Статья 225 УК РФ. Ненадлежащее исполнение обязанностей по охране оружия, боеприпасов, взрывчатых веществ и взрывных устройств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3981"
+    },
+    {
+      "number": "226",
+      "title": "Статья 226 УК РФ. Хищение либо вымогательство оружия, боеприпасов, взрывчатых веществ и взрывных устройств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3982"
+    },
+    {
+      "number": "226.1",
+      "title": "Статья 226.1 УК РФ. . Контрабанда патогенных биологических агентов, сильнодействующих, ядовитых, отравляющих, взрывчатых, радиоактивных веществ, радиационных источников, ядерных материалов, огнестрельного оружия или его основных частей, взрывных устройств, боеприпасов, иного вооружения, иной военной техники, а также сырья, материалов, оборудования, технологий, научно-технической информации или результатов интеллектуальной деятельности, которые могут быть использованы при создании вооружения или военной техники, а равно стратегически важных товаров и ресурсов или культурных ценностей либо особо ценных диких животных, водных биологических ресурсов, растений и грибов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932120"
+    },
+    {
+      "number": "227",
+      "title": "Статья 227 УК РФ. Пиратство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3984"
+    },
+    {
+      "number": "217",
+      "title": "Статья 217 УК РФ. Нарушение требований промышленной безопасности опасных производственных объектов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932079"
+    },
+    {
+      "number": "228.1",
+      "title": "Статья 228.1 УК РФ. . Незаконные производство, сбыт или пересылка наркотических средств, психотропных веществ или их аналогов, а также незаконные сбыт или пересылка растений, содержащих наркотические средства или психотропные вещества, либо их частей, содержащих наркотические средства или психотропные вещества",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932121"
+    },
+    {
+      "number": "228.2",
+      "title": "Статья 228.2 УК РФ. Нарушение правил оборота наркотических средств или психотропных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3988"
+    },
+    {
+      "number": "228.3",
+      "title": "Статья 228.3 УК РФ. Незаконные приобретение, хранение или перевозка прекурсоров наркотических средств или психотропных веществ, а также незаконные приобретение, хранение или перевозка растений, содержащих прекурсоры наркотических средств или психотропных веществ, либо их частей, содержащих прекурсоры наркотических средств или психотропных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3989"
+    },
+    {
+      "number": "228.4",
+      "title": "Статья 228.4 УК РФ. Незаконные производство, сбыт или пересылка прекурсоров наркотических средств или психотропных веществ, а также незаконные сбыт или пересылка растений, содержащих прекурсоры наркотических средств или психотропных веществ, либо их частей, содержащих прекурсоры наркотических средств или психотропных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3990"
+    },
+    {
+      "number": "229.1",
+      "title": "Статья 229.1 УК РФ. Контрабанда наркотических средств, психотропных веществ, их прекурсоров или аналогов, растений, содержащих наркотические средства, психотропные вещества или их прекурсоры, либо их частей, содержащих наркотические средства, психотропные вещества или их прекурсоры, инструментов или оборудования, находящихся под специальным контролем и используемых для изготовления наркотических средств или психотропных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3992"
+    },
+    {
+      "number": "230",
+      "title": "Статья 230 УК РФ. Склонение к потреблению наркотических средств, психотропных веществ или их аналогов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932084"
+    },
+    {
+      "number": "230.2",
+      "title": "Статья 230.2 УК РФ. Использование в отношении спортсмена субстанций и (или) методов, запрещенных для использования в спорте.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3995"
+    },
+    {
+      "number": "230.3",
+      "title": "Статья 230.3 УК РФ. Пропаганда наркотических средств, психотропных веществ, их аналогов или прекурсоров, растений, содержащих наркотические средства или психотропные вещества либо их прекурсоры.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3996"
+    },
+    {
+      "number": "231",
+      "title": "Статья 231 УК РФ. Незаконное культивирование растений, содержащих наркотические средства или психотропные вещества либо их прекурсоры",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932085"
+    },
+    {
+      "number": "232",
+      "title": "Статья 232 УК РФ. Организация либо содержание притонов или систематическое предоставление помещений для потребления наркотических средств, психотропных веществ или их аналогов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932086"
+    },
+    {
+      "number": "233",
+      "title": "Статья 233 УК РФ. Незаконная выдача либо подделка рецептов или иных документов, дающих право на получение наркотических средств или психотропных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=3999"
+    },
+    {
+      "number": "234",
+      "title": "Статья 234 УК РФ. Незаконный оборот сильнодействующих или ядовитых веществ в целях сбыта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4000"
+    },
+    {
+      "number": "234.1",
+      "title": "Статья 234.1 УК РФ. Незаконный оборот новых потенциально опасных психоактивных веществ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4001"
+    },
+    {
+      "number": "234.2",
+      "title": "Статья 234.2 УК РФ. Незаконный оборот метилового спирта (метанола), метанолсодержащих жидкостей.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4002"
+    },
+    {
+      "number": "235",
+      "title": "Статья 235 УК РФ. Незаконное осуществление медицинской деятельности или фармацевтической деятельности",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932087"
+    },
+    {
+      "number": "235.2",
+      "title": "Статья 235.2 УК РФ. Подделка и оборот поддельных официальных документов об отсутствии заболеваний, представляющих опасность для окружающих.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4005"
+    },
+    {
+      "number": "236",
+      "title": "Статья 236 УК РФ. Нарушение санитарно-эпидемиологических правил.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4006"
+    },
+    {
+      "number": "237",
+      "title": "Статья 237 УК РФ. Сокрытие информации об обстоятельствах, создающих опасность для жизни или здоровья людей.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4007"
+    },
+    {
+      "number": "238",
+      "title": "Статья 238 УК РФ. Производство, хранение, перевозка либо сбыт товаров и продукции, выполнение работ или оказание услуг, не отвечающих требованиям безопасности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4008"
+    },
+    {
+      "number": "238.1",
+      "title": "Статья 238.1 УК РФ. Обращение фальсифицированных, недоброкачественных и незарегистрированных лекарственных средств, медицинских изделий и оборот фальсифицированных биологически активных добавок.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4009"
+    },
+    {
+      "number": "239",
+      "title": "Статья 239 УК РФ. Создание некоммерческой организации, посягающей на личность и права граждан",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932088"
+    },
+    {
+      "number": "240",
+      "title": "Статья 240 УК РФ. Вовлечение в занятие проституцией.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4011"
+    },
+    {
+      "number": "240.1",
+      "title": "Статья 240.1 УК РФ. Получение сексуальных услуг несовершеннолетнего.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4012"
+    },
+    {
+      "number": "241",
+      "title": "Статья 241 УК РФ. Организация занятия проституцией.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4013"
+    },
+    {
+      "number": "242.1",
+      "title": "Статья 242.1 УК РФ. Изготовление и оборот материалов или предметов с порнографическими изображениями несовершеннолетних.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4015"
+    },
+    {
+      "number": "242.2",
+      "title": "Статья 242.2 УК РФ. Использование несовершеннолетнего в целях изготовления порнографических материалов или предметов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4016"
+    },
+    {
+      "number": "243.1",
+      "title": "Статья 243.1 УК РФ. Нарушение требований сохранения или использования объектов культурного наследия (памятников истории и культуры) народов Российской Федерации, включенных в единый государственный реестр объектов культурного наследия (памятников истории и культуры) народов Российской Федерации, либо выявленных объектов культурного наследия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4018"
+    },
+    {
+      "number": "243.2",
+      "title": "Статья 243.2 УК РФ. Незаконные поиск и (или) изъятие археологических предметов из мест залегания.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4019"
+    },
+    {
+      "number": "243.3",
+      "title": "Статья 243.3 УК РФ. Уклонение исполнителя земляных, строительных, мелиоративных, хозяйственных или иных работ либо археологических полевых работ, осуществляемых на основании разрешения (открытого листа), от обязательной передачи государству обнаруженных при проведении таких работ предметов, имеющих особую культурную ценность, или культурных ценностей в крупном размере.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4020"
+    },
+    {
+      "number": "243.4",
+      "title": "Статья 243.4 УК РФ. . Уничтожение, повреждение либо осквернение воинских захоронений, захоронений жертв геноцида советского народа, а также памятников, стел, обелисков, других мемориальных сооружений или объектов, увековечивающих память погибших при защите Отечества или его интересов, жертв геноцида советского народа либо посвященных дням воинской славы России",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932122"
+    },
+    {
+      "number": "244",
+      "title": "Статья 244 УК РФ. Надругательство над телами умерших и местами их захоронения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4022"
+    },
+    {
+      "number": "245",
+      "title": "Статья 245 УК РФ. Жестокое обращение с животными.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4023"
+    },
+    {
+      "number": "228",
+      "title": "Статья 228 УК РФ. Незаконные приобретение, хранение, перевозка, изготовление, переработка наркотических средств, психотропных веществ или их аналогов, а также незаконные приобретение, хранение, перевозка растений, содержащих наркотические средства или психотропные вещества, либо их частей, содержащих наркотические средства или психотропные вещества",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932082"
+    },
+    {
+      "number": "229",
+      "title": "Статья 229 УК РФ. Хищение либо вымогательство наркотических средств или психотропных веществ, а также растений, содержащих наркотические средства или психотропные вещества, либо их частей, содержащих наркотические средства или психотропные вещества",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932083"
+    },
+    {
+      "number": "242",
+      "title": "Статья 242 УК РФ. Незаконные изготовление и оборот порнографических материалов или предметов",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932089"
+    },
+    {
+      "number": "243",
+      "title": "Статья 243 УК РФ. Уничтожение или повреждение объектов культурного наследия (памятников истории и культуры) народов Российской Федерации, включенных в единый государственный реестр объектов культурного наследия (памятников истории и культуры) народов Российской Федерации, выявленных объектов культурного наследия, природных комплексов, объектов, взятых под охрану государства, или культурных ценностей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932090"
+    },
+    {
+      "number": "246",
+      "title": "Статья 246 УК РФ. Нарушение правил охраны окружающей среды при производстве работ.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4025"
+    },
+    {
+      "number": "247",
+      "title": "Статья 247 УК РФ. Нарушение правил обращения экологически опасных веществ и отходов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4026"
+    },
+    {
+      "number": "248",
+      "title": "Статья 248 УК РФ. Нарушение правил безопасности при обращении с патогенными биологическими агентами",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932091"
+    },
+    {
+      "number": "249",
+      "title": "Статья 249 УК РФ. Нарушение ветеринарных правил и правил, установленных для борьбы с болезнями и вредителями растений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4028"
+    },
+    {
+      "number": "250",
+      "title": "Статья 250 УК РФ. Загрязнение вод.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4029"
+    },
+    {
+      "number": "251",
+      "title": "Статья 251 УК РФ. Загрязнение атмосферы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4030"
+    },
+    {
+      "number": "252",
+      "title": "Статья 252 УК РФ. Загрязнение морской среды.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4031"
+    },
+    {
+      "number": "253",
+      "title": "Статья 253 УК РФ. Нарушение законодательства Российской Федерации о континентальном шельфе и об исключительной экономической зоне Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4032"
+    },
+    {
+      "number": "254",
+      "title": "Статья 254 УК РФ. Порча земли.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4033"
+    },
+    {
+      "number": "255",
+      "title": "Статья 255 УК РФ. Нарушение правил охраны и использования недр.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4034"
+    },
+    {
+      "number": "256",
+      "title": "Статья 256 УК РФ. Незаконная добыча (вылов) водных биологических ресурсов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4035"
+    },
+    {
+      "number": "257",
+      "title": "Статья 257 УК РФ. Нарушение правил охраны водных биологических ресурсов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4036"
+    },
+    {
+      "number": "258",
+      "title": "Статья 258 УК РФ. Незаконная охота.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4037"
+    },
+    {
+      "number": "258.1",
+      "title": "Статья 258.1 УК РФ. Незаконные добыча и оборот особо ценных диких животных и водных биологических ресурсов, принадлежащих к видам, занесенным в Красную книгу Российской Федерации и (или) охраняемым международными договорами Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4038"
+    },
+    {
+      "number": "259",
+      "title": "Статья 259 УК РФ. Уничтожение критических местообитаний для организмов, занесенных в Красную книгу Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4039"
+    },
+    {
+      "number": "260",
+      "title": "Статья 260 УК РФ. Незаконная рубка лесных насаждений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4040"
+    },
+    {
+      "number": "260.1",
+      "title": "Статья 260.1 УК РФ. Умышленные уничтожение или повреждение, а равно незаконные добыча, сбор и оборот особо ценных растений и грибов, принадлежащих к видам, занесенным в Красную книгу Российской Федерации и (или) охраняемым международными договорами Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4041"
+    },
+    {
+      "number": "261",
+      "title": "Статья 261 УК РФ. Уничтожение или повреждение лесных насаждений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4042"
+    },
+    {
+      "number": "262",
+      "title": "Статья 262 УК РФ. Нарушение режима особо охраняемых природных территорий и природных объектов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4043"
+    },
+    {
+      "number": "263",
+      "title": "Статья 263 УК РФ. Нарушение правил безопасности движения и эксплуатации железнодорожного, воздушного, морского и внутреннего водного транспорта и метрополитена",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932092"
+    },
+    {
+      "number": "263.1",
+      "title": "Статья 263.1 УК РФ. Нарушение требований в области транспортной безопасности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4046"
+    },
+    {
+      "number": "264",
+      "title": "Статья 264 УК РФ. Нарушение правил дорожного движения и эксплуатации транспортных средств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4047"
+    },
+    {
+      "number": "264.1",
+      "title": "Статья 264.1 УК РФ. . Управление транспортным средством в состоянии опьянения лицом, подвергнутым административному наказанию или имеющим судимость",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932123"
+    },
+    {
+      "number": "264.2",
+      "title": "Статья 264.2 УК РФ. Нарушение правил дорожного движения лицом, подвергнутым административному наказанию и лишенным права управления транспортными средствами.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4049"
+    },
+    {
+      "number": "264.3",
+      "title": "Статья 264.3 УК РФ. Управление транспортным средством лицом, лишенным права управления транспортными средствами и подвергнутым административному наказанию или имеющим судимость.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4050"
+    },
+    {
+      "number": "265",
+      "title": "Статья 265 УК РФ. (Статья утратила силу - Федеральный закон от 08.12.2003 № 162-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932093"
+    },
+    {
+      "number": "266",
+      "title": "Статья 266 УК РФ. Недоброкачественный ремонт транспортных средств и выпуск их в эксплуатацию с техническими неисправностями.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4052"
+    },
+    {
+      "number": "267",
+      "title": "Статья 267 УК РФ. Приведение в негодность транспортных средств или путей сообщения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4053"
+    },
+    {
+      "number": "267.1",
+      "title": "Статья 267.1 УК РФ. Действия, угрожающие безопасной эксплуатации транспортных средств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4054"
+    },
+    {
+      "number": "268",
+      "title": "Статья 268 УК РФ. Нарушение правил, обеспечивающих безопасную работу транспорта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4055"
+    },
+    {
+      "number": "269",
+      "title": "Статья 269 УК РФ. (Статья утратила силу - Федеральный закон от 23.04.2018 № 114-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932094"
+    },
+    {
+      "number": "270",
+      "title": "Статья 270 УК РФ. Неоказание капитаном судна помощи терпящим бедствие.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4057"
+    },
+    {
+      "number": "271",
+      "title": "Статья 271 УК РФ. Нарушение правил международных полетов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4058"
+    },
+    {
+      "number": "271.1",
+      "title": "Статья 271.1 УК РФ. Нарушение правил использования воздушного пространства Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4059"
+    },
+    {
+      "number": "272",
+      "title": "Статья 272 УК РФ. Неправомерный доступ к компьютерной информации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4061"
+    },
+    {
+      "number": "272.1",
+      "title": "Статья 272.1 УК РФ. Незаконные использование и (или) передача, сбор и (или) хранение компьютерной информации, содержащей персональные данные, а равно создание и (или) обеспечение функционирования информационных ресурсов, предназначенных для ее незаконных хранения и (или) распространения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4062"
+    },
+    {
+      "number": "273",
+      "title": "Статья 273 УК РФ. Создание, использование и распространение вредоносных компьютерных программ",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932095"
+    },
+    {
+      "number": "274.1",
+      "title": "Статья 274.1 УК РФ. Неправомерное воздействие на критическую информационную инфраструктуру Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4065"
+    },
+    {
+      "number": "274.2",
+      "title": "Статья 274.2 УК РФ. Нарушение правил централизованного управления техническими средствами противодействия угрозам устойчивости, безопасности и целостности функционирования на территории Российской Федерации информационно-телекоммуникационной сети Интернет и сети связи общего пользования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4066"
+    },
+    {
+      "number": "274.3",
+      "title": "Статья 274.3 УК РФ. Незаконное использование абонентского терминала пропуска трафика или виртуальной телефонной станции.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4067"
+    },
+    {
+      "number": "274.4",
+      "title": "Статья 274.4 УК РФ. Организация деятельности по передаче абонентских номеров с нарушением требований законодательства Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4068"
+    },
+    {
+      "number": "274.5",
+      "title": "Статья 274.5 УК РФ. Организация деятельности по передаче информации, необходимой для регистрации и (или) авторизации пользователя сети Интернет для получения доступа к функциональным возможностям информационного ресурса.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4069"
+    },
+    {
+      "number": "274.6",
+      "title": "Статья 274.6 УК РФ. Нарушение требований законодательства Российской Федерации при заключении договора об оказании услуг подвижной радиотелефонной связи с иностранным гражданином или лицом без гражданства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4070"
+    },
+    {
+      "number": "274",
+      "title": "Статья 274 УК РФ. Нарушение правил эксплуатации средств хранения, обработки или передачи компьютерной информации и информационно-телекоммуникационных сетей",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932096"
+    },
+    {
+      "number": "275",
+      "title": "Статья 275 УК РФ. Государственная измена.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4073"
+    },
+    {
+      "number": "275.1",
+      "title": "Статья 275.1 УК РФ. Сотрудничество на конфиденциальной основе с иностранным государством, международной либо иностранной организацией.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4074"
+    },
+    {
+      "number": "276",
+      "title": "Статья 276 УК РФ. Шпионаж.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4075"
+    },
+    {
+      "number": "276.1",
+      "title": "Статья 276.1 УК РФ. . Оказание помощи противнику в деятельности, заведомо направленной против безопасности Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932124"
+    },
+    {
+      "number": "277",
+      "title": "Статья 277 УК РФ. Посягательство на жизнь государственного или общественного деятеля.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4077"
+    },
+    {
+      "number": "278",
+      "title": "Статья 278 УК РФ. Насильственный захват власти или насильственное удержание власти.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4078"
+    },
+    {
+      "number": "279",
+      "title": "Статья 279 УК РФ. Вооруженный мятеж.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4079"
+    },
+    {
+      "number": "280",
+      "title": "Статья 280 УК РФ. Публичные призывы к осуществлению экстремистской деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4080"
+    },
+    {
+      "number": "280.1",
+      "title": "Статья 280.1 УК РФ. Публичные призывы к осуществлению действий, направленных на нарушение территориальной целостности Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4081"
+    },
+    {
+      "number": "280.2",
+      "title": "Статья 280.2 УК РФ. Нарушение территориальной целостности Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4082"
+    },
+    {
+      "number": "280.3",
+      "title": "Статья 280.3 УК РФ. . Публичные действия, направленные на дискредитацию использования Вооруженных Сил Российской Федерации в целях защиты интересов Российской Федерации и ее граждан, поддержания международного мира и безопасности, исполнения государственными органами Российской Федерации своих полномочий, оказания добровольческими формированиями, организациями или лицами содействия в выполнении задач, возложенных на Вооруженные Силы Российской Федерации или войска национальной гвардии Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932125"
+    },
+    {
+      "number": "280.4",
+      "title": "Статья 280.4 УК РФ. Публичные призывы к осуществлению деятельности, направленной против безопасности государства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4084"
+    },
+    {
+      "number": "281",
+      "title": "Статья 281 УК РФ. Диверсия.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4085"
+    },
+    {
+      "number": "281.1",
+      "title": "Статья 281.1 УК РФ. Содействие диверсионной деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4086"
+    },
+    {
+      "number": "281.2",
+      "title": "Статья 281.2 УК РФ. Прохождение обучения в целях осуществления диверсионной деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4087"
+    },
+    {
+      "number": "281.3",
+      "title": "Статья 281.3 УК РФ. Организация диверсионного сообщества и участие в нем.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4088"
+    },
+    {
+      "number": "282",
+      "title": "Статья 282 УК РФ. Возбуждение ненависти либо вражды, а равно унижение человеческого достоинства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4089"
+    },
+    {
+      "number": "282.1",
+      "title": "Статья 282.1 УК РФ. Организация экстремистского сообщества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4090"
+    },
+    {
+      "number": "282.2",
+      "title": "Статья 282.2 УК РФ. . Организация деятельности экстремистской организации и участие в деятельности такой организации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932126"
+    },
+    {
+      "number": "282.3",
+      "title": "Статья 282.3 УК РФ. Финансирование экстремистской деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4092"
+    },
+    {
+      "number": "282.4",
+      "title": "Статья 282.4 УК РФ. Неоднократные пропаганда либо публичное демонстрирование нацистской атрибутики или символики, либо атрибутики или символики экстремистских организаций, либо иных атрибутики или символики, пропаганда либо публичное демонстрирование которых запрещены федеральными законами.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4093"
+    },
+    {
+      "number": "283",
+      "title": "Статья 283 УК РФ. Разглашение государственной тайны.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4094"
+    },
+    {
+      "number": "283.1",
+      "title": "Статья 283.1 УК РФ. Незаконное получение сведений, составляющих государственную тайну.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4095"
+    },
+    {
+      "number": "283.2",
+      "title": "Статья 283.2 УК РФ. Нарушение требований по защите государственной тайны.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4096"
+    },
+    {
+      "number": "284",
+      "title": "Статья 284 УК РФ. Утрата документов, содержащих государственную тайну.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4097"
+    },
+    {
+      "number": "284.1",
+      "title": "Статья 284.1 УК РФ. . Осуществление деятельности иностранной или международной организации, в отношении которой принято решение о признании нежелательной на территории Российской Федерации ее деятельности",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932127"
+    },
+    {
+      "number": "284.2",
+      "title": "Статья 284.2 УК РФ. Призывы к введению мер ограничительного характера в отношении Российской Федерации, граждан Российской Федерации или российских юридических лиц.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4099"
+    },
+    {
+      "number": "284.3",
+      "title": "Статья 284.3 УК РФ. Оказание содействия в исполнении решений международных организаций, в которых Российская Федерация не участвует, или иностранных государственных органов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4100"
+    },
+    {
+      "number": "285",
+      "title": "Статья 285 УК РФ. Злоупотребление должностными полномочиями.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4102"
+    },
+    {
+      "number": "285.1",
+      "title": "Статья 285.1 УК РФ. Нецелевое расходование бюджетных средств.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4103"
+    },
+    {
+      "number": "285.2",
+      "title": "Статья 285.2 УК РФ. Нецелевое расходование средств государственных внебюджетных фондов.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4104"
+    },
+    {
+      "number": "285.3",
+      "title": "Статья 285.3 УК РФ. Внесение в единые государственные реестры заведомо недостоверных сведений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4105"
+    },
+    {
+      "number": "285.4",
+      "title": "Статья 285.4 УК РФ. Злоупотребление должностными полномочиями при выполнении государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4106"
+    },
+    {
+      "number": "285.5",
+      "title": "Статья 285.5 УК РФ. Нарушение должностным лицом условий государственного контракта по государственному оборонному заказу либо условий договора, заключенного в целях выполнения государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4107"
+    },
+    {
+      "number": "285.6",
+      "title": "Статья 285.6 УК РФ. Отказ или уклонение должностного лица, подвергнутого административному наказанию, от заключения государственного контракта по государственному оборонному заказу либо договора, необходимого для выполнения государственного оборонного заказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4108"
+    },
+    {
+      "number": "286",
+      "title": "Статья 286 УК РФ. Превышение должностных полномочий.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4109"
+    },
+    {
+      "number": "286.1",
+      "title": "Статья 286.1 УК РФ. Неисполнение сотрудником органа внутренних дел приказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4110"
+    },
+    {
+      "number": "287",
+      "title": "Статья 287 УК РФ. Отказ в предоставлении информации Федеральному Собранию Российской Федерации или Счетной палате Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4111"
+    },
+    {
+      "number": "288",
+      "title": "Статья 288 УК РФ. Присвоение полномочий должностного лица.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4112"
+    },
+    {
+      "number": "289",
+      "title": "Статья 289 УК РФ. Незаконное участие в предпринимательской деятельности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4113"
+    },
+    {
+      "number": "290",
+      "title": "Статья 290 УК РФ. Получение взятки.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4114"
+    },
+    {
+      "number": "291",
+      "title": "Статья 291 УК РФ. Дача взятки.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4115"
+    },
+    {
+      "number": "291.1",
+      "title": "Статья 291.1 УК РФ. Посредничество во взяточничестве.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4116"
+    },
+    {
+      "number": "291.2",
+      "title": "Статья 291.2 УК РФ. Мелкое взяточничество.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4117"
+    },
+    {
+      "number": "292",
+      "title": "Статья 292 УК РФ. Служебный подлог.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4118"
+    },
+    {
+      "number": "292.1",
+      "title": "Статья 292.1 УК РФ. Незаконная выдача паспорта гражданина Российской Федерации, а равно внесение заведомо ложных сведений в документы, повлекшее незаконное приобретение гражданства Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4119"
+    },
+    {
+      "number": "293",
+      "title": "Статья 293 УК РФ. Халатность.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4120"
+    },
+    {
+      "number": "294",
+      "title": "Статья 294 УК РФ. Воспрепятствование осуществлению правосудия и производству предварительного расследования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4122"
+    },
+    {
+      "number": "294.1",
+      "title": "Статья 294.1 УК РФ. Незаконное осуществление следственных, иных процессуальных действий и оперативно-разыскных мероприятий на территории Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4123"
+    },
+    {
+      "number": "295",
+      "title": "Статья 295 УК РФ. Посягательство на жизнь лица, осуществляющего правосудие или предварительное расследование.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4124"
+    },
+    {
+      "number": "296",
+      "title": "Статья 296 УК РФ. Угроза или насильственные действия в связи с осуществлением правосудия или производством предварительного расследования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4125"
+    },
+    {
+      "number": "297",
+      "title": "Статья 297 УК РФ. Неуважение к суду.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4126"
+    },
+    {
+      "number": "298",
+      "title": "Статья 298 УК РФ. (Статья утратила силу - Федеральный закон от 07.12.2011 № 420-ФЗ )",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932097"
+    },
+    {
+      "number": "298.1",
+      "title": "Статья 298.1 УК РФ. Клевета в отношении судьи, присяжного заседателя, прокурора, следователя, лица, производящего дознание, сотрудника органов принудительного исполнения Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4128"
+    },
+    {
+      "number": "299",
+      "title": "Статья 299 УК РФ. Привлечение заведомо невиновного к уголовной ответственности или незаконное возбуждение уголовного дела",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932098"
+    },
+    {
+      "number": "300",
+      "title": "Статья 300 УК РФ. Незаконное освобождение от уголовной ответственности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4130"
+    },
+    {
+      "number": "301",
+      "title": "Статья 301 УК РФ. Незаконные задержание, заключение под стражу или содержание под стражей.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4131"
+    },
+    {
+      "number": "302",
+      "title": "Статья 302 УК РФ. Принуждение к даче показаний.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4132"
+    },
+    {
+      "number": "303",
+      "title": "Статья 303 УК РФ. Фальсификация доказательств и результатов оперативно-разыскной деятельности",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932099"
+    },
+    {
+      "number": "304",
+      "title": "Статья 304 УК РФ. Провокация взятки, коммерческого подкупа либо подкупа в сфере закупок товаров, работ, услуг для обеспечения государственных или муниципальных нужд",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932100"
+    },
+    {
+      "number": "305",
+      "title": "Статья 305 УК РФ. Вынесение заведомо неправосудных приговора, решения или иного судебного акта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4135"
+    },
+    {
+      "number": "306",
+      "title": "Статья 306 УК РФ. Заведомо ложный донос.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4136"
+    },
+    {
+      "number": "307",
+      "title": "Статья 307 УК РФ. Заведомо ложные показание, заключение эксперта, специалиста или неправильный перевод.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4137"
+    },
+    {
+      "number": "308",
+      "title": "Статья 308 УК РФ. Отказ свидетеля или потерпевшего от дачи показаний.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4138"
+    },
+    {
+      "number": "309",
+      "title": "Статья 309 УК РФ. Подкуп или принуждение к даче показаний или уклонению от дачи показаний либо к неправильному переводу.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4139"
+    },
+    {
+      "number": "310",
+      "title": "Статья 310 УК РФ. Разглашение данных предварительного расследования.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4140"
+    },
+    {
+      "number": "311",
+      "title": "Статья 311 УК РФ. Разглашение сведений о мерах безопасности, применяемых в отношении судьи и участников уголовного процесса.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4141"
+    },
+    {
+      "number": "312",
+      "title": "Статья 312 УК РФ. Незаконные действия в отношении имущества, подвергнутого описи или аресту либо подлежащего конфискации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4142"
+    },
+    {
+      "number": "313",
+      "title": "Статья 313 УК РФ. Побег из места лишения свободы, из-под ареста или из-под стражи.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4143"
+    },
+    {
+      "number": "314",
+      "title": "Статья 314 УК РФ. Уклонение от отбывания ограничения свободы, лишения свободы, а также от применения принудительных мер медицинского характера",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932101"
+    },
+    {
+      "number": "314.1",
+      "title": "Статья 314.1 УК РФ. Уклонение от административного надзора или неоднократное несоблюдение установленных судом в соответствии с федеральным законом ограничения или ограничений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4145"
+    },
+    {
+      "number": "315",
+      "title": "Статья 315 УК РФ. Неисполнение приговора суда, решения суда или иного судебного акта.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4146"
+    },
+    {
+      "number": "316",
+      "title": "Статья 316 УК РФ. Укрывательство преступлений.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4147"
+    },
+    {
+      "number": "317",
+      "title": "Статья 317 УК РФ. Посягательство на жизнь сотрудника правоохранительного органа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4149"
+    },
+    {
+      "number": "318",
+      "title": "Статья 318 УК РФ. Применение насилия в отношении представителя власти.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4150"
+    },
+    {
+      "number": "319",
+      "title": "Статья 319 УК РФ. Оскорбление представителя власти.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4151"
+    },
+    {
+      "number": "320",
+      "title": "Статья 320 УК РФ. Разглашение сведений о мерах безопасности, применяемых в отношении должностного лица правоохранительного или контролирующего органа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4152"
+    },
+    {
+      "number": "321",
+      "title": "Статья 321 УК РФ. Дезорганизация деятельности учреждений, обеспечивающих изоляцию от общества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4153"
+    },
+    {
+      "number": "321.1",
+      "title": "Статья 321.1 УК РФ. . Передача лицу, содержащемуся в месте лишения свободы или месте содержания под стражей, средств мобильной связи и иных средств коммуникации лицом, подвергнутым административному наказанию или имеющим судимость",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932128"
+    },
+    {
+      "number": "322",
+      "title": "Статья 322 УК РФ. Незаконное пересечение Государственной границы Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4155"
+    },
+    {
+      "number": "322.1",
+      "title": "Статья 322.1 УК РФ. Организация незаконной миграции.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4156"
+    },
+    {
+      "number": "322.2",
+      "title": "Статья 322.2 УК РФ. Фиктивная регистрация гражданина Российской Федерации по месту пребывания или по месту жительства в жилом помещении в Российской Федерации и фиктивная регистрация иностранного гражданина или лица без гражданства по месту жительства в жилом помещении в Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4157"
+    },
+    {
+      "number": "322.3",
+      "title": "Статья 322.3 УК РФ. . Фиктивная постановка на учет иностранного гражданина или лица без гражданства по месту пребывания в Российской Федерации",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932129"
+    },
+    {
+      "number": "323",
+      "title": "Статья 323 УК РФ. Противоправное изменение Государственной границы Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4159"
+    },
+    {
+      "number": "324",
+      "title": "Статья 324 УК РФ. Приобретение или сбыт официальных документов и государственных наград.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4160"
+    },
+    {
+      "number": "325",
+      "title": "Статья 325 УК РФ. Похищение или повреждение документов, штампов, печатей либо похищение акцизных марок, специальных марок или знаков соответствия",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932102"
+    },
+    {
+      "number": "326",
+      "title": "Статья 326 УК РФ. Подделка или уничтожение идентификационного номера транспортного средства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4163"
+    },
+    {
+      "number": "327.1",
+      "title": "Статья 327.1 УК РФ. Изготовление, сбыт поддельных акцизных марок, федеральных специальных марок, специальных марок, средств идентификации или знаков соответствия либо их использование.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4165"
+    },
+    {
+      "number": "327.2",
+      "title": "Статья 327.2 УК РФ. Подделка документов на лекарственные средства или медицинские изделия или упаковки лекарственных средств или медицинских изделий.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4166"
+    },
+    {
+      "number": "328",
+      "title": "Статья 328 УК РФ. Уклонение от прохождения военной и альтернативной гражданской службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4167"
+    },
+    {
+      "number": "329",
+      "title": "Статья 329 УК РФ. Надругательство над Государственным гербом Российской Федерации или Государственным флагом Российской Федерации.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4168"
+    },
+    {
+      "number": "330",
+      "title": "Статья 330 УК РФ. Самоуправство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4169"
+    },
+    {
+      "number": "330.1",
+      "title": "Статья 330.1 УК РФ. . Уклонение от исполнения обязанностей, предусмотренных законодательством Российской Федерации об иностранных агентах",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932130"
+    },
+    {
+      "number": "330.2",
+      "title": "Статья 330.2 УК РФ. Неисполнение обязанности по подаче уведомления о наличии у гражданина Российской Федерации гражданства (подданства) иностранного государства либо вида на жительство или иного действительного документа, подтверждающего право на его постоянное проживание в иностранном государстве.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4171"
+    },
+    {
+      "number": "330.3",
+      "title": "Статья 330.3 УК РФ. Осуществление деятельности на территории Российской Федерации иностранной или международной некоммерческой неправительственной организации, сведения о структурных подразделениях которой отсутствуют в реестре филиалов и представительств международных организаций и иностранных некоммерческих неправительственных организаций или которая не имеет зарегистрированного в порядке, предусмотренном законодательством Российской Федерации о некоммерческих организациях, структурного подразделения - отделения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4172"
+    },
+    {
+      "number": "327",
+      "title": "Статья 327 УК РФ. Подделка, изготовление или оборот поддельных документов, государственных наград, штампов, печатей или бланков",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932103"
+    },
+    {
+      "number": "331",
+      "title": "Статья 331 УК РФ. Понятие преступлений против военной службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4175"
+    },
+    {
+      "number": "332",
+      "title": "Статья 332 УК РФ. Неисполнение приказа.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4176"
+    },
+    {
+      "number": "333",
+      "title": "Статья 333 УК РФ. Сопротивление начальнику или принуждение его к нарушению обязанностей военной службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4177"
+    },
+    {
+      "number": "334",
+      "title": "Статья 334 УК РФ. Насильственные действия в отношении начальника.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4178"
+    },
+    {
+      "number": "335",
+      "title": "Статья 335 УК РФ. Нарушение уставных правил взаимоотношений между военнослужащими при отсутствии между ними отношений подчиненности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4179"
+    },
+    {
+      "number": "336",
+      "title": "Статья 336 УК РФ. Оскорбление военнослужащего.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4180"
+    },
+    {
+      "number": "337",
+      "title": "Статья 337 УК РФ. Самовольное оставление части или места службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4181"
+    },
+    {
+      "number": "338",
+      "title": "Статья 338 УК РФ. Дезертирство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4182"
+    },
+    {
+      "number": "339",
+      "title": "Статья 339 УК РФ. Уклонение от исполнения обязанностей военной службы путем симуляции болезни или иными способами.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4183"
+    },
+    {
+      "number": "340",
+      "title": "Статья 340 УК РФ. Нарушение правил несения боевого дежурства.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4184"
+    },
+    {
+      "number": "341",
+      "title": "Статья 341 УК РФ. Нарушение правил несения пограничной службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4185"
+    },
+    {
+      "number": "342",
+      "title": "Статья 342 УК РФ. Нарушение уставных правил караульной службы.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4186"
+    },
+    {
+      "number": "343",
+      "title": "Статья 343 УК РФ. Нарушение правил несения службы по охране общественного порядка и обеспечению общественной безопасности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4187"
+    },
+    {
+      "number": "344",
+      "title": "Статья 344 УК РФ. Нарушение уставных правил несения внутренней службы и патрулирования в гарнизоне.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4188"
+    },
+    {
+      "number": "345",
+      "title": "Статья 345 УК РФ. Оставление погибающего военного корабля.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4189"
+    },
+    {
+      "number": "346",
+      "title": "Статья 346 УК РФ. Умышленные уничтожение или повреждение военного имущества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4190"
+    },
+    {
+      "number": "347",
+      "title": "Статья 347 УК РФ. Уничтожение или повреждение военного имущества по неосторожности.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4191"
+    },
+    {
+      "number": "348",
+      "title": "Статья 348 УК РФ. Утрата военного имущества.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4192"
+    },
+    {
+      "number": "349",
+      "title": "Статья 349 УК РФ. Нарушение правил обращения с оружием и предметами, представляющими повышенную опасность для окружающих.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4193"
+    },
+    {
+      "number": "350",
+      "title": "Статья 350 УК РФ. Нарушение правил вождения или эксплуатации машин.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4194"
+    },
+    {
+      "number": "351",
+      "title": "Статья 351 УК РФ. Нарушение правил полетов или подготовки к ним.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4195"
+    },
+    {
+      "number": "352",
+      "title": "Статья 352 УК РФ. Нарушение правил кораблевождения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4196"
+    },
+    {
+      "number": "352.1",
+      "title": "Статья 352.1 УК РФ. Добровольная сдача в плен.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4197"
+    },
+    {
+      "number": "353",
+      "title": "Статья 353 УК РФ. Планирование, подготовка, развязывание или ведение агрессивной войны.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4200"
+    },
+    {
+      "number": "354",
+      "title": "Статья 354 УК РФ. Публичные призывы к развязыванию агрессивной войны.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4201"
+    },
+    {
+      "number": "354.1",
+      "title": "Статья 354.1 УК РФ. Реабилитация нацизма.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4202"
+    },
+    {
+      "number": "355",
+      "title": "Статья 355 УК РФ. Разработка, производство, накопление, приобретение или сбыт оружия массового поражения.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4203"
+    },
+    {
+      "number": "356",
+      "title": "Статья 356 УК РФ. Применение запрещенных средств и методов ведения войны.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4204"
+    },
+    {
+      "number": "356.1",
+      "title": "Статья 356.1 УК РФ. Мародерство.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4205"
+    },
+    {
+      "number": "357",
+      "title": "Статья 357 УК РФ. Геноцид.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4206"
+    },
+    {
+      "number": "358",
+      "title": "Статья 358 УК РФ. Экоцид.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4207"
+    },
+    {
+      "number": "359",
+      "title": "Статья 359 УК РФ. Наемничество.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4208"
+    },
+    {
+      "number": "360",
+      "title": "Статья 360 УК РФ. Нападение на лиц или учреждения, которые пользуются международной защитой , либо угроза его совершения",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=932104"
+    },
+    {
+      "number": "361",
+      "title": "Статья 361 УК РФ. Акт международного терроризма.",
+      "url": "https://infocodex.ru/kodeksy/article.php?id=4210"
+    }
+  ],
+  "texts": {
+    "https://infocodex.ru/kodeksy/article.php?id=4073": "Кодексы → УК РФ → Раздел X. Преступления против государственной власти → Глава 29. Преступления против основ конституционного строя и безопасности государства Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 275 УК РФ. Государственная измена. УК РФ · редакция от 15.08.2026 · 2112 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 275. Государственная измена Государственная измена, то есть совершенные гражданином Российской Федерации шпионаж, выдача иностранному государству, международной либо иностранной организации или их представителям сведений, составляющих государственную тайну, доверенную лицу или ставшую известной ему по службе, работе, учебе или в иных случаях, предусмотренных законодательством Российской Федерации, переход на сторону противника либо оказание финансовой, материально-технической, консультационной или иной помощи иностранному государству, международной либо иностранной организации или их представителям в деятельности, направленной против безопасности Российской Федерации, - наказывается лишением свободы на срок от двенадцати до двадцати лет со штрафом в размере до пятисот тысяч рублей или в размере заработной платы или иного дохода осужденного за период до трех лет либо без такового и с ограничением свободы на срок до двух лет или пожизненным лишением свободы. Примечания. 1. Под противником в настоящей статье, а также в статьях 276 и 276 1 настоящего Кодекса понимаются иностранное государство, международная либо иностранная организация, непосредственно противостоящие Российской Федерации в вооруженном конфликте, военных действиях или иных действиях с применением вооружения и военной техники. 2. Под переходом на сторону противника в настоящей статье понимается участие в составе сил (войск) противника в вооруженном конфликте, военных действиях или иных действиях с применением вооружения и военной техники либо добровольное участие в деятельности органов власти, учреждений, предприятий, организаций противника, заведомо направленной против безопасности Российской Федерации. 3. Лицо, совершившее преступление, предусмотренное настоящей статьей, а также статьями 276, 276 1 , 278 и 279 настоящего Кодекса, освобождается от уголовной ответственности, если оно добровольным и своевременным сообщением органам власти или иным образом способствовало предотвращению дальнейшего ущерба интересам Российской Федерации и если в его действиях не содержится иного состава преступления. Судебная практика по этой норме · 3 актов в базе Апелляционное постановление № 22-2682/2026 22К-2682/2026 от 19 апреля 2026 г. Краснодарский краевой суд (Краснодарский край) · дело 22-2682/2026 · 19.04.2026 Судья Гончаров О.А. Дело № 22-2682/2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ г. Краснодар 20 апреля 2026 года Краснодарский краевой суд в составе: председательствующего Куприянова А.П., при ведении протокола с/з помощником с… Постановлен Кассационный суд общей юрисд по делу № 77-932/2026 Кассационный суд общей юрисдикции · дело 77-932/2026 · 09.07.2026 № 77-932/2026 КАССАЦИОННОЕ ПОСТАНОВЛЕНИЕ г. Владивосток 9 июля 2026 года Девятый кассационный суд общей юрисдикции в составе председательствующего Хроминой Н.Ю., при ведении протокола помощником судьи Двоеглазовой Е.… Апелляционное Определение Семеновский районный суд Нижегородской области О.Ю. Полунина 11-3/2020 АПЕЛЛЯЦИОННОЕ ОПРЕДЕЛЕНИЕ город Семенов Нижегородской области 30 апреля 2020 года Семеновский районный суд Нижегородской области в составе председательствующего судьи Ложкиной М.М., при секре… Кто ссылается на эту норму УК РФ ст. 208.1 УК РФ ст. 352.1 УК РФ ст. 208 ← Статья 274 УК РФ. Нарушение правил эксплуатации средств хранения, обработки или передачи компьютерной информации и информационно-телекоммуникационных сетей Статья 275.1 УК РФ. Сотрудничество на конфиденциальной основе с иностранным государством, международной либо иностранной организацией. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 6 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →",
+    "https://infocodex.ru/kodeksy/article.php?id=3858": "Кодексы → УК РФ → Раздел VIII. Преступления в сфере экономики → Глава 21. Преступления против собственности Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 166 УК РФ. Неправомерное завладение автомобилем или иным транспортным средством без цели хищения. УК РФ · редакция от 15.08.2026 · 1567 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 166. Неправомерное завладение автомобилем или иным транспортным средством без цели хищения 1. Неправомерное завладение автомобилем или иным транспортным средством без цели хищения (угон) - наказывается штрафом в размере до ста двадцати тысяч рублей или в размере заработной платы или иного дохода осужденного за период до одного года, либо ограничением свободы на срок до трех лет, либо принудительными работами на срок до пяти лет, либо арестом на срок до шести месяцев, либо лишением свободы на срок до пяти лет. 2. То же деяние, совершенное: а) группой лиц по предварительному сговору; (О несоответствии Конституции Российской Федерации пункта \"а\" - Постановление Конституционного Суда Российской Федерации от 07.04.2015 № 7-П ) в) с применением насилия, не опасного для жизни или здоровья, либо с угрозой применения такого насилия, - наказывается штрафом в размере до двухсот тысяч рублей или в размере заработной платы или иного дохода осужденного за период до восемнадцати месяцев, либо принудительными работами на срок до пяти лет, либо лишением свободы на срок до семи лет. 3. Деяния, предусмотренные частями первой или второй настоящей статьи, совершенные организованной группой либо причинившие особо крупный ущерб, - наказываются лишением свободы на срок до десяти лет. 4. Деяния, предусмотренные частями первой, второй или третьей настоящей статьи, совершенные с применением насилия, опасного для жизни или здоровья, либо с угрозой применения такого насилия, - наказываются лишением свободы на срок до двенадцати лет. Судебная практика по этой норме · 104 актов в базе Апелляционное определение № 33А-955/2026 от 31 марта 2026 г. Рязанский областной суд (Рязанская область) · дело 33А-955/2026 · 31.03.2026 33a-955/2026 (2а-3064/2025) УИД 62RS0002-01-2025-004012-34 судья Семина Е.В. АПЕЛЛЯЦИОННОЕ ОПРЕДЕЛЕНИЕ 01 апреля 2026 года г. Рязань Судебная коллегия по административным делам Рязанского областного суда в составе: п… Решение № 2А-114/2026 2А-114/2026~М-80/2026 М-80/2026 от 31 марта 2026 г. по делу № 2А-114/2026 Называевский городской суд (Омская область) · дело 2А-114/2026 · 31.03.2026 Дело № 2а-114/2026 РЕШЕНИЕ Именем Российской Федерации г. Называевск 01 апреля 2026 года Называевский городской суд Омской области в составе председательствующего судьи Ю.В. Булгаковой с участием прокурора Цыценко … Апелляционное постановление № 22-493/2026 от 31 марта 2026 г. Ярославский областной суд (Ярославская область) · дело 22-493/2026 · 31.03.2026 Судья: ФИО1 Дело № 22-493/2026 А П Е Л Л Я Ц И О Н Н О Е П О С Т А Н О В Л Е Н И Е город Ярославль 1 апреля 2026 года Ярославский областной суд в составе судьи Безуглова В.В., при секретаре Жаровой М.А., с участие… Приговор № 1-101/2026 от 31 марта 2026 г. по делу № 1-101/2026 Елецкий городской суд (Липецкая область) · дело 1-101/2026 · 31.03.2026 Дело № 1-101/2026 УИД 48RS0021-01-2026-000391-71 ПРИГОВОР Именем Российской Федерации 1 апреля 2026 года город Елец Липецкой области Елецкий городской суд Липецкой области в составе: председательствующего судьи Обо… Апелляционное определение № 22-610/2026 от 31 марта 2026 г. Саратовский областной суд (Саратовская область) · дело 22-610/2026 · 31.03.2026 Судья Ульянов Ю.В. Дело № 22-610/2026 АПЕЛЛЯЦИОННОЕ ОПРЕДЕЛЕНИЕ 01 апреля 2026 года г. Саратов Судебная коллегия по уголовным делам Саратовского областного суда в составе: председательствующей Ворогушиной Н.А., суде… П Кассационный суд общей юрисд по делу № — Кассационный суд общей юрисдикции · дело 3/12-7/2025 · 30.05.2025 ПЕРВЫЙ КАССАЦИОННЫЙ СУД ОБЩЕЙ ЮРИСДИКЦИИ №3/12-7/2025 П О С Т А Н О В Л Е Н И Е г. Саратов 30 мая 2025 года Судья Первого кассационного суда общей юрисдикции Евстигнеева О.В., при помощнике судьи Евдокимовой К.Г.,… Постановлен Кассационный суд общей юрисд по делу № — Кассационный суд общей юрисдикции · дело 1037 · 29.08.2025 UNKNOWN { TEXT-ALIGN: justify } Дело № КАССАЦИОННОЕ ПОСТАНОВЛЕНИЕ &lt;адрес&gt; ДД.ММ.ГГГГ Девятый кассационный суд общей юрисдикции под председательством судьи Каревой А.А., при ведении протокола секретарём … Постановлен Кассационный суд общей юрисд по делу № 77-2439/2026 Кассационный суд общей юрисдикции · дело 77-2439/2026 · 29.07.2026 ВОСЬМОЙ КАССАЦИОННЫЙ СУД ОБЩЕЙ ЮРИСДИКЦИИ Дело № 77-2439/2026 КАССАЦИОННОЕ ПОСТАНОВЛЕНИЕ г. Кемерово 29 июля 2026 года Судья Восьмого кассационного суда общей юрисдикции Кайгородов А.А. при секретаре Чудиной Л.А., … ← Статья 165 УК РФ. Причинение имущественного ущерба путем обмана или злоупотребления доверием. Статья 167 УК РФ. Умышленные уничтожение или повреждение имущества. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 4 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →",
+    "https://infocodex.ru/kodeksy/article.php?id=4067": "Кодексы → УК РФ → Раздел IX. Преступления против общественной безопасности и общественного порядка → Глава 28. Преступления в сфере компьютерной информации Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 274.3 УК РФ. Незаконное использование абонентского терминала пропуска трафика или виртуальной телефонной станции. УК РФ · редакция от 15.08.2026 · 2514 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 274.3. Незаконное использование абонентского терминала пропуска трафика или виртуальной телефонной станции 1. Незаконные использование абонентского терминала пропуска трафика или виртуальной телефонной станции либо обеспечение функционирования абонентского терминала пропуска трафика или его основных частей, совершенные в целях совершения иного преступления либо повлекшие тяжкие последствия, - наказывается штрафом в размере до трехсот тысяч рублей или в размере заработной платы или иного дохода осужденного за период до одного года, либо принудительными работами на срок до двух лет, либо лишением свободы на тот же срок. 2. Деяния, предусмотренные частью первой настоящей статьи, совершенные группой лиц по предварительному сговору, - наказываются штрафом в размере до одного миллиона рублей или в размере заработной платы или иного дохода осужденного за период до трех лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо принудительными работами на срок до пяти лет со штрафом в размере до одного миллиона рублей или иного дохода осужденного за период до трех лет и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до пяти лет со штрафом в размере до одного миллиона рублей или иного дохода осужденного за период до трех лет и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. 3. Деяния, предусмотренные частью первой настоящей статьи, совершенные организованной группой, - наказываются лишением свободы на срок до шести лет со штрафом в размере до двух миллионов рублей или в размере заработной платы или иного дохода осужденного за период до трех лет и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до четырех лет или без такового. Примечание . Под основными частями абонентского терминала пропуска трафика в настоящей статье понимаются технические устройства, включающие в себя радиоэлектронные средства, обеспечивающие возможность приема и (или) передачи коротких текстовых сообщений, телефонных вызовов и (или) сообщений телематических служб (в том числе трафика информационно-телекоммуникационной сети \"Интернет\") в сети подвижной радиотелефонной связи, а также технические устройства, предназначенные для размещения идентификационных модулей абонента. Судебная практика по этой норме · 10 актов в базе Апелляционное постановление № 10-7259/2026 от 31 марта 2026 г. Московский городской суд (Город Москва) · дело 10-7259/2026 · 31.03.2026 судья Рагимова С.Э. Дело № 10-7259/2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ город Москва 1 апреля 2026 года Московский городской суд в составе председательствующего судьи Артемова С.А. при помощнике судьи Морозовой И.С., с … Постановление № 4-0028/2026 от 29.04.2026 Люблинский районный суд (Город Москва) · дело 4-0028/2026 · 29.04.2026 УИД 77RS0015-02-2026-008691-31 № 3/4-0028/2026 ПОСТАНОВЛЕНИЕ о продлении срока содержания под домашним арестом г. Москва 30 апреля 2026 года Люблинский районный суд города Москвы в составе председательствующего судь… Постановление № 10-11992/2026 от 27 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-11992/2026 · 27.04.2026 УИД: 77RS0010-02-2026-005845-07 УИД: 77RS0010-02-2026-005846-04 УИД: 77RS0010-02-2026-005844-10 3/2-139,140,141/2026 ПОСТАНОВЛЕНИЕ адрес 28 апреля 2026 года Судья Измайловского районного суда адрес фио, при секрет… Апелляционное постановление № 10-8642/2026 от 26 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-8642/2026 · 26.04.2026 Судья Глухов А.В. материал № 10-8642/2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ город Москва 27 апреля 2026 года Московский городской суд в составе: председательствующего судьи Шараповой Н.В., при помощнике судьи Морозовой И… Апелляционное постановление № 10-8730/2026 от 19 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-8730/2026 · 19.04.2026 Судья фио Дело № 10 –8730 /2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ адрес20 апреля 2026 года Московский городской суд в составе председательствующего судьи Ларкиной М.А., при помощнике судьи Ивановой Л.Г., с участием прокур… Апелляционное постановление № 10-8602/2026 от 19 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-8602/2026 · 19.04.2026 Судья фио № 10-8602/2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ адрес 20 апреля 2026 года Московский городской суд в составе: председательствующего – судьи Мартыненко А.А., при помощнике судьи Буньковой М.О., с участием: про… Апелляционное постановление № 10-8730/2026 от 19 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-8730/2026 · 19.04.2026 Судья фио Дело № 10 –8730 /2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ (вводная и резолютивная части) адрес20 апреля 2026 года Московский городской суд в составе председательствующего судьи Ларкиной М.А., при помощнике судьи И… Апелляционное постановление № 10-8644/2026 от 15 апреля 2026 г. Московский городской суд (Город Москва) · дело 10-8644/2026 · 15.04.2026 Судья: Чепурина О.А. № 10-8644/2026 АПЕЛЛЯЦИОННОЕ ПОСТАНОВЛЕНИЕ город Москва 16 апреля 2026 года Московский городской суд в составе: председательствующего судьи Соковой А.О., при помощнике судьи Парменовой Т.С., с … ← Статья 274.2 УК РФ. Нарушение правил централизованного управления техническими средствами противодействия угрозам устойчивости, безопасности и целостности функционирования на территории Российской Федерации информационно-телекоммуникационной сети Интернет и сети связи общего пользования. Статья 274.4 УК РФ. Организация деятельности по передаче абонентских номеров с нарушением требований законодательства Российской Федерации. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 2 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →",
+    "https://infocodex.ru/kodeksy/article.php?id=4005": "Кодексы → УК РФ → Раздел IX. Преступления против общественной безопасности и общественного порядка → Глава 25. Преступления против здоровья населения и общественной нравственности Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 235.2 УК РФ. Подделка и оборот поддельных официальных документов об отсутствии заболеваний, представляющих опасность для окружающих. УК РФ · редакция от 15.08.2026 · 3549 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 235.2. Подделка и оборот поддельных официальных документов об отсутствии заболеваний, представляющих опасность для окружающих 1. Подделка в целях использования или сбыта либо сбыт поддельного официального документа об отсутствии заболевания, представляющего опасность для окружающих, а равно приобретение, хранение, перевозка в тех же целях либо использование такого заведомо поддельного документа (за исключением случаев, предусмотренных частью второй настоящей статьи) - наказываются ограничением свободы на срок до трех лет со штрафом в размере от пятисот тысяч до одного миллиона рублей или в размере заработной платы или иного дохода осужденного за период от одного года до двух лет или без такового, либо принудительными работами на срок до четырех лет со штрафом в размере от пятисот тысяч до одного миллиона рублей или в размере заработной платы или иного дохода осужденного за период от одного года до двух лет или без такового, либо лишением свободы на срок до четырех лет со штрафом в размере от пятисот тысяч до одного миллиона рублей или в размере заработной платы или иного дохода осужденного за период от одного года до двух лет или без такового. 2. Те же деяния, совершенные в отношении официального документа об отсутствии инфекционного заболевания, представляющего опасность для окружающих, - наказываются ограничением свободы на срок от двух до четырех лет со штрафом в размере от восьмисот тысяч до полутора миллионов рублей или в размере заработной платы или иного дохода осужденного за период от восемнадцати месяцев до трех лет или без такового, либо принудительными работами на срок от двух до пяти лет со штрафом в размере от восьмисот тысяч до полутора миллионов рублей или в размере заработной платы или иного дохода осужденного за период от восемнадцати месяцев до трех лет или без такового, либо лишением свободы на срок от двух до пяти лет со штрафом в размере от восьмисот тысяч до полутора миллионов рублей или в размере заработной платы или иного дохода осужденного за период от восемнадцати месяцев до трех лет или без такового. 3. Деяния, предусмотренные частью первой или второй настоящей статьи, совершенные: а) с использованием информационно-телекоммуникационных сетей, в том числе сети \"Интернет\"; б) лицом с использованием своего служебного положения; в) группой лиц по предварительному сговору; г) в целях совершения преступления на территории Российской Федерации либо с целью скрыть другое преступление или облегчить его совершение, - наказываются лишением свободы на срок от трех до шести лет со штрафом в размере от одного миллиона до двух миллионов рублей или в размере заработной платы или иного дохода осужденного за период от двух до четырех лет или без такового и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до пяти лет или без такового. 4. Деяния, предусмотренные частями первой - третьей настоящей статьи: а) совершенные организованной группой; б) повлекшие по неосторожности массовое заражение людей заболеванием, включая инфекционное, представляющим опасность для окружающих; в) повлекшие по неосторожности иные тяжкие последствия, - наказываются лишением свободы на срок от четырех до восьми лет со штрафом в размере от полутора миллионов до трех миллионов рублей или в размере заработной платы или иного дохода осужденного за период от трех до пяти лет или без такового и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до пяти лет или без такового. ← Статья 235 УК РФ. Незаконное осуществление медицинской деятельности или фармацевтической деятельности. Статья 236 УК РФ. Нарушение санитарно-эпидемиологических правил. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 1 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →",
+    "https://infocodex.ru/kodeksy/article.php?id=3973": "Кодексы → УК РФ → Раздел IX. Преступления против общественной безопасности и общественного порядка → Глава 24. Преступления против общественной безопасности Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 220 УК РФ. Незаконное обращение с ядерными материалами или радиоактивными веществами. УК РФ · редакция от 15.08.2026 · 725 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 220. Незаконное обращение с ядерными материалами или радиоактивными веществами 1. Незаконные приобретение, хранение, использование, передача или разрушение ядерных материалов или радиоактивных веществ - наказываются ограничением свободы на срок до двух лет, либо принудительными работами на срок до двух лет, либо арестом на срок до четырех месяцев, либо лишением свободы на срок до двух лет. 2. Те же деяния, повлекшие по неосторожности смерть человека или иные тяжкие последствия, - наказываются лишением свободы на срок до пяти лет. 3. Деяния, предусмотренные частью первой настоящей статьи, повлекшие по неосторожности смерть двух или более лиц, - наказываются лишением свободы на срок до семи лет. Кто ссылается на эту норму УК РФ ст. 78.1 ← Статья 219 УК РФ. Нарушение требований пожарной безопасности. Статья 221 УК РФ. Хищение либо вымогательство ядерных материалов или радиоактивных веществ. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 4 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →",
+    "https://infocodex.ru/kodeksy/article.php?id=932063": "Кодексы → УК РФ → Раздел VIII. Преступления в сфере экономики → Глава 22. Преступления в сфере экономической деятельности Недействующая редакция сверено с официальным порталом правовой информации (publication.pravo.gov.ru) — 24.11.2026 22:20 МСК Статья 184 УК РФ. Оказание противоправного влияния на результат официального спортивного соревнования или зрелищного коммерческого конкурса УК РФ · редакция от 15.08.2026 · 5953 слов Найти ∧ ∨ Отменить Печать Сохранить весь документ в Word Оглавление Получить ссылку на страницу Отправить на e-mail Копировать фрагмент Отправить фрагмент на e-mail Статья 184. Оказание противоправного влияния на результат официального спортивного соревнования или зрелищного коммерческого конкурса 1. Передача спортсмену, спортивному судье, тренеру, руководителю спортивной команды, другому участнику или организатору официального спортивного соревнования (в том числе их работнику), а равно члену жюри, участнику или организатору зрелищного коммерческого конкурса денег, ценных бумаг, иного имущества, а также оказание ему услуг имущественного характера, предоставление иных имущественных прав (в том числе когда по указанию такого лица имущество передается, или услуги имущественного характера оказываются, или имущественные права предоставляются иному физическому или юридическому лицу) в целях оказания противоправного влияния на результат официального спортивного соревнования или зрелищного коммерческого конкурса, либо принуждение или склонение таких лиц к оказанию этого влияния, либо предварительный сговор с такими лицами в тех же целях - наказываются штрафом в размере от трехсот тысяч до семисот тысяч рублей или в размере заработной платы или иного дохода осужденного за период от четырех месяцев до одного года, либо принудительными работами на срок до четырех лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до пяти лет со штрафом в размере до ста тысяч рублей или в размере заработной платы или иного дохода осужденного за период до пяти месяцев или без такового и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. 2. Деяния, предусмотренные частью первой настоящей статьи и совершенные организованной группой, - наказываются штрафом в размере от пятисот тысяч до одного миллиона рублей или в размере заработной платы или иного дохода осужденного за период от двух до пяти лет, либо принудительными работами на срок до пяти лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до семи лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. 3. Получение спортсменом, тренером, руководителем спортивной команды или другим участником официального спортивного соревнования, а равно участником зрелищного коммерческого конкурса денег, ценных бумаг, иного имущества, а также пользование им услугами имущественного характера или иными имущественными правами (в том числе когда по указанию такого лица имущество передается, или услуги имущественного характера оказываются, или имущественные права предоставляются иному физическому или юридическому лицу) либо предварительный сговор таких лиц в целях противоправного влияния на результат официального спортивного соревнования или зрелищного коммерческого конкурса - наказываются штрафом в размере от трехсот тысяч до семисот тысяч рублей или в размере заработной платы или иного дохода осужденного за период от четырех месяцев до одного года, либо принудительными работами на срок до четырех лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до пяти лет со штрафом в размере до ста тысяч рублей или в размере заработной платы или иного дохода осужденного за период до пяти месяцев или без такового и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. 4. Деяния, предусмотренные частью третьей настоящей статьи и совершенные спортивным судьей или организатором официального спортивного соревнования, а равно членом жюри или организатором зрелищного коммерческого конкурса, - наказываются штрафом в размере от пятисот тысяч до одного миллиона рублей или в размере заработной платы либо иного дохода осужденного за период от двух до пяти лет, либо принудительными работами на срок до пяти лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до семи лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. 5. Посредничество в совершении деяний, предусмотренных частями первой - четвертой настоящей статьи, в значительном размере - наказывается штрафом в размере до пятисот тысяч рублей или в размере заработной платы или иного дохода осужденного за период до шести месяцев, либо исправительными работами на срок до двух лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо принудительными работами на срок до четырех лет с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового, либо лишением свободы на срок до четырех лет со штрафом в размере до пятидесяти тысяч рублей или в размере заработной платы или иного дохода осужденного за период до трех месяцев или без такового и с лишением права занимать определенные должности или заниматься определенной деятельностью на срок до трех лет или без такового. Примечание. Примечания. 1. Значительным размером в части пятой настоящей статьи признаются сумма денег, стоимость ценных бумаг, иного имущества, услуг имущественного характера, иных имущественных прав, превышающие двадцать пять тысяч рублей. 2. Лицо, совершившее преступление, предусмотренное частью первой, второй или пятой настоящей статьи, освобождается от уголовной ответственности, если оно активно способствовало раскрытию и (или) расследованию преступления и либо в отношении его имело место вымогательство, либо это лицо добровольно сообщило о совершенном преступлении в орган, имеющий право возбудить уголовное дело. Кто ссылается на эту норму УК РФ ст. 104.1 ← Статья 202 УК РФ. Злоупотребление полномочиями частными нотариусами и аудиторами. Статья 203 УК РФ. Превышение полномочий частным детективом или работником частной охранной организации, имеющим удостоверение частного охранника, при выполнении ими своих должностных обязанностей. → Редакция не действует → действующая редакция на официальном портале → изменён законом от 2025.12.29 (упоминание в законе-изменении) Редакция: 15.08.2026 Редакции: 1 · сравнить в двух окнах → Официальный источник: № 300-ФЗ · 2026-08-04 — pravo.gov.ru Актуальность проверена по официальному порталу: 2026-08-04 Источник текста: открытый каталог нормативных документов РФ. + В закладки Нашли неточность? Полезная норма Ошибка в статье Карточка кодекса УК РФ Статус недействующая редакция ред. от 15.08.2026 Опубликование № 300-ФЗ от 04.08.2026 → Изменения · 651 от 2014.09.26 — текст · 1031 от 2018.08.31 — текст · 1387 от 2021.08.23 — текст … ещё 356 правок Суд. практика 5 актов · открыть → Офиц. сверка сверено с publication.pravo.gov.ru — 27.11.2026 05:41 МСК Редакции сохранённых версий статей: 1886 · сравнить → Акт в базе полный текст закона →"
+  }
+}

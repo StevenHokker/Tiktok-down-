@@ -1,93 +1,94 @@
-*.session
-*.session-journal
+# =====================================
+# AUTOMATION — LOCAL ONLY
+# =====================================
+autogit
+autogit.*
+autogit*/
+.autogit*
+autopush
+autopush.*
+
+# =====================================
+# TELEGRAM AUTHENTICATION
+# =====================================
 config.py
-*.db
-*.bak
-*.backup*
-__pycache__/
-downloads/
+config.py.*
+*.session
+*.session*
+*.session-journal
+
+# =====================================
+# PRIVATE CREDENTIALS
+# =====================================
 .env
+.env.*
+.env*
+secrets/
+credentials/
+*.pem
+*.key
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.ppk
 
-# Автоматическая синхронизация
-autogit.log
-.autogit.pid
-.autogit.lock
-autogit.sh
-check_project.py
+# =====================================
+# COOKIES AND AUTH DATA
+# =====================================
+cookies.txt
+cookies.json
 
-# Security
+# =====================================
+# PRIVATE DATABASES
+# =====================================
+*.db
 *.db-shm
 *.db-wal
 *.db-journal
 *.sqlite
 *.sqlite3
-*.pem
-*.key
-# Private bot state
+
+# =====================================
+# PRIVATE DIAGNOSTICS
+# =====================================
+*.log
+*.jsonl
+message_diagnostics*
+
+# =====================================
+# PRIVATE RUNTIME STATE
+# =====================================
 randomizer_state.json
-# Local backups
-security_backup/
-backup_randomizer/
-backup_reputation/
-optimization_backup/
-main.py.*backup*
-main.py.before_*
-main.py.broken_backup
-# Python
+
+# =====================================
+# PYTHON GENERATED FILES
+# =====================================
+__pycache__/
 *.pyc
-# Downloads
+*.pyo
 
-# Дополнительные резервные копии
-*.bak_*
-*.before_*
-*.broken_backup
-main.py.bak*
-predictions.py.bak*
-treat.py.bak*
-
-# Дополнительные резервные копии
-*.bak_*
-*.before_*
-*.broken_backup
-main.py.bak*
-predictions.py.bak*
-treat.py.bak*
-
-# Локальные скрипты обновления и архивы резервных копий
-update_diagnostics.py
-*.tar.gz
-*.tar
-*.zip
-cookies.txt
-
-# Локальные резервные копии
+# =====================================
+# BACKUPS — DO NOT UPLOAD
+# =====================================
+backup/
+backups/
 backup_*/
-backup_before_refactor_*/
+backup*/
+security_backup/
 optimization_backup/
+backup_reputation/
+backup_randomizer/
 *.bak
-*.bak*
+*.bak.*
+*.backup
+*.backup.*
+*.before_*
+*.broken_backup
 *.speedbak*
 *.cookiesbak
-treat_backup_*.py
-
-# Локальные данные и загрузки
-cookies.txt
-*.session
-*.session-journal
-*.mp4
-
-# YouTube authentication cookies
-cookies.txt
-
-# Sensitive diagnostics and local data
-*.jsonl
-*.log
-criminal_code_cache.json
-config.py
-*.session
-*.session-journal
-
-# Private credentials
-.env*
-secrets/
-credentials/
+*.old
+*.orig
+*.tmp
+*.swp
+*~
