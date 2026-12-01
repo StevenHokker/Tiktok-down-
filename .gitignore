@@ -53,7 +53,6 @@ backups/
 # Logs and diagnostics
 *.log
 *.jsonl
-message_diagnostics*
 
 # Runtime state
 randomizer_state.json

@@ -2,6 +2,7 @@
 """Команда /diagnostics, вынесенная из main.py."""
 
 import time
+from pathlib import Path
 from telethon import events
 
 _DIAGNOSTICS_STARTED = time.monotonic()
@@ -24,7 +25,23 @@ async def diagnostics_command(event):
     import shutil
     import re
 
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[1]
+
+    excluded_dirs = {
+        ".git", "__pycache__", ".venv", "venv",
+        "node_modules", "downloads", "backup", "backups",
+        "security_backup", "optimization_backup",
+        "treat_backup",
+    }
+
+    def scan_files(pattern):
+        return sorted(
+            path for path in root.rglob(pattern)
+            if not any(
+                part in excluded_dirs
+                for part in path.relative_to(root).parts
+            )
+        )
 
     errors = 0
     warnings = 0
@@ -143,9 +160,12 @@ async def diagnostics_command(event):
 
     section("┏ 📦 ИНВЕНТАРИЗАЦИЯ ПРОЕКТА")
 
-    py_files = sorted(root.glob("*.py"))
-    json_files = sorted(root.glob("*.json"))
-    db_files = sorted(root.glob("*.db"))
+    py_files = scan_files("*.py")
+    json_files = scan_files("*.json")
+    db_files = sorted(
+        path for pattern in ("*.db", "*.sqlite", "*.sqlite3")
+        for path in scan_files(pattern)
+    )
 
     backups = sorted(
         f for f in root.iterdir()
@@ -157,8 +177,12 @@ async def diagnostics_command(event):
     )
 
     project_files = [
-        f for f in root.iterdir()
+        f for f in root.rglob("*")
         if f.is_file()
+        and not any(
+            part in excluded_dirs
+            for part in f.relative_to(root).parts
+        )
     ]
 
     project_size = sum(
@@ -196,7 +220,13 @@ async def diagnostics_command(event):
 
     local_modules = {
         f.stem for f in py_files
+        if f.parent == root
     }
+    local_modules.update(
+        f.relative_to(root).parts[0]
+        for f in py_files
+        if f.parent != root
+    )
 
     syntax_errors = []
     missing_imports = []

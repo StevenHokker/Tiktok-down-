@@ -2,11 +2,13 @@ import ast
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parents[1]
 
 EXCLUDED = {
     ".git", "__pycache__", ".venv", "venv",
-    "node_modules"
+    "node_modules", "backup", "backups",
+    "security_backup", "optimization_backup",
+    "treat_backup", "downloads"
 }
 
 errors = []
