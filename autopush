@@ -1,0 +1,23 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+cd "$HOME/tiktok_downloader" || exit 1
+
+echo "===== GIT AUTOPUSH ====="
+
+git add -A || exit 1
+
+if git diff --cached --quiet; then
+    echo "Изменений для загрузки нет."
+    exit 0
+fi
+
+echo "===== ПОДГОТОВКА КОММИТА ====="
+git status --short
+
+echo "===== СОЗДАНИЕ КОММИТА ====="
+git commit -m "Automatic update $(date '+%Y-%m-%d %H:%M:%S')" || exit 1
+
+echo "===== ОТПРАВКА НА GITHUB ====="
+git push origin main || exit 1
+
+echo "===== ГОТОВО ====="
