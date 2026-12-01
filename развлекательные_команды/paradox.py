@@ -46,7 +46,7 @@ def register_paradox(client):
 
     async def send(user_id, text):
         try:
-            await client.send_human_message(user_id, text)
+            await client.send_human_message(user_id, text, parse_mode='html')
             return True
         except Exception as error:
             print(f"[PARADOX] Не удалось отправить сообщение {user_id}: {error}")
