@@ -1,88 +1,45 @@
-# =====================================
-# AUTOMATION — LOCAL ONLY
-# =====================================
+# Local automation
 autogit
 autogit.*
-autogit*/
 .autogit*
 autopush
 autopush.*
 
-# =====================================
-# TELEGRAM AUTHENTICATION
-# =====================================
+# Credentials and sessions
 config.py
 config.py.*
-*.session
-*.session*
-*.session-journal
-
-# =====================================
-# PRIVATE CREDENTIALS
-# =====================================
-.env
-.env.*
 .env*
 secrets/
 credentials/
-*.pem
-*.key
-id_rsa
-id_rsa.*
-id_ed25519
-id_ed25519.*
-*.ppk
-
-# =====================================
-# COOKIES AND AUTH DATA
-# =====================================
+*.session*
 cookies.txt
 cookies.json
+*.pem
+*.key
+*.ppk
+id_rsa*
+id_ed25519*
 
-# =====================================
-# PRIVATE DATABASES
-# =====================================
+# Databases
 *.db
-*.db-shm
-*.db-wal
-*.db-journal
+*.db-*
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.sql
+*.dump
+database/
+databases/
+db/
 
-# =====================================
-# PRIVATE DIAGNOSTICS
-# =====================================
-*.log
-*.jsonl
-message_diagnostics*
-
-# =====================================
-# PRIVATE RUNTIME STATE
-# =====================================
-randomizer_state.json
-
-# =====================================
-# PYTHON GENERATED FILES
-# =====================================
-__pycache__/
-*.pyc
-*.pyo
-
-# =====================================
-# BACKUPS — DO NOT UPLOAD
-# =====================================
+# Backups and temporary files
+*backup*
+*Backup*
 backup/
 backups/
-backup_*/
-backup*/
-security_backup/
-optimization_backup/
-backup_reputation/
-backup_randomizer/
-*.bak
-*.bak.*
-*.backup
-*.backup.*
+*.bak*
+*.backup*
 *.before_*
 *.broken_backup
 *.speedbak*
@@ -93,57 +50,16 @@ backup_randomizer/
 *.swp
 *~
 
-# ALL BACKUP VARIANTS
-*.bak*
-*.backup*
-*.backups
-*.backup_*
-*.bak_*
-*.before_*
-backup*
-
-# All local backups
-*.bak
-*.bak_*
-*.backup
-*.backup*
-*.before_*
-*.broken_backup
-*.speedbak*
-backup_*/
-backup*/
-optimization_backup/
-security_backup/
-
-# Private local data
-*.jsonl
+# Logs and diagnostics
 *.log
-criminal_code_cache.json
+*.jsonl
+message_diagnostics*
+
+# Runtime state
 randomizer_state.json
-*.db-shm
-*.db-wal
-*.db-journal
-*.session
-*.session-journal
-.env*
-config.py
-cookies.txt
+criminal_code_cache.json
 
-# Local automation
-autopush
-autogit
-autogit.sh
-autogit.log
-.autogit.*
-
-# Additional backups and databases
-*backup*
-*Backup*
-*.sql
-*.dump
-*.db-*
-*.sqlite-*
-*.sqlite3-*
-database/
-databases/
-db/
+# Python
+__pycache__/
+*.pyc
+*.pyo
