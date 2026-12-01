@@ -32,6 +32,7 @@ async def diagnostics_command(event):
         "node_modules", "downloads", "backup", "backups",
         "security_backup", "optimization_backup",
         "treat_backup",
+        "backup_before_family_removal_20261128_033000",
     }
 
     def scan_files(pattern):
