@@ -1,759 +1,575 @@
 # -*- coding: utf-8 -*-
-"""Команда /diagnostics, вынесенная из main.py."""
+"""Автоматическая read-only диагностика проекта."""
 
+import ast
+import asyncio
+import datetime
+import importlib.metadata
+import importlib.util
+import json
+import os
+import platform
+import re
+import shutil
+import sqlite3
+import sys
 import time
 from pathlib import Path
 from telethon import events
 
-_DIAGNOSTICS_STARTED = time.monotonic()
+_STARTED_AT = time.monotonic()
+
+_SKIP_DIRS = {
+    ".git", "__pycache__", ".venv", "venv",
+    "node_modules", "downloads", "download",
+    "cache", ".pytest_cache",
+}
+
+_BACKUP_RE = re.compile(
+    r"(^|[._-])(backup|backups|bak|before|old)([._-]|$)",
+    re.I
+)
+
+
+def _is_excluded(path, root):
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return True
+
+    for part in relative.parts:
+        low = part.lower()
+
+        if (
+            part.startswith(".")
+            or low in _SKIP_DIRS
+            or _BACKUP_RE.search(low)
+        ):
+            return True
+
+    name = path.name.lower()
+
+    return (
+        name.endswith((".bak", ".old", ".backup", ".swp", "~"))
+        or ".before_" in name
+    )
+
+
+def _project_files(root):
+    found = []
+
+    for current, dirs, names in os.walk(root):
+        base = Path(current)
+
+        dirs[:] = [
+            d for d in dirs
+            if not _is_excluded(base / d, root)
+        ]
+
+        for name in names:
+            path = base / name
+
+            if not _is_excluded(path, root) and path.is_file():
+                found.append(path)
+
+    return sorted(found)
+
+
+def _local_import_exists(root, name):
+    parts = name.split(".")
+    candidate = root.joinpath(*parts)
+
+    return (
+        candidate.with_suffix(".py").is_file()
+        or (candidate / "__init__.py").is_file()
+    )
+
+
+def _size(value):
+    value = float(value)
+
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return (
+                f"{value:.1f} {unit}"
+                if unit != "B"
+                else f"{int(value)} B"
+            )
+
+        value /= 1024
+
 
 async def diagnostics_command(event):
     if not is_owner_event(event):
         return
 
-    import ast
-    import json
-    import sys
-    import platform
-    import importlib.util
-    import datetime
-    import collections
-    import sqlite3
-    import asyncio
-    import os
-    import time
-    import shutil
-    import re
-
     root = Path(__file__).resolve().parents[1]
 
-    excluded_dirs = {
-        ".git", "__pycache__", ".venv", "venv",
-        "node_modules", "downloads", "backup", "backups",
-        "security_backup", "optimization_backup",
-        "treat_backup",
-        "backup_before_family_removal_20261128_033000",
-    }
-
-    def scan_files(pattern):
-        return sorted(
-            path for path in root.rglob(pattern)
-            if not any(
-                part in excluded_dirs
-                for part in path.relative_to(root).parts
-            )
-        )
-
-    errors = 0
-    warnings = 0
-    passed = 0
-    total = 0
-
     sections = []
+    counts = {"ok": 0, "warn": 0, "err": 0}
 
-    def section(name):
-        sections.append(["", name])
+    def section(title):
+        sections.append(["", title])
 
-    def check(ok, message, warning=False):
-        nonlocal errors, warnings, passed, total
+    def result(state, message):
+        counts[state] += 1
 
-        total += 1
-
-        if ok:
-            passed += 1
-            icon = "🟢"
-        elif warning:
-            warnings += 1
-            icon = "🟡"
-        else:
-            errors += 1
-            icon = "🔴"
+        icon = {
+            "ok": "🟢",
+            "warn": "🟡",
+            "err": "🔴",
+        }[state]
 
         sections[-1].append(f"{icon} {message}")
 
-    def add(message):
+    def info(message):
         sections[-1].append(message)
 
-    def human_size(size):
-        if size >= 1024 ** 3:
-            return f"{size / 1024**3:.2f} GB"
-        if size >= 1024 ** 2:
-            return f"{size / 1024**2:.2f} MB"
-        if size >= 1024:
-            return f"{size / 1024:.1f} KB"
-        return f"{size} B"
-
-    def file_size(path):
-        try:
-            return human_size(path.stat().st_size)
-        except Exception:
-            return "неизвестно"
-
-    # =====================================
     # PROCESS
-    # =====================================
 
     section("┏ ⚙️ ПРОЦЕСС")
 
-    check(True, f"PID: {os.getpid()}")
-    check(True, f"Python: {platform.python_version()}")
-    check(True, f"ОС: {platform.system()} {platform.release()}")
-    check(True, f"Архитектура: {platform.machine()}")
+    result("ok", f"PID: {os.getpid()}")
+    result(
+        "ok",
+        f"Python: {platform.python_version()} "
+        f"({platform.python_implementation()})"
+    )
+    result(
+        "ok",
+        f"Платформа: {platform.system()} "
+        f"{platform.release()} · {platform.machine()}"
+    )
 
-    check(
-        sys.version_info >= (3, 10),
-        f"Версия Python: {sys.version_info.major}.{sys.version_info.minor}"
+    result(
+        "ok" if sys.version_info >= (3, 10) else "warn",
+        "Требование Python ≥ 3.10"
     )
 
     try:
         version = importlib.metadata.version("Telethon")
-        check(True, f"Telethon: {version}")
-    except Exception:
-        check(False, "Telethon: версия не определена")
+        result("ok", f"Telethon: {version}")
+    except importlib.metadata.PackageNotFoundError:
+        result("warn", "Версия Telethon не найдена")
 
-    try:
-        uptime = int(time.monotonic() - _DIAGNOSTICS_STARTED)
-        days, rem = divmod(uptime, 86400)
-        hours, rem = divmod(rem, 3600)
-        minutes, seconds = divmod(rem, 60)
+    elapsed = max(0, int(time.monotonic() - _STARTED_AT))
+    days, rem = divmod(elapsed, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, seconds = divmod(rem, 60)
 
-        check(
-            True,
-            f"Аптайм: {days}д {hours}ч {minutes}м {seconds}с"
-        )
-    except Exception:
-        check(False, "Не удалось определить аптайм", True)
+    info(
+        f"Аптайм процесса с импорта диагностики: "
+        f"{days}д {hours}ч {minutes}м {seconds}с"
+    )
 
-    # =====================================
     # TELEGRAM
-    # =====================================
 
     section("┏ 📡 TELEGRAM")
 
-    connected = client.is_connected()
-    check(connected, "Соединение с Telegram")
-
     try:
-        me = await client.get_me()
+        connected = bool(event.client.is_connected())
 
-        check(True, f"Аккаунт: {me.first_name}")
-        check(
-            _get_owner_id() is not None and me.id == _get_owner_id(),
-            "ID владельца совпадает"
+        result(
+            "ok" if connected else "err",
+            "Соединение с Telegram"
+            if connected else "Нет соединения с Telegram"
         )
-
-        add(f"ID: {me.id}")
-        add(f"Username: @{me.username}" if me.username else "Username отсутствует")
 
     except Exception as exc:
-        check(False, f"Получение аккаунта: {type(exc).__name__}")
+        result("warn", f"Статус соединения: {type(exc).__name__}")
 
     try:
-        session = client.session
-        check(True, f"DC: {getattr(session, 'dc_id', '?')}")
-        add(f"Сервер: {getattr(session, 'server_address', '?')}")
-    except Exception:
-        check(False, "Информация о сессии недоступна", True)
+        me = await event.client.get_me()
 
-    # =====================================
+        namespace = globals().get(
+            "_diagnostics_main_namespace", {}
+        )
+        owner_id = namespace.get("OWNER_ID")
+
+        result(
+            "ok",
+            f"Авторизован: {me.first_name or 'без имени'} · ID {me.id}"
+        )
+
+        if owner_id is not None:
+            result(
+                "ok" if me.id == owner_id else "err",
+                "ID аккаунта совпадает с владельцем"
+                if me.id == owner_id
+                else "ID аккаунта не совпадает с владельцем"
+            )
+        else:
+            result("warn", "ID владельца пока не определён")
+
+    except Exception as exc:
+        result("err", f"Проверка авторизации: {type(exc).__name__}")
+
+    try:
+        handlers = event.client.list_event_handlers()
+
+        result(
+            "ok",
+            f"Зарегистрировано обработчиков Telethon: {len(handlers)}"
+        )
+
+    except Exception as exc:
+        result("warn", f"Список обработчиков: {type(exc).__name__}")
+
     # PROJECT INVENTORY
-    # =====================================
 
-    section("┏ 📦 ИНВЕНТАРИЗАЦИЯ ПРОЕКТА")
+    files = _project_files(root)
 
-    py_files = scan_files("*.py")
-    json_files = scan_files("*.json")
-    db_files = sorted(
-        path for pattern in ("*.db", "*.sqlite", "*.sqlite3")
-        for path in scan_files(pattern)
-    )
+    py_files = [p for p in files if p.suffix == ".py"]
+    json_files = [p for p in files if p.suffix.lower() == ".json"]
 
-    backups = sorted(
-        f for f in root.iterdir()
-        if f.is_file() and (
-            ".bak" in f.name
-            or ".backup" in f.name
-            or ".before_" in f.name
-        )
-    )
-
-    project_files = [
-        f for f in root.rglob("*")
-        if f.is_file()
-        and not any(
-            part in excluded_dirs
-            for part in f.relative_to(root).parts
-        )
+    db_files = [
+        p for p in files
+        if p.suffix.lower() in {".db", ".sqlite", ".sqlite3"}
     ]
 
-    project_size = sum(
-        f.stat().st_size for f in project_files
+    section("┏ 📦 ИНВЕНТАРИЗАЦИЯ")
+
+    result(
+        "ok",
+        f"Файлов: {len(files)} · Python: {len(py_files)} · "
+        f"JSON: {len(json_files)} · SQLite: {len(db_files)}"
     )
 
-    check(True, f"Python-файлов: {len(py_files)}")
-    check(True, f"JSON-файлов: {len(json_files)}")
-    check(True, f"SQLite-баз: {len(db_files)}")
-    check(True, f"Резервных копий: {len(backups)}")
-    check(True, f"Общий размер: {human_size(project_size)}")
+    try:
+        total_bytes = sum(p.stat().st_size for p in files)
 
-    # Не проверяем базы SQLite и их служебные файлы.
-    sqlite_extensions = {".db", ".sqlite", ".sqlite3"}
-    sqlite_sidecars = ("-wal", "-shm", "-journal")
-    empty_files = [
-        str(f.relative_to(root)) for f in project_files
-        if f.suffix.lower() not in sqlite_extensions
-        and not f.name.endswith(sqlite_sidecars)
-        and f.stat().st_size == 0
-    ]
+        result(
+            "ok",
+            f"Размер индексируемых файлов: {_size(total_bytes)}"
+        )
 
-    check(
-        not empty_files,
-        "Пустые файлы отсутствуют" if not empty_files
-        else "Пустые файлы: " + ", ".join(empty_files)
+    except OSError as exc:
+        result("warn", f"Размер файлов: {type(exc).__name__}")
+
+    # MODULE INVENTORY
+
+    loaded = []
+    not_loaded = []
+
+    for path in py_files:
+        relative = path.relative_to(root)
+
+        if path.name == "__init__.py":
+            parts = relative.parent.parts
+        else:
+            parts = relative.with_suffix("").parts
+
+        if not parts:
+            continue
+
+        module = ".".join(parts)
+
+        if module in sys.modules:
+            loaded.append(module)
+        else:
+            not_loaded.append(module)
+
+    result(
+        "ok",
+        f"Импортировано обнаруженных модулей: {len(loaded)}"
     )
 
-    for f in py_files:
-        add(f"📄 {f.name} · {file_size(f)}")
-
-    # =====================================
-    # PYTHON STATIC ANALYSIS
-    # =====================================
-
-    section("┏ 🧩 АНАЛИЗ PYTHON-МОДУЛЕЙ")
-
-    local_modules = {
-        f.stem for f in py_files
-        if f.parent == root
-    }
-    local_modules.update(
-        f.relative_to(root).parts[0]
-        for f in py_files
-        if f.parent != root
+    info(
+        f"Не импортировано: {len(not_loaded)} "
+        f"(само по себе не является ошибкой)"
     )
+
+    for module in loaded[:12]:
+        info(f"  • {module}")
+
+    if len(loaded) > 12:
+        info(f"  • И ещё {len(loaded) - 12}")
+
+    # PYTHON ANALYSIS
+
+    section("┏ 🧩 PYTHON")
 
     syntax_errors = []
-    missing_imports = []
-    parsed_modules = 0
+    missing_imports = set()
+    parsed = 0
 
     for path in py_files:
         try:
             source = path.read_text(encoding="utf-8")
-            tree = ast.parse(source, filename=path.name)
-            compile(tree, str(path), "exec")
 
-            parsed_modules += 1
+            tree = ast.parse(
+                source,
+                filename=str(path)
+            )
+
+            compile(tree, str(path), "exec")
+            parsed += 1
 
             for node in ast.walk(tree):
 
                 if isinstance(node, ast.Import):
-                    names = [
-                        alias.name.split(".")[0]
-                        for alias in node.names
-                    ]
+                    names = [a.name for a in node.names]
 
-                elif isinstance(node, ast.ImportFrom):
-                    names = (
-                        [node.module.split(".")[0]]
-                        if node.module else []
-                    )
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module
+                ):
+                    names = [node.module]
 
                 else:
                     continue
 
-                for name in names:
-                    if name in local_modules:
+                for full_name in names:
+                    top = full_name.split(".", 1)[0]
+
+                    if (
+                        _local_import_exists(root, full_name)
+                        or _local_import_exists(root, top)
+                    ):
+                        continue
+
+                    if top in getattr(
+                        sys, "stdlib_module_names", set()
+                    ):
                         continue
 
                     try:
-                        available = importlib.util.find_spec(name)
-                    except (ImportError, ValueError, ModuleNotFoundError):
-                        available = None
+                        spec = importlib.util.find_spec(top)
 
-                    if available is None:
-                        missing_imports.append(
-                            f"{path.name}: {name}"
+                    except (
+                        ImportError,
+                        ValueError,
+                        ModuleNotFoundError
+                    ):
+                        spec = None
+
+                    if spec is None:
+                        missing_imports.add(
+                            f"{path.relative_to(root)} → {full_name}"
                         )
 
         except Exception as exc:
             syntax_errors.append(
-                f"{path.relative_to(root)}: {type(exc).__name__}: {exc}"
+                f"{path.relative_to(root)}: "
+                f"{type(exc).__name__}: {exc}"
             )
 
-    check(
-        not syntax_errors,
-        f"Синтаксис: {parsed_modules}/{len(py_files)} файлов"
+    result(
+        "ok" if not syntax_errors else "err",
+        f"Синтаксис: {parsed}/{len(py_files)} Python-файлов"
     )
 
     for item in syntax_errors[:10]:
-        add("🔴 " + item)
+        info("  🔴 " + item[:240])
 
-    check(
-        not missing_imports,
-        "Внешние импорты доступны"
+    if len(syntax_errors) > 10:
+        info(f"  И ещё ошибок: {len(syntax_errors) - 10}")
+
+    result(
+        "ok" if not missing_imports else "warn",
+        "Внешние импорты разрешаются"
+        if not missing_imports
+        else f"Потенциально отсутствующих зависимостей: {len(missing_imports)}"
     )
 
-    for item in missing_imports[:15]:
-        add("🟡 Не найден импорт: " + item)
+    for item in sorted(missing_imports)[:12]:
+        info("  🟡 " + item[:220])
 
-    if len(missing_imports) > 15:
-        add(f"И ещё {len(missing_imports) - 15} импортов")
+    if len(missing_imports) > 12:
+        info(f"  И ещё: {len(missing_imports) - 12}")
 
-    add(
-        "ℹ️ Проверка статическая: модули не запускались "
-        "и побочные эффекты не выполнялись."
+    info(
+        "Статический анализ не запускает незагруженные модули."
     )
 
-    # =====================================
+    # JSON
+
+    section("┏ 🧾 JSON")
+
+    bad_json = []
+
+    for path in json_files:
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+
+        except Exception as exc:
+            bad_json.append(
+                f"{path.relative_to(root)}: {type(exc).__name__}"
+            )
+
+    result(
+        "ok" if not bad_json else "err",
+        f"Корректность JSON: "
+        f"{len(json_files) - len(bad_json)}/{len(json_files)}"
+    )
+
+    for item in bad_json[:10]:
+        info("  🔴 " + item)
+
     # SQLITE
-    # =====================================
 
-    section("┏ 💾 ПРОВЕРКА SQLITE")
+    section("┏ 💾 SQLITE")
 
-    db_total_records = 0
-    db_total_tables = 0
+    db_errors = []
 
     for path in db_files:
-
         try:
-            uri = path.as_uri() + "?mode=ro"
+            uri = path.resolve().as_uri() + "?mode=ro"
 
             with sqlite3.connect(
                 uri,
                 uri=True,
-                timeout=3
+                timeout=2
             ) as db:
 
                 db.execute("PRAGMA query_only=ON")
 
-                result = db.execute(
+                check = db.execute(
                     "PRAGMA quick_check"
-                ).fetchone()[0]
+                ).fetchone()
 
                 tables = db.execute("""
-                    SELECT name
+                    SELECT COUNT(*)
                     FROM sqlite_master
                     WHERE type='table'
-                    ORDER BY name
-                """).fetchall()
+                """).fetchone()[0]
 
-                table_records = 0
-
-                for (table,) in tables:
-                    safe = table.replace('"', '""')
-
-                    count = db.execute(
-                        f'SELECT COUNT(*) FROM "{safe}"'
-                    ).fetchone()[0]
-
-                    table_records += count
-
-                foreign_errors = db.execute(
-                    "PRAGMA foreign_key_check"
-                ).fetchall()
-
-            db_total_tables += len(tables)
-            db_total_records += table_records
-
-            check(
-                result == "ok",
-                f"{path.name}: {result}"
-            )
-
-            check(
-                not foreign_errors,
-                f"{path.name}: проверка внешних ключей",
-                warning=True
-            )
-
-            add(
-                f"  Таблиц: {len(tables)} · "
-                f"Записей: {table_records} · "
-                f"Размер: {file_size(path)}"
-            )
-
-        except Exception as exc:
-            check(
-                False,
-                f"{path.name}: {type(exc).__name__}"
-            )
-
-    add(f"Всего таблиц: {db_total_tables}")
-    add(f"Всего записей: {db_total_records}")
-
-    # =====================================
-    # JSON
-    # =====================================
-
-    section("┏ 📄 ПРОВЕРКА JSON")
-
-    json_valid = 0
-
-    for path in json_files:
-
-        try:
-            with path.open(
-                "r",
-                encoding="utf-8"
-            ) as f:
-                data = json.load(f)
-
-            json_valid += 1
-
-            if isinstance(data, dict):
-                description = f"объект, ключей: {len(data)}"
-            elif isinstance(data, list):
-                description = f"список, элементов: {len(data)}"
+            if not check or check[0] != "ok":
+                db_errors.append(
+                    f"{path.relative_to(root)}: "
+                    f"{check[0] if check else 'нет результата'}"
+                )
             else:
-                description = f"тип: {type(data).__name__}"
-
-            check(
-                True,
-                f"{path.name}: корректен"
-            )
-
-            add(
-                f"  {description} · {file_size(path)}"
-            )
+                info(
+                    f"🟢 {path.relative_to(root)} · "
+                    f"таблиц: {tables}"
+                )
 
         except Exception as exc:
-            check(
-                False,
-                f"{path.name}: {type(exc).__name__}"
+            db_errors.append(
+                f"{path.relative_to(root)}: {type(exc).__name__}"
             )
 
-    # =====================================
-    # RANDOMIZER
-    # =====================================
+    result(
+        "ok" if not db_errors else "warn",
+        f"Проверка SQLite: "
+        f"{len(db_files) - len(db_errors)}/{len(db_files)} баз"
+    )
 
-    section("┏ 🎲 RANDOMIZER")
+    for item in db_errors[:10]:
+        info("  🟡 " + item)
+
+    info("Базы открываются только для чтения.")
+
+    # ASYNCIO
+
+    section("┏ 🔄 ФОНОВЫЕ ЗАДАЧИ")
 
     try:
-        import внутренняя_кухня.randomizer as randomizer
+        current = asyncio.current_task()
 
-        check(True, "Импорт randomizer")
+        tasks = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not current and not task.done()
+        ]
 
-        state = getattr(
-            randomizer,
-            "STATE_FILE",
+        result(
+            "ok",
+            f"Активных фоновых asyncio-задач: {len(tasks)}"
+        )
+
+        for task in tasks[:8]:
+            info("  • " + str(task.get_name())[:100])
+
+    except Exception as exc:
+        result("warn", f"Asyncio: {type(exc).__name__}")
+
+    # DEVICE RESOURCES
+
+    section("┏ 📱 РЕСУРСЫ")
+
+    try:
+        usage = shutil.disk_usage(root)
+
+        percent = (
+            usage.used * 100 / usage.total
+            if usage.total else 0
+        )
+
+        result(
+            "ok" if usage.free > 100 * 1024 * 1024 else "warn",
+            f"Диск: {percent:.1f}% занято · "
+            f"свободно {_size(usage.free)}"
+        )
+
+    except Exception as exc:
+        result("warn", f"Диск: {type(exc).__name__}")
+
+    try:
+        status = Path("/proc/self/status").read_text(
+            encoding="utf-8"
+        )
+
+        rss = next(
+            (
+                line.split(":", 1)[1].strip()
+                for line in status.splitlines()
+                if line.startswith("VmRSS:")
+            ),
             None
         )
 
-        if state:
-            state_path = Path(state)
-
-            if not state_path.is_absolute():
-                state_path = root / state_path
-
-            check(
-                state_path.is_file(),
-                f"Файл состояния: {state_path.name}"
-            )
-
-            if state_path.is_file():
-                add(f"Размер: {file_size(state_path)}")
-        else:
-            check(False, "STATE_FILE не определён")
-
-        check(
-            callable(getattr(randomizer, "choice", None)),
-            "Функция choice доступна"
+        result(
+            "ok",
+            f"Память процесса: {rss or 'данные недоступны'}"
         )
-
-    except Exception as exc:
-        check(False, f"Randomizer: {type(exc).__name__}")
-
-    # =====================================
-    # EVENT HANDLERS
-    # =====================================
-
-    section("┏ ⚡ ОБРАБОТЧИКИ TELETHON")
-
-    try:
-        handlers = client.list_event_handlers()
-
-        check(True, f"Всего обработчиков: {len(handlers)}")
-
-        patterns = []
-
-        for callback, builder in handlers:
-            pattern = getattr(builder, "pattern", None)
-
-            regex = getattr(
-                pattern,
-                "__self__",
-                None
-            )
-
-            value = getattr(regex, "pattern", None)
-
-            if value is None:
-                value = getattr(pattern, "pattern", None)
-
-            if value:
-                patterns.append(str(value))
-
-        duplicates = [
-            pattern
-            for pattern, count in collections.Counter(patterns).items()
-            if count > 1
-        ]
-
-        check(
-            not duplicates,
-            "Дублирующихся regex-паттернов нет",
-            warning=True
-        )
-
-        for pattern in duplicates[:10]:
-            add("🟡 Дубликат: " + pattern[:120])
-
-    except Exception as exc:
-        check(False, f"Обработчики: {type(exc).__name__}")
-
-    # =====================================
-    # ASYNC TASKS
-    # =====================================
-
-    section("┏ 🔄 АСИНХРОННОСТЬ")
-
-    try:
-        tasks = asyncio.all_tasks()
-
-        active_tasks = [
-            task for task in tasks
-            if not task.done()
-        ]
-
-        check(True, f"Активных задач: {len(active_tasks)}")
-
-        for task in active_tasks[:12]:
-            name = task.get_name()
-            add(f"  • {name}")
-
-        if len(active_tasks) > 12:
-            add(f"  И ещё {len(active_tasks) - 12} задач")
-
-        cancelled = sum(
-            task.cancelled() for task in tasks
-        )
-
-        add(f"Отменённых задач: {cancelled}")
-
-    except Exception as exc:
-        check(False, f"Задачи: {type(exc).__name__}", True)
-
-    # =====================================
-    # SECURITY / WHITELIST
-    # =====================================
-
-    section("┏ 🛡 БЕЗОПАСНОСТЬ")
-
-    check(
-        _get_owner_id() is not None,
-        "OWNER_ID определён"
-    )
-
-    check(
-        isinstance(ALLOWED_CHATS, set),
-        "Белый список загружен в память"
-    )
-
-    add(f"Чатов в памяти: {len(ALLOWED_CHATS)}")
-    add(f"Команд в реестре: {len(KNOWN_COMMANDS)}")
-
-    try:
-        whitelist_path = Path(WHITELIST_DB)
-
-        with sqlite3.connect(
-            whitelist_path.as_uri() + "?mode=ro",
-            uri=True,
-            timeout=3
-        ) as db:
-
-            stored_chats = {
-                row[0] for row in
-                db.execute(
-                    "SELECT chat_id FROM allowed_chats"
-                )
-            }
-
-        check(
-            stored_chats == ALLOWED_CHATS,
-            "База белого списка совпадает с памятью"
-        )
-
-        if stored_chats != ALLOWED_CHATS:
-            add(
-                f"В базе: {len(stored_chats)}, "
-                f"в памяти: {len(ALLOWED_CHATS)}"
-            )
-
-    except Exception as exc:
-        check(
-            False,
-            f"Проверка whitelist: {type(exc).__name__}"
-        )
-
-    # =====================================
-    # MEMORY / DEVICE
-    # =====================================
-
-    section("┏ 🧠 РЕСУРСЫ ПРОЦЕССА")
-
-    try:
-        info = {}
-
-        with open("/proc/self/status") as f:
-            for line in f:
-                if ":" in line:
-                    key, value = line.split(":", 1)
-                    info[key] = value.strip()
-
-        check(True, f"Текущая ОЗУ: {info.get('VmRSS', '?')}")
-        add(f"Пиковая ОЗУ: {info.get('VmHWM', '?')}")
-        add(f"Потоки: {info.get('Threads', '?')}")
 
     except Exception:
-        check(False, "Информация о процессе недоступна", True)
+        result("warn", "Память процесса недоступна")
 
-    try:
-        with open("/proc/meminfo") as f:
-            memory = {
-                line.split(":")[0]: int(line.split()[1])
-                for line in f if ":" in line
-            }
-
-        total_mem = memory["MemTotal"]
-        available_mem = memory.get(
-            "MemAvailable",
-            memory.get("MemFree", 0)
-        )
-
-        used = 100 * (
-            total_mem - available_mem
-        ) / total_mem
-
-        check(True, f"ОЗУ устройства: {used:.1f}% занято")
-        add(f"Всего: {human_size(total_mem * 1024)}")
-        add(f"Доступно: {human_size(available_mem * 1024)}")
-
-    except Exception:
-        check(False, "Системная память недоступна", True)
-
-    # =====================================
-    # DISK / BACKUPS
-    # =====================================
-
-    section("┏ 💽 ХРАНИЛИЩЕ И РЕЗЕРВЫ")
-
-    try:
-        disk = shutil.disk_usage(root)
-
-        used = disk.used / disk.total * 100
-
-        check(True, f"Диск: {used:.1f}% занято")
-        add(f"Всего: {human_size(disk.total)}")
-        add(f"Свободно: {human_size(disk.free)}")
-
-    except Exception:
-        check(False, "Данные диска недоступны", True)
-
-    check(
-        True,
-        f"Найдено резервных копий: {len(backups)}"
-    )
-
-    for backup in backups[:10]:
-        add(f"  • {backup.name} · {file_size(backup)}")
-
-    if len(backups) > 10:
-        add(f"  И ещё {len(backups) - 10} копий")
-
-    # =====================================
-    # BATTERY
-    # =====================================
-
-    section("┏ 🔋 АККУМУЛЯТОР")
-
-    try:
-        supplies = Path(
-            "/sys/class/power_supply"
-        )
-
-        found = False
-
-        if supplies.exists():
-            for device in supplies.iterdir():
-                capacity = device / "capacity"
-                status = device / "status"
-
-                if capacity.exists():
-                    found = True
-
-                    charge = capacity.read_text().strip()
-                    state = (
-                        status.read_text().strip()
-                        if status.exists()
-                        else "неизвестно"
-                    )
-
-                    check(True, f"Заряд: {charge}%")
-                    add(f"Состояние: {state}")
-
-        if not found:
-            check(
-                False,
-                "Системный интерфейс батареи недоступен",
-                True
-            )
-
-    except Exception:
-        check(False, "Не удалось прочитать батарею", True)
-
-    # =====================================
     # FINAL REPORT
-    # =====================================
 
     lines = [
-        "╭━━━ 🔬 DIAGNOSTICS V2 ━━━╮",
-        "       ТЕХНИЧЕСКИЙ АУДИТ",
-        "╰━━━━━━━━━━━━━━━━━━━━━━╯",
-        f"🕒 {datetime.datetime.now().astimezone().strftime('%d.%m.%Y %H:%M:%S')}",
+        "╭━━━ 🔬 DIAGNOSTICS ━━━╮",
+        datetime.datetime.now().astimezone().strftime(
+            "📅 %d.%m.%Y %H:%M:%S"
+        ),
     ]
 
     for group in sections:
         lines.extend(group)
 
+    total = sum(counts.values())
+
     lines.extend([
         "",
         "━━━━━━━━━━━━━━━━━━━━",
-        "📊 ИТОГИ АУДИТА",
-        f"Всего проверок: {total}",
-        f"🟢 Успешно: {passed}",
-        f"🟡 Предупреждений: {warnings}",
-        f"🔴 Ошибок: {errors}",
+        f"📊 Проверок: {total}",
+        f"🟢 Успешно: {counts['ok']}",
+        f"🟡 Предупреждений: {counts['warn']}",
+        f"🔴 Ошибок: {counts['err']}",
         "",
-    ])
-
-    if errors:
-        lines.append("🔴 ОБНАРУЖЕНЫ ПРОБЛЕМЫ")
-    elif warnings:
-        lines.append("🟡 ТРЕБУЕТСЯ ВНИМАНИЕ")
-    else:
-        lines.append("🟢 ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ")
-
-    lines.extend([
+        (
+            "🟢 КРИТИЧЕСКИХ ПРОБЛЕМ НЕ ОБНАРУЖЕНО"
+            if not counts["err"]
+            else "🔴 ОБНАРУЖЕНЫ ОШИБКИ"
+        ),
         "━━━━━━━━━━━━━━━━━━━━",
-        "ℹ️ Диагностика не изменяет файлы и базы.",
-        "ℹ️ Статическая проверка не заменяет тестирование функций.",
+        "ℹ️ Диагностика не изменяет файлы и базы данных.",
+        "ℹ️ Незагруженные модули не считаются ошибками.",
     ])
 
     report = "\n".join(lines)
 
-    # Разбивка на сообщения Telegram
+    # Отправка частями в Избранное
+
+    chunks = []
+
     while report:
         if len(report) <= 3500:
-            await client.send_human_message("me", report)
+            chunks.append(report)
             break
 
         cut = report.rfind("\n", 0, 3500)
@@ -761,16 +577,30 @@ async def diagnostics_command(event):
         if cut <= 0:
             cut = 3500
 
-        await client.send_human_message("me", report[:cut])
+        chunks.append(report[:cut])
         report = report[cut:].lstrip("\n")
 
-    await event.client.send_human_message(event.chat_id, "Отчёт отправлен в Избранное.", reply_to=event.id)
+    for chunk in chunks:
+        await event.client.send_human_message("me", chunk)
 
-def register_diagnostics(client, add_handler, owner_check, main_namespace):
-    # Сохраняем доступ к существующим функциям и переменным проекта.
-    globals().update(main_namespace)
-    globals()["_get_owner_id"] = lambda: main_namespace.get("OWNER_ID")
+    await event.client.send_human_message(
+        event.chat_id,
+        "Отчёт диагностики отправлен в Избранное.",
+        reply_to=event.id
+    )
+
+
+def register_diagnostics(
+    client,
+    add_handler,
+    owner_check,
+    main_namespace
+):
     globals()["is_owner_event"] = owner_check
+
+    # Сохраняем сам словарь, а не копию OWNER_ID:
+    # после авторизации значение будет актуальным.
+    globals()["_diagnostics_main_namespace"] = main_namespace
 
     add_handler(
         diagnostics_command,
