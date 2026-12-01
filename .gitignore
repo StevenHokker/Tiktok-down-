@@ -135,3 +135,15 @@ autogit
 autogit.sh
 autogit.log
 .autogit.*
+
+# Additional backups and databases
+*backup*
+*Backup*
+*.sql
+*.dump
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+database/
+databases/
+db/
