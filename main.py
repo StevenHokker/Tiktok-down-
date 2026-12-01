@@ -127,11 +127,15 @@ async def main():
             "treat_backup",
         )
 
-        if any(
-            part.startswith(".")
-            or part in excluded_dirs
-            or part.lower().startswith(ignored_prefixes)
-            for part in relative.parts
+        if (
+            any(
+                part.startswith(".")
+                or part in excluded_dirs
+                or part.lower().startswith(ignored_prefixes)
+                for part in relative.parts
+            )
+            or "_backup" in file.stem.lower()
+            or ".backup" in file.name.lower()
         ):
             continue
 
