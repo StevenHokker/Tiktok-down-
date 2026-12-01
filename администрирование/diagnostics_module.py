@@ -196,12 +196,14 @@ async def diagnostics_command(event):
     check(True, f"Резервных копий: {len(backups)}")
     check(True, f"Общий размер: {human_size(project_size)}")
 
-    # Исключаем временные служебные файлы SQLite из проверки пустых файлов.
-    sqlite_sidecars = (".db-wal", ".db-shm", ".db-journal")
+    # Не проверяем базы SQLite и их служебные файлы.
+    sqlite_extensions = {".db", ".sqlite", ".sqlite3"}
+    sqlite_sidecars = ("-wal", "-shm", "-journal")
     empty_files = [
-        f.name for f in project_files
-        if f.stat().st_size == 0
+        str(f.relative_to(root)) for f in project_files
+        if f.suffix.lower() not in sqlite_extensions
         and not f.name.endswith(sqlite_sidecars)
+        and f.stat().st_size == 0
     ]
 
     check(
