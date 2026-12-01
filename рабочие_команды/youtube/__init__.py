@@ -9,7 +9,12 @@ from urllib.parse import urlsplit
 from config import MAX_FILE_SIZE
 
 
+
 def download_youtube(url, height, progress_queue):
+    import queue
+    import threading
+    import time
+
     allowed = {"360", "480", "720", "1080", "1440", "2160"}
 
     if str(height) not in allowed:
@@ -56,17 +61,58 @@ def download_youtube(url, height, progress_queue):
     ]
 
     errors = []
+    process = None
+    lines = queue.Queue()
+    reader = None
+
     try:
         process = subprocess.Popen(
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1
         )
 
-        for line in process.stdout:
+        def read_output():
+            try:
+                for line in process.stdout:
+                    lines.put(line)
+            finally:
+                lines.put(None)
+
+        reader = threading.Thread(
+            target=read_output,
+            daemon=True
+        )
+        reader.start()
+
+        deadline = time.monotonic() + 900
+        output_finished = False
+
+        while not output_finished:
+            remaining = deadline - time.monotonic()
+
+            if remaining <= 0:
+                raise TimeoutError(
+                    "Скачивание YouTube превысило лимит 900 секунд."
+                )
+
+            try:
+                line = lines.get(timeout=min(0.5, remaining))
+            except queue.Empty:
+                if process.poll() is not None and not reader.is_alive():
+                    break
+                continue
+
+            if line is None:
+                output_finished = True
+                continue
+
             line = line.strip()
+
             if "ERROR:" in line or "WARNING:" in line:
                 errors.append(line)
 
@@ -75,24 +121,36 @@ def download_youtube(url, height, progress_queue):
 
             try:
                 data = json.loads(line[len("download:"):])
+
                 progress_queue.put({
                     "percent": data.get("_percent_str", "0%"),
                     "speed": data.get("_speed_str", "расчёт..."),
                     "eta": data.get("_eta_str", "расчёт..."),
                     "downloaded": data.get("_downloaded_bytes_str", ""),
-                    "total": data.get("_total_bytes_str") or
-                             data.get("_total_bytes_estimate_str", "")
+                    "total": (
+                        data.get("_total_bytes_str")
+                        or data.get("_total_bytes_estimate_str", "")
+                    )
                 })
-            except Exception:
-                pass
 
-        return_code = process.wait(timeout=900)
+            except (ValueError, TypeError, KeyError) as error:
+                errors.append(f"Ошибка разбора прогресса: {error}")
+
+        remaining = deadline - time.monotonic()
+
+        if remaining <= 0 and process.poll() is None:
+            raise TimeoutError(
+                "Скачивание YouTube превысило лимит 900 секунд."
+            )
+
+        return_code = process.wait(timeout=max(0.1, remaining))
 
         if return_code != 0:
-            details = "\\n".join(errors[-5:])
+            details = "\n".join(errors[-5:])
             raise RuntimeError(
                 "yt-dlp завершился с ошибкой."
-                + ("\\n" + details if details else " Проверь доступность видео и качество.")
+                + ("\n" + details if details else
+                   " Проверь доступность видео и качество.")
             )
 
         files = [
@@ -112,11 +170,19 @@ def download_youtube(url, height, progress_queue):
         return directory, filepath
 
     except Exception:
-        if 'process' in locals() and process.poll() is None:
+        if process is not None and process.poll() is None:
             process.kill()
             process.wait()
+
         shutil.rmtree(directory, ignore_errors=True)
         raise
+
+    finally:
+        if process is not None and process.stdout:
+            process.stdout.close()
+
+        if reader is not None:
+            reader.join(timeout=2)
 
 
 import asyncio
