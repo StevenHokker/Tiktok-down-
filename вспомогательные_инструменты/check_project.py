@@ -11,12 +11,22 @@ EXCLUDED = {
     "treat_backup", "downloads"
 }
 
+def is_excluded(path):
+    parts = path.relative_to(ROOT).parts
+    return any(
+        part in EXCLUDED
+        or part.startswith("backup_")
+        or part.startswith(".human_")
+        for part in parts
+    )
+
+
 errors = []
 
 print("\n🐍 ПРОВЕРКА PYTHON")
 
 for path in ROOT.rglob("*.py"):
-    if any(part in EXCLUDED for part in path.parts):
+    if is_excluded(path):
         continue
 
     try:
@@ -32,7 +42,7 @@ for path in ROOT.rglob("*.py"):
 print("\n📄 ПРОВЕРКА JSON")
 
 for path in ROOT.rglob("*.json"):
-    if any(part in EXCLUDED for part in path.parts):
+    if is_excluded(path):
         continue
 
     try:

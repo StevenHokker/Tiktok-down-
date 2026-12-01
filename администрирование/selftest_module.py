@@ -105,7 +105,7 @@ def run_tests():
         f"{passed}/{len(results)} OK · {failed} ERRORS",
     ])
 
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 async def selftest_command(event):
@@ -128,6 +128,6 @@ def register_selftest(add_handler, owner_check, main_namespace):
         events.NewMessage(
             incoming=True,
             outgoing=True,
-            pattern=r"^/selftest(?:@\\w+)?$"
+            pattern=r"^/selftest(?:@\w+)?$"
         )
     )
