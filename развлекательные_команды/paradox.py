@@ -1,5 +1,6 @@
 import asyncio
 import random
+import time
 
 from telethon import events
 
@@ -7,47 +8,54 @@ from telethon import events
 LOBBIES = {}
 GAMES = {}
 
-ROLES = {
-    "Прошлое": {
-        "clue": "В журнале станции написано: резервный контур нельзя отключать.",
-        "action": "предупредить",
-        "description": "Ты видишь события до катастрофы."
-    },
-    "Настоящее": {
-        "clue": "На терминале обнаружена ошибка синхронизации.",
-        "action": "синхронизировать",
-        "description": "Ты управляешь текущим состоянием станции."
-    },
-    "Будущее": {
-        "clue": "В будущем сохранился код: ORION.",
-        "action": "расшифровать",
-        "description": "Ты знаешь последствия временных изменений."
-    }
+ROLES = ("Программист", "Архиватор", "Пилот")
+
+COLORS = {
+    "красный": "🔴",
+    "синий": "🔵",
+    "зелёный": "🟢",
+    "жёлтый": "🟡",
 }
 
+MATH_TASKS = [
+    (18 + 27, 45),
+    (84 - 39, 45),
+    (12 * 8, 96),
+    (144 // 12, 12),
+    ((15 + 9) * 3, 72),
+]
 
-def role_message(role):
-    data = ROLES[role]
-    return (
-        f"⏳ <b>ТВОЯ ЛИНИЯ: {role.upper()}</b>\n\n"
-        f"{data['description']}\n\n"
-        f"🔎 Твоя информация:\n{data['clue']}\n\n"
-        "Команды:\n"
-        "/осмотреть\n"
-        "/передать текст\n"
-        "/действие команда\n"
-        "/статус\n"
-        "/помощь\n"
-        "/выйти"
-    )
+ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 
 
 def is_active_player(user_id):
     if user_id is None:
         return False
+
     return any(
         game.get("active") and user_id in game.get("players", {})
         for game in GAMES.values()
+    )
+
+
+def shift_text(text, shift):
+    result = ""
+
+    for char in text.upper():
+        if char in ALPHABET:
+            index = ALPHABET.index(char)
+            result += ALPHABET[(index + shift) % len(ALPHABET)]
+        else:
+            result += char
+
+    return result
+
+
+def get_player(game, role):
+    return next(
+        (uid for uid, player_role in game["players"].items()
+         if player_role == role),
+        None
     )
 
 
@@ -55,21 +63,128 @@ def register_paradox(client):
 
     async def send(user_id, text):
         try:
-            await client.send_human_message(user_id, text, parse_mode='html')
-            return True
+            sender = getattr(client, "send_human_message", client.send_message)
+            return await sender(user_id, text, parse_mode="html")
         except Exception as error:
-            print(f"[PARADOX] Не удалось отправить сообщение {user_id}: {error}")
-            return False
+            print(f"[PARADOX] Ошибка отправки {user_id}: {error}")
+            return None
 
     async def broadcast(game, text):
         for user_id in game["players"]:
             await send(user_id, text)
+
+    async def finish(game, success, reason):
+        if not game.get("active"):
+            return
+
+        game["active"] = False
+        game["stage"] = "finished"
+
+        task = game.get("timer_task")
+        if task and task is not asyncio.current_task():
+            task.cancel()
+
+        if success:
+            result = (
+                "🏆 <b>ПАРАДОКС ПРЕОДОЛЁН!</b>\n\n"
+                "Временная линия стабилизирована.\n"
+                "Команда успешно спасла станцию Хронос!"
+            )
+        else:
+            result = (
+                "🔴 <b>МИССИЯ ПРОВАЛЕНА</b>\n\n"
+                f"{reason}\n"
+                "Станция Хронос потеряна."
+            )
+
+        await broadcast(game, result)
+        await send(game["chat_id"], result)
+
+    async def timer_worker(game, token):
+        try:
+            while game["active"] and token == game["timer_token"]:
+                remaining = game["deadline"] - time.monotonic()
+
+                if remaining <= 0:
+                    await finish(
+                        game,
+                        False,
+                        "Время одного из испытаний истекло."
+                    )
+                    return
+
+                await asyncio.sleep(min(remaining, 0.2))
+
+        except asyncio.CancelledError:
+            pass
+
+    def refresh_timer(game):
+        old_task = game.get("timer_task")
+
+        if old_task and not old_task.done():
+            old_task.cancel()
+
+        game["timer_token"] += 1
+        token = game["timer_token"]
+
+        game["timer_task"] = asyncio.create_task(
+            timer_worker(game, token)
+        )
+
+    def start_stage_timer(game, seconds):
+        game["deadline"] = time.monotonic() + seconds
+        refresh_timer(game)
+
+    def penalty(game, seconds):
+        game["deadline"] -= seconds
+        refresh_timer(game)
+
+    async def start_pilot(game):
+        game["stage"] = "pilot"
+        game["pilot_sequence"] = [
+            random.choice(list(COLORS))
+            for _ in range(4)
+        ]
+
+        pilot = get_player(game, "Пилот")
+        sequence = game["pilot_sequence"]
+
+        visual = " ".join(COLORS[color] for color in sequence)
+
+        message = await send(
+            pilot,
+            "🚀 <b>ИСПЫТАНИЕ ПИЛОТА</b>\n\n"
+            "Запомни последовательность цветов!\n\n"
+            f"<b>{visual}</b>\n\n"
+            "У тебя будет 10 секунд на ответ."
+        )
+
+        await asyncio.sleep(2)
+
+        if not game["active"] or game["stage"] != "pilot":
+            return
+
+        if message:
+            try:
+                await client.delete_messages(pilot, message.id)
+            except Exception:
+                pass
+
+        await send(
+            pilot,
+            "⏱ <b>ВРЕМЯ ПОШЛО!</b>\n\n"
+            "Введи последовательность словами:\n"
+            "<code>/цвета красный синий зелёный жёлтый</code>"
+        )
+
+        start_stage_timer(game, 10)
 
     @client.on(events.NewMessage(
         outgoing=True,
         pattern=r"^/парадокс(?:@\w+)?(?:\s+(старт|стоп))?\s*$"
     ))
     async def paradox_control(event):
+
         if not event.is_group:
             return
 
@@ -77,8 +192,12 @@ def register_paradox(client):
 
         if command == "стоп":
             LOBBIES.pop(event.chat_id, None)
-            GAMES.pop(event.chat_id, None)
-            await send(event.chat_id, "⏳ Игра остановлена.")
+
+            game = GAMES.get(event.chat_id)
+            if game and game["active"]:
+                await finish(game, False, "Организатор остановил игру.")
+
+            await send(event.chat_id, "⏹ Игра остановлена.")
             return
 
         if command == "старт":
@@ -90,60 +209,99 @@ def register_paradox(client):
 
             players = lobby["players"]
 
-            if len(players) not in (2, 3):
-                await send(event.chat_id, "❌ Нужно 2–3 участника.")
+            if len(players) != 3:
+                await send(
+                    event.chat_id,
+                    "❌ Для игры нужны ровно 3 участника."
+                )
                 return
 
-            roles = list(ROLES) if len(players) == 3 else [
-                "Прошлое", "Будущее"
-            ]
+            old_game = GAMES.get(event.chat_id)
+            if old_game and old_game["active"]:
+                await send(event.chat_id, "❌ Игра уже запущена.")
+                return
+
+            roles = list(ROLES)
             random.shuffle(roles)
 
             game = {
+                "chat_id": event.chat_id,
                 "players": {},
-                "actions": {},
-                "stability": 2,
-                "round": 1,
                 "active": True,
-                "lock": asyncio.Lock()
+                "stage": "programmer",
+                "math_index": 0,
+                "timer_token": 0,
+                "timer_task": None,
+                "deadline": 0,
             }
 
             for player, role in zip(players, roles):
                 game["players"][player["id"]] = role
 
-            failed = []
+            GAMES[event.chat_id] = game
 
             for user_id, role in game["players"].items():
-                if not await send(user_id, role_message(role)):
-                    failed.append(user_id)
 
-            if failed:
-                await send(
-                    event.chat_id,
-                    "❌ Не удалось написать всем участникам. "
-                    "Пусть каждый сначала откроет личный диалог "
-                    "с твоим аккаунтом и отправит ему сообщение. "
-                    "Затем попробуйте снова."
-                )
-                return
+                if role == "Программист":
+                    text = (
+                        "💻 <b>ТВОЯ РОЛЬ: ПРОГРАММИСТ</b>\n\n"
+                        "Реши 5 математических примеров.\n"
+                        "На всё испытание — 15 секунд.\n\n"
+                        "Отправляй ответы командой:\n"
+                        "<code>/ответ число</code>\n\n"
+                        "После решения получишь шифр."
+                    )
 
-            GAMES[event.chat_id] = game
+                elif role == "Архиватор":
+                    text = (
+                        "📚 <b>ТВОЯ РОЛЬ: АРХИВАТОР</b>\n\n"
+                        "Ожидай зашифрованное сообщение.\n"
+                        "Твой ключ: сдвиг на 3 буквы назад.\n\n"
+                        "На расшифровку — 20 секунд.\n"
+                        "Передай результат командой:\n"
+                        "<code>/передать текст</code>"
+                    )
+
+                else:
+                    text = (
+                        "🚀 <b>ТВОЯ РОЛЬ: ПИЛОТ</b>\n\n"
+                        "Ожидай инструкцию от Архиватора.\n"
+                        "Затем запомни последовательность цветов.\n"
+                        "На ответ будет 10 секунд."
+                    )
+
+                if not await send(user_id, text):
+                    await finish(
+                        game,
+                        False,
+                        "Не удалось связаться с одним из игроков."
+                    )
+                    return
+
             del LOBBIES[event.chat_id]
 
             await send(
                 event.chat_id,
-                "⏳ <b>ПАРАДОКС ЗАПУЩЕН</b>\n\n"
-                "Миссия: Станция Хронос.\n"
-                "Игра проходит в личных сообщениях.\n"
-                "Обменивайтесь информацией и действуйте сообща."
+                "⚡ <b>ПАРАДОКС ЗАПУЩЕН!</b>\n\n"
+                "Три участника. Три испытания.\n"
+                "Общение проходит в личных сообщениях.\n"
+                "На выполнение всей миссии времени мало."
             )
 
-            await broadcast(
-                game,
-                "📡 <b>МИССИЯ НАЧАЛАСЬ</b>\n\n"
-                "Стабильность временной линии: 2.\n"
-                "Вам необходимо согласовать действия."
+            programmer = get_player(game, "Программист")
+
+            await send(
+                programmer,
+                "💻 <b>ПЕРВОЕ ИСПЫТАНИЕ</b>\n\n"
+                "1) 18 + 27\n"
+                "2) 84 − 39\n"
+                "3) 12 × 8\n"
+                "4) 144 ÷ 12\n"
+                "5) (15 + 9) × 3\n\n"
+                "Отправляй ответы по одному."
             )
+
+            start_stage_timer(game, 15)
             return
 
         if event.chat_id in LOBBIES:
@@ -159,10 +317,10 @@ def register_paradox(client):
             event.chat_id,
             "⏳ <b>ОБНАРУЖЕН ПАРАДОКС</b>\n\n"
             "Миссия: Станция Хронос.\n"
-            "Участников: 2–3.\n\n"
-            "Для участия напишите /войти\n"
-            "Для запуска: /парадокс старт\n"
-            "Для отмены: /парадокс стоп"
+            "Необходимы 3 участника.\n\n"
+            "Для участия: <code>/войти</code>\n"
+            "Для запуска: <code>/парадокс старт</code>\n"
+            "Для отмены: <code>/парадокс стоп</code>"
         )
 
     @client.on(events.NewMessage(
@@ -170,6 +328,7 @@ def register_paradox(client):
         pattern=r"^/войти$"
     ))
     async def paradox_join(event):
+
         if not event.is_group:
             return
 
@@ -204,13 +363,14 @@ def register_paradox(client):
         func=lambda e: e.is_private
     ))
     async def paradox_private(event):
+
         user_id = event.sender_id
         message = (event.raw_text or "").strip()
 
         game = next(
             (
                 g for g in GAMES.values()
-                if user_id in g["players"] and g["active"]
+                if g["active"] and user_id in g["players"]
             ),
             None
         )
@@ -219,102 +379,135 @@ def register_paradox(client):
             return
 
         role = game["players"][user_id]
-
-        if message == "/помощь":
-            await send(user_id, role_message(role))
-            return
-
-        if message == "/осмотреть":
-            await send(user_id, role_message(role))
-            return
+        stage = game["stage"]
 
         if message == "/статус":
+            remaining = max(
+                0,
+                int(game["deadline"] - time.monotonic())
+            )
+
             await send(
                 user_id,
-                f"⏳ Раунд: {game['round']}\n"
-                f"Стабильность: {game['stability']}/2\n"
-                f"Получено ходов: "
-                f"{len(game['actions'])}/{len(game['players'])}"
+                f"Этап: {stage}\n"
+                f"Осталось времени: {remaining} сек."
             )
             return
 
         if message == "/выйти":
-            game["active"] = False
-            await broadcast(game, "❌ Участник покинул миссию. Игра завершена.")
+            await finish(game, False, "Участник покинул миссию.")
             return
 
-        if message.startswith("/передать "):
-            information = message[len("/передать "):].strip()
+        # ЭТАП 1: ПРОГРАММИСТ
 
-            if not information or len(information) > 500:
-                await send(user_id, "❌ Текст должен содержать от 1 до 500 символов.")
+        if role == "Программист" and stage == "programmer":
+
+            if not message.startswith("/ответ "):
                 return
 
-            for teammate in game["players"]:
-                if teammate != user_id:
-                    await send(
-                        teammate,
-                        f"📡 <b>СООБЩЕНИЕ ОТ СОЮЗНИКА</b>\n\n{information}"
-                    )
+            try:
+                answer = int(message.split(maxsplit=1)[1])
+            except (ValueError, IndexError):
+                await send(user_id, "❌ Отправь число.")
+                return
 
-            await send(user_id, "✅ Информация передана команде.")
+            index = game["math_index"]
+            expected = MATH_TASKS[index][1]
+
+            if answer != expected:
+                penalty(game, 3)
+                await send(user_id, "❌ Неверно. Минус 3 секунды.")
+                return
+
+            game["math_index"] += 1
+
+            if game["math_index"] < len(MATH_TASKS):
+                await send(
+                    user_id,
+                    f"✅ Верно! "
+                    f"{game['math_index']}/5. Следующий пример."
+                )
+                return
+
+            game["stage"] = "programmer_transfer"
+
+            cipher = shift_text("ЗАПУСК", 3)
+            game["cipher"] = cipher
+
+            await send(
+                user_id,
+                "🟢 <b>МАТЕМАТИКА ПРОЙДЕНА!</b>\n\n"
+                f"Твой шифр: <code>{cipher}</code>\n\n"
+                "Передай его Архиватору:\n"
+                "<code>/передать</code>"
+            )
             return
 
-        if message.startswith("/действие "):
-            action = message[len("/действие "):].strip().lower()
+        if role == "Программист" and stage == "programmer_transfer":
 
-            async with game["lock"]:
-                if user_id in game["actions"]:
-                    await send(user_id, "❌ Ты уже сделал ход в этом раунде.")
-                    return
+            if message != "/передать":
+                return
 
-                game["actions"][user_id] = action
+            archivist = get_player(game, "Архиватор")
 
-                await broadcast(
-                    game,
-                    f"📡 Получен ход участника: "
-                    f"{len(game['actions'])}/{len(game['players'])}"
-                )
+            await send(
+                archivist,
+                "📡 <b>ПОЛУЧЕН ШИФР</b>\n\n"
+                f"<code>{game['cipher']}</code>\n\n"
+                "Ключ: сдвиг на 3 буквы назад.\n"
+                "Расшифруй и передай результат:\n"
+                "<code>/передать текст</code>"
+            )
 
-                if len(game["actions"]) < len(game["players"]):
-                    return
+            game["stage"] = "archivist"
+            start_stage_timer(game, 20)
 
-                correct = all(
-                    game["actions"].get(player_id) == ROLES[player_role]["action"]
-                    for player_id, player_role in game["players"].items()
-                )
-
-                if correct:
-                    game["active"] = False
-                    await broadcast(
-                        game,
-                        "🟢 <b>ВРЕМЕННАЯ ЛИНИЯ СТАБИЛИЗИРОВАНА</b>\n\n"
-                        "Команда согласовала действия.\n"
-                        "Станция Хронос спасена!\n"
-                        "Миссия успешно завершена."
-                    )
-                else:
-                    game["stability"] -= 1
-                    game["round"] += 1
-                    game["actions"].clear()
-
-                    if game["stability"] <= 0:
-                        game["active"] = False
-                        await broadcast(
-                            game,
-                            "🔴 <b>МИССИЯ ПРОВАЛЕНА</b>\n\n"
-                            "Временная линия потеряла стабильность.\n"
-                            "Команда не успела согласовать действия."
-                        )
-                    else:
-                        await broadcast(
-                            game,
-                            "⚠️ <b>ПАРАДОКС УСИЛИЛСЯ</b>\n\n"
-                            "Действия не совпали с протоколом.\n"
-                            "Стабильность: 1/2.\n"
-                            "Начался новый раунд. Обсудите информацию "
-                            "и попробуйте снова."
-                        )
+            await send(user_id, "✅ Шифр передан Архиватору.")
             return
 
-    print("[PARADOX] Модуль зарегистрирован.")
+        # ЭТАП 2: АРХИВАТОР
+
+        if role == "Архиватор" and stage == "archivist":
+
+            if not message.startswith("/передать "):
+                return
+
+            answer = message[len("/передать "):].strip().upper()
+
+            if answer != "ЗАПУСК":
+                penalty(game, 3)
+                await send(user_id, "❌ Ошибка расшифровки. Минус 3 секунды.")
+                return
+
+            pilot = get_player(game, "Пилот")
+
+            await send(
+                pilot,
+                "📡 <b>ИНСТРУКЦИЯ ПОЛУЧЕНА</b>\n\n"
+                "Архиватор передал команду: <b>ЗАПУСК</b>.\n"
+                "Подготовься к последнему испытанию."
+            )
+
+            await send(user_id, "✅ Инструкция передана Пилоту.")
+
+            await start_pilot(game)
+            return
+
+        # ЭТАП 3: ПИЛОТ
+
+        if role == "Пилот" and stage == "pilot":
+
+            if not message.startswith("/цвета "):
+                return
+
+            answer = message[len("/цвета "):].lower().split()
+
+            if answer == game["pilot_sequence"]:
+                await finish(game, True, "")
+            else:
+                penalty(game, 2)
+                await send(user_id, "❌ Последовательность неверна. Минус 2 секунды.")
+
+            return
+
+    print("[PARADOX] Новая версия модуля зарегистрирована.")
