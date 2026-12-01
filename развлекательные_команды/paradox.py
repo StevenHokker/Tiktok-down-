@@ -17,13 +17,35 @@ COLORS = {
     "жёлтый": "🟡",
 }
 
-MATH_TASKS = [
-    (18 + 27, 45),
-    (84 - 39, 45),
-    (12 * 8, 96),
-    (144 // 12, 12),
-    ((15 + 9) * 3, 72),
-]
+def generate_math_tasks():
+    tasks = []
+
+    a, b = random.randint(1, 20), random.randint(1, 20)
+    tasks.append((f"{a} + {b}", a + b))
+
+    a, b = random.randint(1, 20), random.randint(1, 20)
+    tasks.append((f"{max(a, b)} - {min(a, b)}", abs(a - b)))
+
+    a, b = random.randint(1, 5), random.randint(1, 5)
+    tasks.append((f"{a} × {b}", a * b))
+
+    divisor = random.randint(2, 5)
+    quotient = random.randint(2, 10)
+    tasks.append((f"{divisor * quotient} ÷ {divisor}", quotient))
+
+    operation = random.choice(["+", "-", "×"])
+    if operation == "+":
+        a, b = random.randint(1, 20), random.randint(1, 20)
+        tasks.append((f"{a} + {b}", a + b))
+    elif operation == "-":
+        a, b = random.randint(1, 20), random.randint(1, 20)
+        tasks.append((f"{max(a, b)} - {min(a, b)}", abs(a - b)))
+    else:
+        a, b = random.randint(1, 5), random.randint(1, 5)
+        tasks.append((f"{a} × {b}", a * b))
+
+    random.shuffle(tasks)
+    return tasks
 
 ALPHABET = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 
@@ -267,6 +289,7 @@ def register_paradox(client):
                 "active": True,
                 "stage": "programmer",
                 "math_index": 0,
+                "math_tasks": generate_math_tasks(),
                 "timer_token": 0,
                 "timer_task": None,
                 "deadline": 0,
@@ -330,12 +353,11 @@ def register_paradox(client):
             await send(
                 programmer,
                 "💻 <b>ПЕРВОЕ ИСПЫТАНИЕ</b>\n\n"
-                "1) 18 + 27\n"
-                "2) 84 − 39\n"
-                "3) 12 × 8\n"
-                "4) 144 ÷ 12\n"
-                "5) (15 + 9) × 3\n\n"
-                "Отправляй ответы по одному."
+                + "\n".join(
+                    f"{i}) {task[0]}"
+                    for i, task in enumerate(game["math_tasks"], 1)
+                )
+                + "\n\nОтправляй ответы по одному."
             )
 
             start_stage_timer(game, 15)
@@ -449,7 +471,7 @@ def register_paradox(client):
                 return
 
             index = game["math_index"]
-            expected = MATH_TASKS[index][1]
+            expected = game["math_tasks"][index][1]
 
             if answer != expected:
                 penalty(game, 3)
