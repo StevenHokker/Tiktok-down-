@@ -42,6 +42,15 @@ def role_message(role):
     )
 
 
+def is_active_player(user_id):
+    if user_id is None:
+        return False
+    return any(
+        game.get("active") and user_id in game.get("players", {})
+        for game in GAMES.values()
+    )
+
+
 def register_paradox(client):
 
     async def send(user_id, text):
