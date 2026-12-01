@@ -78,3 +78,16 @@ cookies.txt
 
 # YouTube authentication cookies
 cookies.txt
+
+# Sensitive diagnostics and local data
+*.jsonl
+*.log
+criminal_code_cache.json
+config.py
+*.session
+*.session-journal
+
+# Private credentials
+.env*
+secrets/
+credentials/
