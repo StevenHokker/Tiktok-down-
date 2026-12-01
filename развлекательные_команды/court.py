@@ -408,12 +408,12 @@ def register_court(client):
 
             result = (
                 "⚖️ <b>СУД ЧАТА</b>\n"
-                f"👤 {mention(accused)} · 📖 ст. {article['number']} — {html.escape(title)}\n"
-                f"🔴 <b>Прокурор:</b> {html.escape(prosecutor)}\n"
-                f"🔵 <b>Адвокат:</b> {html.escape(lawyer)}\n"
-                f"⚖️ {verdict}"
+                f"👤 {mention(accused)} · ст. {article['number']}\n"
+                f"<i>{html.escape(title)}</i>\n\n"
+                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor)}\n\n"
+                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer)}\n\n"
+                f"{verdict}"
             )
-
             await event.client.send_human_message(event.chat_id,
                 result,
                 parse_mode="html",
