@@ -144,8 +144,19 @@ async def main():
     for file in root.rglob("*.py"):
         relative = file.relative_to(root)
 
-        if any(part in excluded_dirs or part.startswith(".")
-               for part in relative.parts):
+        ignored_prefixes = (
+            "backup",
+            "optimization_backup",
+            "security_backup",
+            "treat_backup",
+        )
+
+        if any(
+            part.startswith(".")
+            or part in excluded_dirs
+            or part.lower().startswith(ignored_prefixes)
+            for part in relative.parts
+        ):
             continue
 
         if relative.name == "__init__.py":
