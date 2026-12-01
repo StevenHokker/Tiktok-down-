@@ -85,7 +85,16 @@ def register_warcrime(client):
 
 
             def compact(value, limit):
-                return " ".join(str(value).split())
+                text = " ".join(str(value).split())
+
+                if len(text) <= limit:
+                    return text
+
+                shortened = text[:limit - 1].rsplit(" ", 1)[0]
+                if not shortened:
+                    shortened = text[:limit - 1]
+
+                return shortened.rstrip(" ,.;:") + "…"
 
 
             result = "\n".join([
@@ -95,7 +104,7 @@ def register_warcrime(client):
                 "<b>ДЕЛО № 0042/ICT</b>",
                 "",
                 "<b>ОБВИНЯЕМЫЙ</b>",
-                f"<b>{accused}</b>",
+                f"<b>{mention}</b>",
                 "",
                 "📜 <b>ПРЕДЪЯВЛЕННОЕ ОБВИНЕНИЕ</b>",
                 f"<b>{html.escape(case['title'])}</b>",
@@ -107,12 +116,17 @@ def register_warcrime(client):
                 html.escape(compact(case['details'], 220)),
                 "",
                 "🩸 <b>ПОСТРАДАВШИЕ</b>",
+                html.escape(compact(case['victims'], 120)),
+                "",
                 html.escape(compact(case['scale'], 120)),
                 "",
                 "🏛 <b>СУДЕБНОЕ РЕШЕНИЕ</b>",
                 f"В отношении {accused}: обвинение предъявлено.",
                 "",
-                "📜 <b>ОСНОВАНИЕ</b>",
+                "⚖️ <b>ЮРИДИЧЕСКАЯ КВАЛИФИКАЦИЯ</b>",
+                html.escape(compact(case['qualification'], 180)),
+                "",
+                "📜 <b>СУДЕБНОЕ ОСНОВАНИЕ</b>",
                 html.escape(compact(case['verdict'], 150)),
                 "",
                 "━━━━━━━━━━━━━━━━━━",
