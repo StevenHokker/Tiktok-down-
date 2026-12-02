@@ -1,25 +1,51 @@
+import asyncio
+import random
 import sqlite3
 import time
 from pathlib import Path
+
 from telethon import events
+from telethon.tl.functions.messages import SendReactionRequest
+from telethon.tl.types import ReactionEmoji
 
 DB = Path(__file__).with_name("reputation.db")
 
+# ── Настройки (меняй здесь) ─────────────────────────────
+VOTE_COOLDOWN = 60       # сек между оценками одному и тому же человеку
+DAILY_LIMIT = 20         # всего оценок (+ и -) от одного человека за 24 часа
+TOP_SIZE = 10            # сколько людей показывать в /reptop
+AUTO_DELETE_SEC = 30     # через сколько удалять короткие служебные ответы
+# ────────────────────────────────────────────────────────
+
 RANKS = [
-    (100, "🌟 ИКОНА СООБЩЕСТВА"),
-    (50, "👑 ЛЕГЕНДЫ"),
-    (30, "🥇 АВТОРИТЕТЫ"),
-    (15, "🥈 УВАЖАЕМЫЕ"),
-    (5, "🤝 СВОИ ЛЮДИ"),
-    (1, "👀 ЗАМЕЧЕННЫЕ"),
-    (0, "⚖️ НЕЙТРАЛЬНЫЕ"),
-    (-4, "👁 ПОДОЗРИТЕЛЬНЫЕ"),
-    (-14, "🗑 МУТНЫЕ ТИПЫ"),
-    (-29, "🤡 ТОКСИКИ"),
-    (-49, "🚷 ИЗГОИ"),
-    (-99, "💀 АБСОЛЮТНОЕ ЗЛО"),
-    (-1000000000, "☠️ ВРАГИ НАРОДА"),
+    (100, "🌟 Икона чата"),
+    (50, "👑 Легенда"),
+    (30, "🥇 Авторитет"),
+    (15, "🥈 Уважаемый"),
+    (5, "🤝 Свой в доску"),
+    (1, "👀 Замечен"),
+    (0, "⚖️ Серая мышь"),
+    (-4, "👁 Подозрительный"),
+    (-14, "🗑 Мутный тип"),
+    (-29, "🤡 Токсик"),
+    (-49, "🚷 Изгой"),
+    (-99, "💀 Абсолютное зло"),
+    (-1000000000, "☠️ Враг народа"),
 ]
+
+RANK_UP = [
+    "🎉 {name} вырос до ранга {rank}!",
+    "🚀 {name} взлетел: теперь {rank}!",
+    "🔥 {name} на повышении — {rank}!",
+]
+
+RANK_DOWN = [
+    "📉 {name} скатился до ранга {rank}...",
+    "🪂 {name} падает вниз: теперь {rank}.",
+    "😬 {name} разжалован — {rank}.",
+]
+
+MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 def connect():
@@ -121,6 +147,50 @@ def get_stats(chat_id, user_id):
         return row["positive"], row["negative"]
 
 
+def next_rank(balance):
+    """Ближайший ранг выше текущего: (порог, название) или None."""
+    for threshold, title in reversed(RANKS):
+        if threshold > balance:
+            return threshold, title
+    return None
+
+
+def rank_icon(balance):
+    return get_rank(balance).split(" ", 1)[0]
+
+
+async def react(event, emoji):
+    """Ставит реакцию на сообщение. True, если получилось."""
+    try:
+        await event.client(SendReactionRequest(
+            peer=event.chat_id,
+            msg_id=event.id,
+            reaction=[ReactionEmoji(emoticon=emoji)],
+        ))
+        return True
+    except Exception:
+        return False
+
+
+async def delete_later(message, delay=AUTO_DELETE_SEC):
+    await asyncio.sleep(delay)
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+
+async def say(event, text, auto_delete=False):
+    message = await event.client.send_human_message(
+        event.chat_id, text, reply_to=event.id
+    )
+
+    if auto_delete and message is not None and hasattr(message, "delete"):
+        asyncio.create_task(delete_later(message))
+
+    return message
+
+
 def register_reputation(client):
     init_db()
 
@@ -154,56 +224,36 @@ def register_reputation(client):
         value = 1 if text == "+" else -1
         now = int(time.time())
         chat_id = event.chat_id
+        target_name = getattr(target, "first_name", None) or "Пользователь"
 
-        voter_name = getattr(voter, "first_name", "Пользователь")
-        target_name = getattr(target, "first_name", "Пользователь")
-
-        error_message = None
+        refusal = None  # эмодзи-реакция вместо текстового отказа
 
         try:
             with connect() as db:
                 db.execute("BEGIN IMMEDIATE")
 
                 last = db.execute("""
-                    SELECT value, created_at
+                    SELECT created_at
                     FROM vote_events
-                    WHERE chat_id = ?
-                    AND voter_id = ?
-                    AND target_id = ?
+                    WHERE chat_id = ? AND voter_id = ? AND target_id = ?
                     ORDER BY created_at DESC, id DESC
                     LIMIT 1
                 """, (chat_id, voter_id, target_id)).fetchone()
 
-                if last:
-                    elapsed = now - last["created_at"]
+                if last and now - last["created_at"] < VOTE_COOLDOWN:
+                    refusal = "⏳"
 
-                    if last["value"] == value and elapsed < 30:
-                        error_message = (
-                            f"⏳ Повторить оценку можно через "
-                            f"{30 - elapsed} сек."
-                        )
-
-                    elif last["value"] != value and elapsed < 120:
-                        error_message = (
-                            f"🔄 Сменить оценку можно через "
-                            f"{120 - elapsed} сек."
-                        )
-
-                if not error_message:
+                if not refusal:
                     daily = db.execute("""
                         SELECT COUNT(*) AS total
                         FROM vote_events
-                        WHERE chat_id = ?
-                        AND voter_id = ?
-                        AND value = ?
-                        AND created_at > ?
-                    """, (chat_id, voter_id, value, now - 86400)).fetchone()["total"]
+                        WHERE chat_id = ? AND voter_id = ? AND created_at > ?
+                    """, (chat_id, voter_id, now - 86400)).fetchone()["total"]
 
-                    if daily >= 15:
-                        kind = "плюсов" if value == 1 else "минусов"
-                        error_message = f"🚫 Лимит: 15 {kind} за 24 часа."
+                    if daily >= DAILY_LIMIT:
+                        refusal = "🚫"
 
-                if not error_message:
+                if not refusal:
                     db.execute("""
                         INSERT INTO vote_events(
                             chat_id, voter_id, target_id, value, created_at
@@ -218,35 +268,34 @@ def register_reputation(client):
                         DO UPDATE SET name = excluded.name
                     """, (chat_id, target_id, target_name))
 
-            if error_message:
-                await event.client.send_human_message(event.chat_id, error_message, reply_to=event.id)
+            if refusal:
+                # Отказ — молча, только реакцией (если чат её разрешает)
+                await react(event, refusal)
                 return
 
             positive, negative = get_stats(chat_id, target_id)
             balance = positive - negative
+            old_rank = get_rank(balance - value)
+            new_rank = get_rank(balance)
 
-            voter_label = (
-                f"@{voter.username}"
-                if getattr(voter, "username", None)
-                else voter_name
-            )
+            if new_rank != old_rank:
+                # Единственный случай, когда пишем в чат всерьёз: смена ранга
+                phrases = RANK_UP if value == 1 else RANK_DOWN
+                await say(event, random.choice(phrases).format(
+                    name=target_name, rank=new_rank
+                ) + f"\n📊 {balance:+d}  (👍 {positive} · 👎 {negative})")
+                await react(event, "👍" if value == 1 else "👎")
+                return
 
-            target_label = (
-                f"@{target.username}"
-                if getattr(target, "username", None)
-                else target_name
-            )
-
-            action = "повысил" if value == 1 else "понизил"
-            emoji = "🟢" if value == 1 else "🔴"
-
-            await event.client.send_human_message(event.chat_id,
-                f"{emoji} {voter_label} {action} репутацию "
-                f"{target_label} на 1.\n\n"
-                f"👍 {positive}  |  👎 {negative}\n"
-                f"📊 Баланс: {balance:+d}\n"
-                f"🏆 Ранг: {get_rank(balance)}"
-            , reply_to=event.id)
+            # Обычная оценка: тихая реакция, а если реакции недоступны —
+            # короткая строка, которая сама удалится.
+            if not await react(event, "👍" if value == 1 else "👎"):
+                arrow = "🟢" if value == 1 else "🔴"
+                await say(
+                    event,
+                    f"{arrow} {target_name}: {balance:+d} · {new_rank}",
+                    auto_delete=True,
+                )
 
         except Exception as error:
             print(f"Ошибка репутации: {error}")
@@ -257,40 +306,39 @@ def register_reputation(client):
             return
 
         reply = await event.get_reply_message()
-
-        if reply:
-            user = await reply.get_sender()
-        else:
-            user = await event.get_sender()
+        user = await reply.get_sender() if reply else await event.get_sender()
 
         if not user:
             return
 
         positive, negative = get_stats(event.chat_id, user.id)
         balance = positive - negative
+        name = getattr(user, "first_name", None) or "Пользователь"
 
-        name = getattr(user, "first_name", "Пользователь")
+        lines = [
+            f"{name} — {get_rank(balance)}",
+            f"📊 {balance:+d}   (👍 {positive} · 👎 {negative})",
+        ]
 
-        await event.client.send_human_message(event.chat_id,
-            f"⚖️ РЕПУТАЦИЯ\n"
-            f"━━━━━━━━━━━━━━\n"
-            f"👤 {name}\n\n"
-            f"👍 Положительная: {positive}\n"
-            f"👎 Отрицательная: {negative}\n"
-            f"📊 Баланс: {balance:+d}\n"
-            f"🏆 Ранг: {get_rank(balance)}\n"
-            f"━━━━━━━━━━━━━━"
-        , reply_to=event.id)
+        upcoming = next_rank(balance)
+        if upcoming:
+            threshold, title = upcoming
+            lines.append(f"🎯 До «{title}»: ещё {threshold - balance}")
+        else:
+            lines.append("🏔 Выше только небо!")
 
-    @client.on(events.NewMessage(pattern=r"^/reptop(?:@\w+)?$"))
+        await say(event, "\n".join(lines), auto_delete=True)
+
+    @client.on(events.NewMessage(pattern=r"^/reptop(?:@\w+)?(?:\s+all)?$"))
     async def reputation_top(event):
         if not event.is_group:
             return
 
+        show_all = (event.raw_text or "").strip().lower().endswith("all")
+
         with connect() as db:
             rows = db.execute("""
                 SELECT
-                    p.user_id,
                     COALESCE(p.name, 'Пользователь') AS name,
                     SUM(CASE WHEN v.value = 1 THEN 1 ELSE 0 END) AS positive,
                     SUM(CASE WHEN v.value = -1 THEN 1 ELSE 0 END) AS negative
@@ -308,62 +356,36 @@ def register_reputation(client):
             """, (event.chat_id,)).fetchall()
 
         if not rows:
-            await event.client.send_human_message(event.chat_id, "📊 Пока рейтингов нет.")
+            await say(event, "📊 Пока рейтингов нет. Ответь на сообщение плюсом!",
+                      auto_delete=True)
             return
 
-        groups = {}
+        shown = rows if show_all else rows[:TOP_SIZE]
+        lines = ["🏆 Топ репутации", ""]
 
-        for row in rows:
+        for position, row in enumerate(shown, 1):
             balance = row["positive"] - row["negative"]
-            rank = get_rank(balance)
-
-            groups.setdefault(rank, []).append(
-                (row["name"], balance)
+            mark = MEDALS.get(position, f"{position}.")
+            lines.append(
+                f"{mark} {row['name']} · {balance:+d} {rank_icon(balance)}"
             )
 
-        lines = [
-            f"🏆 ТОП РЕПУТАЦИИ {getattr(await event.get_chat(), 'title', None) or 'ЧАТ'}",
-            "━━━━━━━━━━━━━━━━━━"
-        ]
-
-        position = 1
-
-        for _, title in RANKS:
-            members = groups.get(title, [])
-
-            if not members:
-                continue
-
+        if len(rows) > len(shown):
             lines.append("")
-            lines.append(title)
-
-            for name, balance in members:
-                lines.append(
-                    f"{position}. {name} | {balance:+d}"
-                )
-                position += 1
-
-        lines.append("")
-        lines.append("━━━━━━━━━━━━━━━━━━")
-        lines.append(f"👥 Всего участников: {len(rows)}")
+            lines.append(f"… и ещё {len(rows) - len(shown)}. Все: /reptop all")
 
         message = "\n".join(lines)
 
-        # Разбиваем длинный рейтинг на сообщения Telegram
-        chunks = []
-        current = ""
-
+        chunks, current = [], ""
         for line in message.split("\n"):
             if len(current) + len(line) + 1 > 3500:
                 chunks.append(current)
                 current = ""
-
             current += line + "\n"
-
         if current:
             chunks.append(current)
 
         for chunk in chunks:
-            await event.client.send_human_message(event.chat_id, chunk.rstrip(), reply_to=event.id)
+            await say(event, chunk.rstrip())
 
     print("⚖️ Модуль репутации загружен")
