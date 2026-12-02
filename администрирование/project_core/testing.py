@@ -846,6 +846,8 @@ def _test_pidor():
         return None
 
     old_handler_file = pidor.__file__
+    from внутренняя_кухня import members_cache as _mc
+    _old_mc_db = _mc.DB_FILE
     with tempfile.TemporaryDirectory(prefix="core_pidor_handler_") as directory:
         try:
             pidor.__file__ = str(Path(directory) / "pidor.py")
@@ -854,10 +856,11 @@ def _test_pidor():
             randomizer._init()
             randomizer._init()
             pidor.asyncio.sleep = instant_sleep
+            _mc.DB_FILE = Path(directory) / "members.sqlite3"
 
             _run_async_isolated(handler(FakeEvent(client)))
 
-            assert client.participant_limit == 500
+            assert client.participant_limit is None
             assert len(client.sent) == 3
             assert "СЕГОДНЯШНИЙ ПИДОР" in client.sent[-1][1]
             assert "@winner" in client.sent[-1][1]
@@ -868,6 +871,7 @@ def _test_pidor():
             assert "уже выбран" in client.sent[-1][1]
         finally:
             pidor.__file__ = old_handler_file
+            _mc.DB_FILE = _old_mc_db
             pidor.asyncio.sleep = old_sleep
             randomizer.DB_FILE = old_db
             randomizer.LEGACY_FILE = old_legacy

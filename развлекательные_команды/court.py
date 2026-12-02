@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from telethon import events
+from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 
@@ -424,10 +425,7 @@ def register_court(client):
                 await event.client.send_human_message(event.chat_id, "❌ Не удалось определить подсудимого.")
                 return
 
-            participants = await client.get_participants(
-                event.chat_id,
-                limit=500
-            )
+            participants = await get_chat_members(client, event.chat_id)
 
             participants = [
                 p for p in participants

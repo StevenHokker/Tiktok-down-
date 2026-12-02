@@ -3,6 +3,7 @@ import html
 
 from telethon import events
 from telethon.utils import get_display_name
+from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice
 
 
@@ -208,10 +209,7 @@ def register_pidor(client):
             return
 
         try:
-            participants = await client.get_participants(
-                event.chat_id,
-                limit=500
-            )
+            participants = await get_chat_members(client, event.chat_id)
 
             participants = [
                 user for user in participants

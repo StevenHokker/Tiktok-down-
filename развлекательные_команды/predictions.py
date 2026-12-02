@@ -2,6 +2,7 @@ import random
 import html
 
 from telethon import events
+from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 LEVELS = [('РОЗОВАЯ',
@@ -685,10 +686,7 @@ def register_predictions(client):
                 users = None
 
             if users is None:
-                participants = await client.get_participants(
-                    event.chat_id,
-                    limit=500
-                )
+                participants = await get_chat_members(client, event.chat_id)
 
                 participants = [
                     user for user in participants

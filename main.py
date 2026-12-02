@@ -86,6 +86,9 @@ async def main():
     START_TIME = time.monotonic()
     await client.start()
 
+    from внутренняя_кухня.members_cache import start_members_refresher
+    start_members_refresher(client)
+
     OWNER_ID = (await client.get_me()).id
     _access_runtime['OWNER_ID'] = OWNER_ID
     _access_runtime['START_TIME'] = START_TIME
