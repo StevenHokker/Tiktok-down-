@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import shutil
 from urllib.parse import urlsplit
-from config import MAX_FILE_SIZE
+from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 
 
 
@@ -30,19 +30,19 @@ def download_youtube(url, height, progress_queue):
     ):
         raise ValueError("Разрешены только ссылки YouTube.")
 
-    os.makedirs("downloads", exist_ok=True)
-    directory = tempfile.mkdtemp(prefix="youtube_", dir="downloads")
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    directory = tempfile.mkdtemp(prefix="youtube_", dir=DOWNLOAD_DIR)
 
-    fmt = (
-        f"bestvideo[height={height}]+bestaudio/"
-        f"best[height={height}]"
-    )
+    # Любой лучший формат; ограничение по разрешению задаёт сортировка.
+    # res считается по меньшей стороне, поэтому Shorts (вертикальные)
+    # и ролики без точного разрешения тоже находятся. H.264/AAC в
+    # приоритете: они проигрываются везде в Telegram.
+    fmt = "bv*+ba/b"
+    sort = f"res:{height},vcodec:h264,acodec:aac"
 
     command = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
-        "--cookies", os.path.abspath("cookies.txt"),
-        "--js-runtimes", "node",
         "--extractor-args", "youtube:player_client=web_embedded",
         "--no-warnings",
         "--newline",
@@ -54,13 +54,23 @@ def download_youtube(url, height, progress_queue):
         "--fragment-retries", "3",
         "--file-access-retries", "3",
         "--format", fmt,
+        "--format-sort", sort,
         "--merge-output-format", "mp4",
         "--max-filesize", str(MAX_FILE_SIZE),
         "--output", os.path.join(directory, "%(id)s.%(ext)s"),
         url
     ]
 
+    cookies_path = os.path.abspath("cookies.txt")
+
+    if os.path.isfile(cookies_path):
+        command[3:3] = ["--cookies", cookies_path]
+
+    if shutil.which("node"):
+        command[3:3] = ["--js-runtimes", "node"]
+
     errors = []
+    too_big = False
     process = None
     lines = queue.Queue()
     reader = None
@@ -113,6 +123,9 @@ def download_youtube(url, height, progress_queue):
 
             line = line.strip()
 
+            if "larger than max-filesize" in line:
+                too_big = True
+
             if "ERROR:" in line or "WARNING:" in line:
                 errors.append(line)
 
@@ -160,12 +173,23 @@ def download_youtube(url, height, progress_queue):
         ]
 
         if not files:
+            if too_big:
+                raise RuntimeError(
+                    "Видео превышает лимит "
+                    + f"{MAX_FILE_SIZE / 1024 ** 3:.1f}".replace(".", ",")
+                    + " ГБ."
+                )
+
             raise RuntimeError("Готовый видеофайл не найден.")
 
         filepath = max(files, key=os.path.getsize)
 
         if os.path.getsize(filepath) > MAX_FILE_SIZE:
-            raise RuntimeError("Видео превышает лимит 1,9 ГБ.")
+            raise RuntimeError(
+                "Видео превышает лимит "
+                + f"{MAX_FILE_SIZE / 1024 ** 3:.1f}".replace(".", ",")
+                + " ГБ."
+            )
 
         return directory, filepath
 
@@ -189,6 +213,8 @@ import asyncio
 import shutil
 from pathlib import Path
 from telethon import events
+
+YOUTUBE_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def install_youtube_handler(client, download_youtube):
@@ -263,9 +289,13 @@ def install_youtube_handler(client, download_youtube):
             await event.delete()
             status = await event.respond(render_download())
 
-            task = asyncio.create_task(asyncio.to_thread(
-                download_youtube, url, quality, progress_queue
-            ))
+            async def run_download():
+                async with YOUTUBE_SEMAPHORE:
+                    return await asyncio.to_thread(
+                        download_youtube, url, quality, progress_queue
+                    )
+
+            task = asyncio.create_task(run_download())
 
             last_edit = 0
 

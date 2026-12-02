@@ -13,6 +13,22 @@ TIKTOK_REGEX = re.compile(
 
 processing = set()
 
+# Не больше двух одновременных загрузок: телефон не вытянет больше.
+DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
+
+URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def safe_error(error):
+    """
+    Текст ошибки без ссылок.
+
+    Ответ бота исходящий, и ссылка TikTok в нём снова запустила бы
+    обработчик (бесконечный цикл), поэтому ссылки вырезаются.
+    """
+    text = URL_RE.sub("[ссылка]", str(error) or type(error).__name__)
+    return text[:500]
+
 
 class TikTokRedirectGuard(urllib.request.HTTPRedirectHandler):
     ALLOWED_DOMAIN = "tiktok.com"
@@ -80,65 +96,86 @@ def install_tiktok_handler(client, download_video, download_photos):
     @client.on(events.NewMessage(outgoing=True))
     async def handle_message(event):
         text = event.raw_text or ""
-        urls = TIKTOK_REGEX.findall(text)
+        urls = list(dict.fromkeys(TIKTOK_REGEX.findall(text)))
 
         if not urls:
             return
 
-        try:
-            await event.delete()
-        except Exception as error:
-            print(f"Не удалось удалить исходное сообщение: {error}")
+        # Ссылки, которые уже качаются, пропускаем, но сообщение не удаляем.
+        fresh = [url for url in urls if url not in processing]
 
-        for url in dict.fromkeys(urls):
+        if not fresh:
+            return
+
+        all_ok = True
+
+        for url in fresh:
             if url in processing:
                 continue
 
             processing.add(url)
             status = None
+            queue_status = None
             temp_dir = None
             filepath = None
 
             try:
-                resolved_url = await asyncio.to_thread(resolve_url, url)
-
-                is_photo = "/photo/" in resolved_url.lower()
-
-                if is_photo:
-                    status = await event.respond(
-                        "⏬ Скачиваю фотографии из TikTok..."
+                if DOWNLOAD_SEMAPHORE.locked():
+                    queue_status = await event.respond(
+                        "⏳ В очереди на скачивание..."
                     )
 
-                    temp_dir, files = await asyncio.to_thread(
-                        download_photos, resolved_url
-                    )
+                async with DOWNLOAD_SEMAPHORE:
+                    if queue_status:
+                        try:
+                            await queue_status.delete()
+                        except Exception:
+                            pass
+                        queue_status = None
 
-                    for index in range(0, len(files), 10):
-                        album = files[index:index + 10]
+                    resolved_url = await asyncio.to_thread(resolve_url, url)
+
+                    is_photo = "/photo/" in resolved_url.lower()
+
+                    if is_photo:
+                        status = await event.respond(
+                            "⏬ Скачиваю фотографии из TikTok..."
+                        )
+
+                        temp_dir, files = await asyncio.to_thread(
+                            download_photos, resolved_url
+                        )
+
+                        for index in range(0, len(files), 10):
+                            album = files[index:index + 10]
+
+                            await client.send_file(
+                                event.chat_id,
+                                album,
+                                caption="📥 Фото скачаны!" if index == 0 else None
+                            )
+
+                    else:
+                        status = await event.respond(
+                            "⏬ Скачиваю видео из TikTok..."
+                        )
+
+                        filepath = await asyncio.to_thread(
+                            download_video, resolved_url
+                        )
 
                         await client.send_file(
                             event.chat_id,
-                            album,
-                            caption="📥 Фото скачаны!" if index == 0 else None
+                            filepath,
+                            caption="📥 Видео скачано!",
+                            supports_streaming=True
                         )
 
-                else:
-                    status = await event.respond(
-                        "⏬ Скачиваю видео из TikTok..."
-                    )
-
-                    filepath = await asyncio.to_thread(
-                        download_video, url
-                    )
-
-                    await client.send_file(
-                        event.chat_id,
-                        filepath,
-                        caption="📥 Видео скачано!"
-                    )
-
             except Exception as error:
-                await event.respond(f"❌ Ошибка скачивания: {error}")
+                all_ok = False
+                await event.respond(
+                    f"❌ Ошибка скачивания: {safe_error(error)}"
+                )
 
             finally:
                 if filepath and os.path.exists(filepath):
@@ -147,13 +184,22 @@ def install_tiktok_handler(client, download_video, download_photos):
                 if temp_dir:
                     shutil.rmtree(temp_dir, ignore_errors=True)
 
-                if status:
-                    try:
-                        await status.delete()
-                    except Exception:
-                        pass
+                for item in (status, queue_status):
+                    if item:
+                        try:
+                            await item.delete()
+                        except Exception:
+                            pass
 
                 processing.discard(url)
+
+        # Исходное сообщение удаляем только после успеха:
+        # при ошибке ссылка остаётся в чате, её можно повторить.
+        if all_ok:
+            try:
+                await event.delete()
+            except Exception as error:
+                print(f"Не удалось удалить исходное сообщение: {error}")
 
     return {
         'client': client,

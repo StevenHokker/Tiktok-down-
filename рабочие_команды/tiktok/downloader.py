@@ -31,7 +31,7 @@ def _validate_tiktok_url(url):
 def download_video(url):
     url = _validate_tiktok_url(url)
     base_options = {
-        "format": "best[ext=mp4]/best",
+        "format": "best[vcodec^=avc1][ext=mp4]/best[ext=mp4]/best",
         "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s_%(epoch)s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
@@ -42,24 +42,49 @@ def download_video(url):
     }
 
     options = dict(base_options)
-    options.update({
-        "external_downloader": "aria2c",
-        "external_downloader_args": {
-            "aria2c": ["-x", "8", "-s", "8", "-k", "1M"]
-        },
-    })
+    use_aria = shutil.which("aria2c") is not None
+
+    if use_aria:
+        options.update({
+            "external_downloader": "aria2c",
+            "external_downloader_args": {
+                "aria2c": ["-x", "8", "-s", "8", "-k", "1M"]
+            },
+        })
 
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
             info = ydl.extract_info(url, download=True)
-    except Exception:
+    except Exception as error:
+        # Повторяем без aria2c только если сбой связан именно с ним.
+        # Приватное/удалённое видео второй раз качать бессмысленно.
+        if not (use_aria and "aria2c" in str(error).lower()):
+            raise
+
         with yt_dlp.YoutubeDL(base_options) as ydl:
             info = ydl.extract_info(url, download=True)
 
+    if not info:
+        raise Exception("TikTok не вернул данные о видео")
+
     video_id = info.get("id")
-    files = glob.glob(os.path.join(DOWNLOAD_DIR, video_id + "_*.*"))
+
+    if not video_id:
+        raise Exception("Не удалось определить ID видео")
+
+    files = [
+        path
+        for path in glob.glob(os.path.join(DOWNLOAD_DIR, str(video_id) + "_*.*"))
+        if not path.endswith((".part", ".ytdl", ".temp"))
+    ]
 
     if not files:
+        # При превышении max_filesize yt-dlp не падает, а пропускает файл.
+        size = info.get("filesize") or info.get("filesize_approx") or 0
+
+        if size and size > MAX_FILE_SIZE:
+            raise Exception("Видео слишком большое для отправки")
+
         raise Exception("Не удалось найти скачанное видео")
 
     filepath = max(files, key=os.path.getmtime)
@@ -76,13 +101,17 @@ def download_photos(url):
     temp_dir = tempfile.mkdtemp(prefix="tiktok_photos_", dir=DOWNLOAD_DIR)
 
     try:
-        result = subprocess.run(
-            ["gallery-dl", "-D", temp_dir, url],
-            capture_output=True,
-            text=True,
-            timeout=600,
-            check=True
-        )
+        try:
+            result = subprocess.run(
+                ["gallery-dl", "-D", temp_dir, url],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+        except FileNotFoundError:
+            raise Exception("gallery-dl не установлен")
+        except subprocess.TimeoutExpired:
+            raise Exception("Скачивание фото превысило лимит 600 секунд")
 
         extensions = (".jpg", ".jpeg", ".png", ".webp", ".gif")
         files = []
@@ -98,8 +127,10 @@ def download_photos(url):
         files.sort()
 
         if not files:
-            error = result.stderr.strip() or result.stdout.strip()
-            raise Exception(error or "Не удалось скачать фотографии")
+            error = (result.stderr or "").strip() or (result.stdout or "").strip()
+            raise Exception(
+                error[-500:] if error else "Не удалось скачать фотографии"
+            )
 
         return temp_dir, files
 
