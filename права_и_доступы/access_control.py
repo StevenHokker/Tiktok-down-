@@ -4,6 +4,6 @@ SOURCE = '\nimport sqlite3\nimport inspect\nimport re\nfrom pathlib import Path\
 def install_access_control(main_globals, client):
     ns = dict(main_globals)
     ns["client"] = client
-    ns["__file__"] = __file__
+    ns["__file__"] = __import__("os").path.abspath(main_globals.get("__file__", __file__))
     exec(compile(SOURCE, __file__ + "::SOURCE", "exec"), ns)
     return ns
