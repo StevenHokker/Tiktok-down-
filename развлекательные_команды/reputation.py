@@ -346,10 +346,14 @@ def register_reputation(client):
             # поставили оценку. Если реакции недоступны — короткая строка,
             # которая сама удалится.
             arrow = "🟢" if value == 1 else "🔴"
+            word = "получил плюс" if value == 1 else "получил минус"
             await say(
                 event,
-                f"{arrow} {voter_name} → {target_name}: "
-                f"{balance:+d} · {new_rank}",
+                f"{arrow} {target_name} {word} — {new_rank}\n"
+                f"\n"
+                f"📊 Баланс: {balance:+d}\n"
+                f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
+                f"✍️ Оценил: {voter_name}",
                 auto_delete=True,
             )
 
