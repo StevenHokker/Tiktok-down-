@@ -238,7 +238,7 @@ def register_reputation(client):
 
         if voter_id == target_id:
             print("[rep] попытка оценить самого себя")
-            await say(event, "🙅 Себе оценку ставить нельзя.", auto_delete=True)
+            await say(event, "🙅 Себе оценку ставить нельзя!\n\nХорошая попытка 😏")
             return
 
         voter = await event.get_sender()
@@ -277,7 +277,10 @@ def register_reputation(client):
 
                 if last and now - last["created_at"] < VOTE_COOLDOWN:
                     left = VOTE_COOLDOWN - (now - last["created_at"])
-                    refusal = f"⏳ Этому человеку можно снова через {left} сек."
+                    refusal = (
+                        f"⏳ Не так быстро!\n\n"
+                        f"Этому человеку можно снова через {left} сек."
+                    )
 
                 if not refusal:
                     daily = db.execute("""
@@ -287,7 +290,10 @@ def register_reputation(client):
                     """, (chat_id, voter_id, now - 86400)).fetchone()["total"]
 
                     if daily >= DAILY_LIMIT:
-                        refusal = f"🚫 Лимит оценок на сутки: {DAILY_LIMIT}."
+                        refusal = (
+                            f"🚫 Лимит исчерпан!\n\n"
+                            f"Максимум {DAILY_LIMIT} оценок за 24 часа. Отдохни 😌"
+                        )
 
                 if not refusal:
                     db.execute("""
@@ -306,8 +312,8 @@ def register_reputation(client):
 
             if refusal:
                 # Отказ — молча, только реакцией на сообщение с «+»/«-»
-                print(f"[rep] отказ ({voter_name} -> {target_name}): {refusal}")
-                await say(event, refusal, auto_delete=True)
+                print(f"[rep] отказ ({voter_name} -> {target_name}): {refusal.replace(chr(10), ' ')}")
+                await say(event, refusal)
                 return
 
             print(f"[rep] {voter_name} -> {target_name}: {text}")
