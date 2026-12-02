@@ -769,6 +769,7 @@ def _test_pidor():
             pidor.__file__ = str(Path(directory) / "pidor.py")
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
             randomizer._init()
+            randomizer._init()
 
             assert pidor.claim_pidor_day(100) == (True, 0)
 
@@ -836,6 +837,7 @@ def _test_pidor():
         try:
             pidor.__file__ = str(Path(directory) / "pidor.py")
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
+            randomizer._init()
             randomizer._init()
             pidor.asyncio.sleep = instant_sleep
 
@@ -929,6 +931,7 @@ def _test_treat():
         try:
             treat.User = FakeUser
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
+            randomizer._init()
             randomizer._init()
 
             _run_async_isolated(handler(FakeEvent(client, "test_user")))
