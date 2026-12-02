@@ -342,14 +342,15 @@ def register_reputation(client):
             # Обычная оценка: тихая реакция на сообщение, за которое
             # поставили оценку. Если реакции недоступны — короткая строка,
             # которая сама удалится.
-            if not await react(event, "👍" if value == 1 else "👎",
-                               msg_id=reply.id):
-                arrow = "🟢" if value == 1 else "🔴"
-                await say(
-                    event,
-                    f"{arrow} {target_name}: {balance:+d} · {new_rank}",
-                    auto_delete=True,
-                )
+            await react(event, "👍" if value == 1 else "👎", msg_id=reply.id)
+
+            arrow = "🟢" if value == 1 else "🔴"
+            await say(
+                event,
+                f"{arrow} {voter_name} → {target_name}: "
+                f"{balance:+d} · {new_rank}",
+                auto_delete=True,
+            )
 
         except Exception as error:
             print(f"Ошибка репутации: {error}")
