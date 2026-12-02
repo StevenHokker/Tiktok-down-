@@ -232,7 +232,13 @@ def register_reputation(client):
         if target_id is None and getattr(reply, "out", False):
             target_id = my_id
 
-        if voter_id is None or target_id is None or voter_id == target_id:
+        if voter_id is None or target_id is None:
+            print(f"[rep] не определён автор или цель: {voter_id} -> {target_id}")
+            return
+
+        if voter_id == target_id:
+            print("[rep] попытка оценить самого себя")
+            await say(event, "🙅 Себе оценку ставить нельзя.", auto_delete=True)
             return
 
         voter = await event.get_sender()
@@ -270,7 +276,8 @@ def register_reputation(client):
                 """, (chat_id, voter_id, target_id)).fetchone()
 
                 if last and now - last["created_at"] < VOTE_COOLDOWN:
-                    refusal = "⏳"
+                    left = VOTE_COOLDOWN - (now - last["created_at"])
+                    refusal = f"⏳ Этому человеку можно снова через {left} сек."
 
                 if not refusal:
                     daily = db.execute("""
@@ -280,7 +287,7 @@ def register_reputation(client):
                     """, (chat_id, voter_id, now - 86400)).fetchone()["total"]
 
                     if daily >= DAILY_LIMIT:
-                        refusal = "🚫"
+                        refusal = f"🚫 Лимит оценок на сутки: {DAILY_LIMIT}."
 
                 if not refusal:
                     db.execute("""
@@ -299,8 +306,11 @@ def register_reputation(client):
 
             if refusal:
                 # Отказ — молча, только реакцией на сообщение с «+»/«-»
-                await react(event, refusal)
+                print(f"[rep] отказ ({voter_name} -> {target_name}): {refusal}")
+                await say(event, refusal, auto_delete=True)
                 return
+
+            print(f"[rep] {voter_name} -> {target_name}: {text}")
 
             positive, negative = get_stats(chat_id, target_id)
             balance = positive - negative
