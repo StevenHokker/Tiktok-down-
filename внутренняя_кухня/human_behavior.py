@@ -1,12 +1,19 @@
 import asyncio
 import math
 import random
+import time
 
-NORMAL_MIN_DELAY = 0.7
-NORMAL_MAX_DELAY = 1.5
-NORMAL_CHARS_PER_SECOND = 800
+# Баланс «бот / человек»: быстро, но не мгновенно и не одинаково.
+BASE_DELAY = 0.35          # минимальная пауза перед печатью
+DELAY_PER_CHAR = 0.012     # +1.2 сек на каждые 100 символов
+MIN_DELAY = 0.5
+MAX_DELAY = 2.2
 FAST_DELAY = 0.3
-DELAY_JITTER = (0.9, 1.1)
+DELAY_JITTER = (0.75, 1.35)  # разброс, чтобы паузы не повторялись
+
+# Очередь на чат: сообщения в один чат идут по одному, с паузой между ними.
+MIN_GAP_PER_CHAT = 1.0
+_LOCKS_LIMIT = 500
 
 
 def install_human_behavior(client):
@@ -15,6 +22,21 @@ def install_human_behavior(client):
         return
 
     original_send_message = client.send_message
+    chat_locks = {}
+    last_sent = {}
+
+    def chat_key(entity, entity_id):
+        return entity_id if entity_id is not None else str(entity)
+
+    def get_lock(key):
+        lock = chat_locks.get(key)
+        if lock is None:
+            if len(chat_locks) > _LOCKS_LIMIT:
+                for k in [k for k, v in chat_locks.items() if not v.locked()]:
+                    chat_locks.pop(k, None)
+                    last_sent.pop(k, None)
+            lock = chat_locks[key] = asyncio.Lock()
+        return lock
 
     async def human_send_message(*args, **kwargs):
         fast = kwargs.pop("fast", False)
@@ -35,43 +57,46 @@ def install_human_behavior(client):
         entity_id = getattr(entity, "user_id", None)
         if entity_id is None:
             entity_id = getattr(entity, "id", None)
+        if entity_id is None and isinstance(entity, int):
+            entity_id = entity
 
         is_self = (
             entity == "me"
             or (
                 self_id is not None
-                and (
-                    entity == self_id
-                    or entity_id == self_id
-                )
+                and (entity == self_id or entity_id == self_id)
             )
         )
 
-        if not is_self:
-            default_delay = (
-                FAST_DELAY if fast else
-                min(
-                    NORMAL_MAX_DELAY,
-                    max(
-                        NORMAL_MIN_DELAY,
-                        len(text) / NORMAL_CHARS_PER_SECOND
-                    )
-                )
+        if is_self:
+            return await original_send_message(*args, **kwargs)
+
+        if fast:
+            default_delay = FAST_DELAY
+        else:
+            default_delay = min(
+                MAX_DELAY,
+                max(MIN_DELAY, BASE_DELAY + len(text) * DELAY_PER_CHAR),
             )
 
-            if custom_delay is not None:
-                try:
-                    value = float(custom_delay)
-                    if math.isfinite(value):
-                        delay = min(60.0, max(0.05, value))
-                    else:
-                        delay = default_delay
-                except (TypeError, ValueError, OverflowError):
-                    delay = default_delay
-            else:
-                delay = default_delay
+        delay = default_delay
+        if custom_delay is not None:
+            try:
+                value = float(custom_delay)
+                if math.isfinite(value):
+                    delay = min(60.0, max(0.05, value))
+            except (TypeError, ValueError, OverflowError):
+                pass
 
-            delay *= random.uniform(*DELAY_JITTER)
+        delay *= random.uniform(*DELAY_JITTER)
+
+        key = chat_key(entity, entity_id)
+
+        # Одно сообщение в чат за раз: ответы не вылетают пачкой.
+        async with get_lock(key):
+            wait = MIN_GAP_PER_CHAT - (time.monotonic() - last_sent.get(key, 0))
+            if wait > 0:
+                await asyncio.sleep(wait)
 
             try:
                 async with client.action(entity, "typing"):
@@ -79,13 +104,15 @@ def install_human_behavior(client):
             except Exception:
                 await asyncio.sleep(delay)
 
-        return await original_send_message(*args, **kwargs)
+            try:
+                return await original_send_message(*args, **kwargs)
+            finally:
+                last_sent[key] = time.monotonic()
 
     client.send_human_message = human_send_message
     client.send_message = human_send_message
     client._human_behavior_installed = True
 
     print("Human Behavior: активен")
-    print("Обычные сообщения: 0.7–1.5 сек.")
-    print("Быстрые сообщения: 0.3 сек.")
-    print("Защита от повторной установки: активна")
+    print("Задержка: 0.5–2.2 сек (зависит от длины), быстрые: 0.3 сек")
+    print("Очередь на чат: пауза между сообщениями 1.0 сек")
