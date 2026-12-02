@@ -10,6 +10,11 @@ from администрирование.project_core.context_bridge import build
 from администрирование.project_core.config import PROJECT_ROOT
 
 
+def is_owner_event(event):
+    """Fail-closed: до регистрации владелец не определён."""
+    return False
+
+
 async def diagnostics_command(event):
     """Запускает полную диагностику Project Core 3.0."""
 
@@ -75,7 +80,12 @@ async def diagnostics_command(event):
                     f"{icon} {check.name}: {check.details}"
                 )
 
+            shown = [check.details for check in component.checks]
+
             for error in component.errors:
+                # Ошибка уже выведена строкой проверки выше.
+                if any(error.endswith(text) for text in shown if text):
+                    continue
                 lines.append(f"🔴 Ошибка: {error}")
 
             for warning in component.warnings:

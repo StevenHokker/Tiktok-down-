@@ -316,8 +316,13 @@ def _runtime_command_map(client):
             try:
                 pattern = getattr(builder, "pattern", None)
 
-                # Telethon может хранить скомпилированный regex.
-                if hasattr(pattern, "pattern"):
+                # Telethon хранит re.compile(p).match (bound method),
+                # а не саму строку: исходный regex лежит в __self__.
+                owner = getattr(pattern, "__self__", None)
+
+                if hasattr(owner, "pattern"):
+                    pattern = owner.pattern
+                elif hasattr(pattern, "pattern"):
                     pattern = pattern.pattern
 
                 commands.update(
@@ -332,6 +337,11 @@ def _runtime_command_map(client):
     except Exception as exc:
         errors.append(
             f"Ошибка обхода обработчиков: {type(exc).__name__}"
+        )
+
+    if inspected and not commands and not errors:
+        errors.append(
+            "обработчики есть, но ни одна команда не извлечена"
         )
 
     return commands, inspected, errors

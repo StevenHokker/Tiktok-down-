@@ -12,6 +12,25 @@ VALID_STATUSES = {
 }
 
 
+def format_exception(exc) -> str:
+    """Тип и текст исключения; при пустом тексте добавляет место падения."""
+    import traceback
+
+    name = type(exc).__name__
+    text = str(exc).strip()
+
+    if text:
+        return f"{name}: {text}"
+
+    try:
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        where = f"{frame.filename.replace(chr(92), '/').rsplit('/', 1)[-1]}:{frame.lineno}"
+        code = (frame.line or "").strip()
+        return f"{name} в {where}: {code}" if code else f"{name} в {where}"
+    except Exception:
+        return name
+
+
 def current_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 

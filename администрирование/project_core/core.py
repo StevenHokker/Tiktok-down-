@@ -5,6 +5,7 @@ from .models import (
     ComponentResult,
     CoreReport,
     current_timestamp,
+    format_exception,
 )
 from .config import COMPONENTS
 
@@ -101,9 +102,7 @@ class ProjectCore:
                 status="error",
                 started_at=timestamp,
                 duration=time.monotonic() - started,
-                errors=[
-                    f"{type(exc).__name__}: {exc}"
-                ],
+                errors=[format_exception(exc)],
             )
 
     async def run(self, selected=None):

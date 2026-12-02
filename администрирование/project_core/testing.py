@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from .models import CheckResult, ComponentResult
+from .models import CheckResult, ComponentResult, format_exception
 
 
 
@@ -102,7 +102,7 @@ def _run_test(name, function, checks, errors):
         )
 
     except Exception as exc:
-        details = f"{type(exc).__name__}: {exc}"
+        details = format_exception(exc)
 
         checks.append(
             CheckResult(
@@ -1073,7 +1073,19 @@ def _test_core():
 
 
 def _test_models():
-    from .models import CheckResult, ComponentResult, CoreReport
+    from .models import (
+        CheckResult,
+        ComponentResult,
+        CoreReport,
+        format_exception,
+    )
+
+    assert format_exception(ValueError("boom")) == "ValueError: boom"
+
+    try:
+        assert False
+    except AssertionError as exc:
+        assert "AssertionError в testing.py:" in format_exception(exc)
 
     for status in ("ok", "warning", "error", "skip", "unavailable"):
         check = CheckResult(name="test", status=status)

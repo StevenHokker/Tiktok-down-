@@ -125,3 +125,6 @@ downloads/
 .cache/
 __pycache__/
 *.pyc
+
+# Конфиг Project Core не секретный и нужен для импорта
+!администрирование/project_core/config.py
