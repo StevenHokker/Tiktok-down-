@@ -90,6 +90,18 @@ async def main():
     _access_runtime['OWNER_ID'] = OWNER_ID
     _access_runtime['START_TIME'] = START_TIME
 
+    # Чистим права на команды, которых больше нет в коде.
+    try:
+        from права_и_доступы.rights_cleanup import prune_stale_rights
+        removed = prune_stale_rights(
+            COMMAND_RIGHTS_DB,
+            set(refresh_known_commands()) | set(KNOWN_COMMANDS),
+        )
+        for chat_id, cmd in removed:
+            print(f"🧹 Удалено устаревшее право: {cmd} (чат {chat_id})")
+    except Exception as error:
+        print(f"⚠️ Очистка прав пропущена: {error}")
+
     me = await client.get_me()
 
         # Краткий стартовый статус.

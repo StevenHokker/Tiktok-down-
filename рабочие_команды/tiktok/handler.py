@@ -6,19 +6,162 @@ import urllib.request
 import urllib.parse
 import urllib.error
 
-SOURCE = 'TIKTOK_REGEX = re.compile(\n    r\'https?://(?:www\\.|vm\\.|vt\\.)?tiktok\\.com/[^\\s<>"\\\']+\',\n    re.IGNORECASE\n)\n\nprocessing = set()\n\n\nclass TikTokRedirectGuard(urllib.request.HTTPRedirectHandler):\n    ALLOWED_DOMAIN = "tiktok.com"\n\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        parsed = urllib.parse.urlsplit(newurl)\n        host = (parsed.hostname or "").lower()\n\n        allowed = (\n            host == self.ALLOWED_DOMAIN\n            or host.endswith("." + self.ALLOWED_DOMAIN)\n        )\n\n        if parsed.scheme != "https" or not allowed:\n            raise urllib.error.HTTPError(\n                newurl, code, "Unsafe redirect blocked", headers, fp\n            )\n\n        return super().redirect_request(\n            req, fp, code, msg, headers, newurl\n        )\n\n\ndef resolve_url(url):\n    try:\n        parsed = urllib.parse.urlsplit(url)\n        host = (parsed.hostname or "").lower()\n\n        if not (\n            host == "tiktok.com"\n            or host.endswith(".tiktok.com")\n        ):\n            return url\n\n        opener = urllib.request.build_opener(TikTokRedirectGuard())\n        request = urllib.request.Request(\n            url,\n            headers={"User-Agent": "Mozilla/5.0"}\n        )\n\n        with opener.open(request, timeout=20) as response:\n            final_url = response.geturl()\n            final = urllib.parse.urlsplit(final_url)\n            final_host = (final.hostname or "").lower()\n\n            if (\n                final.scheme == "https"\n                and (\n                    final_host == "tiktok.com"\n                    or final_host.endswith(".tiktok.com")\n                )\n            ):\n                return final_url\n\n    except Exception:\n        pass\n\n    return url\n\n\n@client.on(events.NewMessage(outgoing=True))\nasync def handle_message(event):\n    text = event.raw_text or ""\n    urls = TIKTOK_REGEX.findall(text)\n\n    if not urls:\n        return\n\n    try:\n        await event.delete()\n    except Exception as error:\n        print(f"Не удалось удалить исходное сообщение: {error}")\n\n    for url in dict.fromkeys(urls):\n        if url in processing:\n            continue\n\n        processing.add(url)\n        status = None\n        temp_dir = None\n        filepath = None\n\n        try:\n            resolved_url = await asyncio.to_thread(resolve_url, url)\n\n            is_photo = "/photo/" in resolved_url.lower()\n\n            if is_photo:\n                status = await event.respond(\n                    "⏬ Скачиваю фотографии из TikTok..."\n                )\n\n                temp_dir, files = await asyncio.to_thread(\n                    download_photos, resolved_url\n                )\n\n                for index in range(0, len(files), 10):\n                    album = files[index:index + 10]\n\n                    await client.send_file(\n                        event.chat_id,\n                        album,\n                        caption="📥 Фото скачаны!" if index == 0 else None\n                    )\n\n            else:\n                status = await event.respond(\n                    "⏬ Скачиваю видео из TikTok..."\n                )\n\n                filepath = await asyncio.to_thread(\n                    download_video, url\n                )\n\n                await client.send_file(\n                    event.chat_id,\n                    filepath,\n                    caption="📥 Видео скачано!"\n                )\n\n        except Exception as error:\n            await event.respond(f"❌ Ошибка скачивания: {error}")\n\n        finally:\n            if filepath and os.path.exists(filepath):\n                os.remove(filepath)\n\n            if temp_dir:\n                shutil.rmtree(temp_dir, ignore_errors=True)\n\n            if status:\n                try:\n                    await status.delete()\n                except Exception:\n                    pass\n\n            processing.discard(url)\n\n\n\n'
+TIKTOK_REGEX = re.compile(
+    r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
+    re.IGNORECASE
+)
+
+processing = set()
+
+
+class TikTokRedirectGuard(urllib.request.HTTPRedirectHandler):
+    ALLOWED_DOMAIN = "tiktok.com"
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlsplit(newurl)
+        host = (parsed.hostname or "").lower()
+
+        allowed = (
+            host == self.ALLOWED_DOMAIN
+            or host.endswith("." + self.ALLOWED_DOMAIN)
+        )
+
+        if parsed.scheme != "https" or not allowed:
+            raise urllib.error.HTTPError(
+                newurl, code, "Unsafe redirect blocked", headers, fp
+            )
+
+        return super().redirect_request(
+            req, fp, code, msg, headers, newurl
+        )
+
+
+def resolve_url(url):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+
+        if not (
+            host == "tiktok.com"
+            or host.endswith(".tiktok.com")
+        ):
+            return url
+
+        opener = urllib.request.build_opener(TikTokRedirectGuard())
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0"}
+        )
+
+        with opener.open(request, timeout=20) as response:
+            final_url = response.geturl()
+            final = urllib.parse.urlsplit(final_url)
+            final_host = (final.hostname or "").lower()
+
+            if (
+                final.scheme == "https"
+                and (
+                    final_host == "tiktok.com"
+                    or final_host.endswith(".tiktok.com")
+                )
+            ):
+                return final_url
+
+    except Exception:
+        pass
+
+    return url
+
 
 def install_tiktok_handler(client, download_video, download_photos):
-    namespace = {
+    """Регистрирует обработчик ссылок TikTok."""
+    from telethon import events
+
+    @client.on(events.NewMessage(outgoing=True))
+    async def handle_message(event):
+        text = event.raw_text or ""
+        urls = TIKTOK_REGEX.findall(text)
+
+        if not urls:
+            return
+
+        try:
+            await event.delete()
+        except Exception as error:
+            print(f"Не удалось удалить исходное сообщение: {error}")
+
+        for url in dict.fromkeys(urls):
+            if url in processing:
+                continue
+
+            processing.add(url)
+            status = None
+            temp_dir = None
+            filepath = None
+
+            try:
+                resolved_url = await asyncio.to_thread(resolve_url, url)
+
+                is_photo = "/photo/" in resolved_url.lower()
+
+                if is_photo:
+                    status = await event.respond(
+                        "⏬ Скачиваю фотографии из TikTok..."
+                    )
+
+                    temp_dir, files = await asyncio.to_thread(
+                        download_photos, resolved_url
+                    )
+
+                    for index in range(0, len(files), 10):
+                        album = files[index:index + 10]
+
+                        await client.send_file(
+                            event.chat_id,
+                            album,
+                            caption="📥 Фото скачаны!" if index == 0 else None
+                        )
+
+                else:
+                    status = await event.respond(
+                        "⏬ Скачиваю видео из TikTok..."
+                    )
+
+                    filepath = await asyncio.to_thread(
+                        download_video, url
+                    )
+
+                    await client.send_file(
+                        event.chat_id,
+                        filepath,
+                        caption="📥 Видео скачано!"
+                    )
+
+            except Exception as error:
+                await event.respond(f"❌ Ошибка скачивания: {error}")
+
+            finally:
+                if filepath and os.path.exists(filepath):
+                    os.remove(filepath)
+
+                if temp_dir:
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+
+                if status:
+                    try:
+                        await status.delete()
+                    except Exception:
+                        pass
+
+                processing.discard(url)
+
+    return {
         'client': client,
-        'events': __import__('telethon').events,
-        'asyncio': asyncio,
-        'os': os,
-        're': re,
-        'shutil': shutil,
-        'urllib': urllib,
+        'events': events,
+        'handle_message': handle_message,
+        'TIKTOK_REGEX': TIKTOK_REGEX,
+        'processing': processing,
+        'resolve_url': resolve_url,
         'download_video': download_video,
         'download_photos': download_photos,
     }
-    exec(compile(SOURCE, 'tiktok_handler.py', 'exec'), namespace)
-    return namespace

@@ -190,16 +190,218 @@ import shutil
 from pathlib import Path
 from telethon import events
 
-SOURCE = '\n@client.on(events.NewMessage(\n    outgoing=True,\n    pattern=r"(?i)^/download(?:@\\w+)?(?:\\s|$)"\n))\nasync def handle_youtube_download(event):\n    import queue\n    import time\n\n    parts = (event.raw_text or "").strip().split(maxsplit=2)\n\n    if len(parts) != 3:\n        await event.reply(\n            "📥 Использование:\\n/download 720 ссылка\\n\\n"\n            "Доступно: 360, 480, 720, 1080, 1440, 2160"\n        )\n        return\n\n    quality, url = parts[1], parts[2]\n\n    if quality not in {"360", "480", "720", "1080", "1440", "2160"}:\n        await event.reply("❌ Неподдерживаемое разрешение.")\n        return\n\n    status = None\n    directory = None\n    latest = {}\n    progress_queue = queue.Queue()\n    download_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]\n    upload_frames = ["◐", "◓", "◑", "◒"]\n\n    def make_bar(percent, width=20, phase="download"):\n        percent = max(0.0, min(100.0, percent))\n        position = min(width - 1, round(percent * (width - 1) / 100))\n\n        frames = ["😮", "😶"]\n        offset = 0 if phase == "download" else 1\n        pacman = frames[int(time.monotonic() * 3 + offset) % 2]\n\n        return "━" * position + pacman + "·" * (width - position - 1)\n\n    def animate_download():\n        return download_frames[int(time.monotonic() * 3) % len(download_frames)]\n\n    def animate_upload_frame():\n        return upload_frames[int(time.monotonic() * 3) % len(upload_frames)]\n\n    def render_download():\n        try:\n            percent = float(\n                str(latest.get("percent", "0%")).replace("%", "").strip()\n            )\n        except (ValueError, TypeError):\n            percent = 0\n\n        percent = max(0, min(100, percent))\n\n        return (\n            f"📥 YouTube · {quality}p\\n\\n"\n            f"{make_bar(percent, phase="download")}  {percent:.1f}%\\n\\n"\n            f"⚡ {latest.get(\'speed\', \'расчёт...\')}\\n"\n            f"⏳ {latest.get(\'eta\', \'расчёт...\')}\\n"\n            f"📦 {latest.get(\'downloaded\', \'—\')} / {latest.get(\'total\', \'—\')}\\n\\n"\n            f"🟢 Скачивание {animate_download()}"\n        )\n\n    try:\n        await event.delete()\n        status = await event.respond(render_download())\n\n        task = asyncio.create_task(asyncio.to_thread(\n            download_youtube, url, quality, progress_queue\n        ))\n\n        last_edit = 0\n\n        while not task.done():\n            while True:\n                try:\n                    latest.update(progress_queue.get_nowait())\n                except queue.Empty:\n                    break\n\n            now = time.monotonic()\n\n            if now - last_edit >= 2:\n                try:\n                    await status.edit(render_download())\n                except Exception:\n                    pass\n                last_edit = now\n\n            await asyncio.sleep(0.5)\n\n        directory, filepath = await task\n\n        while True:\n            try:\n                latest.update(progress_queue.get_nowait())\n            except queue.Empty:\n                break\n\n        file_size = Path(filepath).stat().st_size\n        uploaded = 0\n        last_uploaded = 0\n        last_speed_time = time.monotonic()\n        speed = 0.0\n\n        def upload_progress(current, total):\n            nonlocal uploaded, last_uploaded, last_speed_time, speed\n\n            now = time.monotonic()\n            uploaded = current\n\n            elapsed = now - last_speed_time\n\n            if elapsed >= 1:\n                speed = max(0, current - last_uploaded) / elapsed\n                last_uploaded = current\n                last_speed_time = now\n\n        upload_state = {"done": False, "error": None}\n\n        async def animate_upload():\n            last_edit = 0\n\n            while not upload_state["done"]:\n                now = time.monotonic()\n                percent = uploaded * 100 / file_size if file_size else 0\n                speed_mb = speed / (1024 * 1024)\n\n                remaining = (\n                    (file_size - uploaded) / speed\n                    if speed > 0 else 0\n                )\n\n                eta = (\n                    time.strftime("%H:%M:%S", time.gmtime(remaining))\n                    if speed > 0 else "расчёт..."\n                )\n\n                message = (\n                    f"📤 YouTube · {quality}p\\n\\n"\n                    f"{make_bar(percent, phase="upload")}  {percent:.1f}%\\n\\n"\n                    f"⚡ {speed_mb:.2f} MB/s\\n"\n                    f"⏳ {eta}\\n"\n                    f"📦 {uploaded / 1048576:.1f} / {file_size / 1048576:.1f} MB\\n\\n"\n                    f"🔵 Отправка {animate_upload_frame()}"\n                )\n\n                if now - last_edit >= 2:\n                    try:\n                        await status.edit(message)\n                    except Exception:\n                        pass\n                    last_edit = now\n\n                await asyncio.sleep(0.5)\n\n        async def send_video():\n            try:\n                await client.send_file(\n                    event.chat_id,\n                    filepath,\n                    caption=f"📥 YouTube · {quality}p",\n                    supports_streaming=True,\n                    progress_callback=upload_progress\n                )\n            except Exception as error:\n                upload_state["error"] = error\n            finally:\n                upload_state["done"] = True\n\n        upload_task = asyncio.create_task(send_video())\n        animation_task = asyncio.create_task(animate_upload())\n\n        await upload_task\n\n        animation_task.cancel()\n        try:\n            await animation_task\n        except asyncio.CancelledError:\n            pass\n\n        if upload_state["error"]:\n            raise upload_state["error"]\n\n\n\n    except Exception as error:\n        message = str(error).replace("<", "").replace(">", "")\n        if status:\n            try:\n                await status.edit(f"❌ Ошибка:\\n{message[:1000]}")\n            except Exception:\n                await event.respond(f"❌ Ошибка:\\n{message[:1000]}")\n        else:\n            await event.respond(f"❌ Ошибка:\\n{message[:1000]}")\n\n    finally:\n        if directory:\n            shutil.rmtree(directory, ignore_errors=True)\n\n'
 
 def install_youtube_handler(client, download_youtube):
-    namespace = {
+    """Регистрирует команду /download."""
+
+    @client.on(events.NewMessage(
+        outgoing=True,
+        pattern=r"(?i)^/download(?:@\w+)?(?:\s|$)"
+    ))
+    async def handle_youtube_download(event):
+        import queue
+        import time
+
+        parts = (event.raw_text or "").strip().split(maxsplit=2)
+
+        if len(parts) != 3:
+            await event.reply(
+                "📥 Использование:\n/download 720 ссылка\n\n"
+                "Доступно: 360, 480, 720, 1080, 1440, 2160"
+            )
+            return
+
+        quality, url = parts[1], parts[2]
+
+        if quality not in {"360", "480", "720", "1080", "1440", "2160"}:
+            await event.reply("❌ Неподдерживаемое разрешение.")
+            return
+
+        status = None
+        directory = None
+        latest = {}
+        progress_queue = queue.Queue()
+        download_frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+        upload_frames = ["◐", "◓", "◑", "◒"]
+
+        def make_bar(percent, width=20, phase="download"):
+            percent = max(0.0, min(100.0, percent))
+            position = min(width - 1, round(percent * (width - 1) / 100))
+
+            frames = ["😮", "😶"]
+            offset = 0 if phase == "download" else 1
+            pacman = frames[int(time.monotonic() * 3 + offset) % 2]
+
+            return "━" * position + pacman + "·" * (width - position - 1)
+
+        def animate_download():
+            return download_frames[int(time.monotonic() * 3) % len(download_frames)]
+
+        def animate_upload_frame():
+            return upload_frames[int(time.monotonic() * 3) % len(upload_frames)]
+
+        def render_download():
+            try:
+                percent = float(
+                    str(latest.get("percent", "0%")).replace("%", "").strip()
+                )
+            except (ValueError, TypeError):
+                percent = 0
+
+            percent = max(0, min(100, percent))
+
+            return (
+                f"📥 YouTube · {quality}p\n\n"
+                f"{make_bar(percent, phase="download")}  {percent:.1f}%\n\n"
+                f"⚡ {latest.get('speed', 'расчёт...')}\n"
+                f"⏳ {latest.get('eta', 'расчёт...')}\n"
+                f"📦 {latest.get('downloaded', '—')} / {latest.get('total', '—')}\n\n"
+                f"🟢 Скачивание {animate_download()}"
+            )
+
+        try:
+            await event.delete()
+            status = await event.respond(render_download())
+
+            task = asyncio.create_task(asyncio.to_thread(
+                download_youtube, url, quality, progress_queue
+            ))
+
+            last_edit = 0
+
+            while not task.done():
+                while True:
+                    try:
+                        latest.update(progress_queue.get_nowait())
+                    except queue.Empty:
+                        break
+
+                now = time.monotonic()
+
+                if now - last_edit >= 2:
+                    try:
+                        await status.edit(render_download())
+                    except Exception:
+                        pass
+                    last_edit = now
+
+                await asyncio.sleep(0.5)
+
+            directory, filepath = await task
+
+            while True:
+                try:
+                    latest.update(progress_queue.get_nowait())
+                except queue.Empty:
+                    break
+
+            file_size = Path(filepath).stat().st_size
+            uploaded = 0
+            last_uploaded = 0
+            last_speed_time = time.monotonic()
+            speed = 0.0
+
+            def upload_progress(current, total):
+                nonlocal uploaded, last_uploaded, last_speed_time, speed
+
+                now = time.monotonic()
+                uploaded = current
+
+                elapsed = now - last_speed_time
+
+                if elapsed >= 1:
+                    speed = max(0, current - last_uploaded) / elapsed
+                    last_uploaded = current
+                    last_speed_time = now
+
+            upload_state = {"done": False, "error": None}
+
+            async def animate_upload():
+                last_edit = 0
+
+                while not upload_state["done"]:
+                    now = time.monotonic()
+                    percent = uploaded * 100 / file_size if file_size else 0
+                    speed_mb = speed / (1024 * 1024)
+
+                    remaining = (
+                        (file_size - uploaded) / speed
+                        if speed > 0 else 0
+                    )
+
+                    eta = (
+                        time.strftime("%H:%M:%S", time.gmtime(remaining))
+                        if speed > 0 else "расчёт..."
+                    )
+
+                    message = (
+                        f"📤 YouTube · {quality}p\n\n"
+                        f"{make_bar(percent, phase="upload")}  {percent:.1f}%\n\n"
+                        f"⚡ {speed_mb:.2f} MB/s\n"
+                        f"⏳ {eta}\n"
+                        f"📦 {uploaded / 1048576:.1f} / {file_size / 1048576:.1f} MB\n\n"
+                        f"🔵 Отправка {animate_upload_frame()}"
+                    )
+
+                    if now - last_edit >= 2:
+                        try:
+                            await status.edit(message)
+                        except Exception:
+                            pass
+                        last_edit = now
+
+                    await asyncio.sleep(0.5)
+
+            async def send_video():
+                try:
+                    await client.send_file(
+                        event.chat_id,
+                        filepath,
+                        caption=f"📥 YouTube · {quality}p",
+                        supports_streaming=True,
+                        progress_callback=upload_progress
+                    )
+                except Exception as error:
+                    upload_state["error"] = error
+                finally:
+                    upload_state["done"] = True
+
+            upload_task = asyncio.create_task(send_video())
+            animation_task = asyncio.create_task(animate_upload())
+
+            await upload_task
+
+            animation_task.cancel()
+            try:
+                await animation_task
+            except asyncio.CancelledError:
+                pass
+
+            if upload_state["error"]:
+                raise upload_state["error"]
+
+
+
+        except Exception as error:
+            message = str(error).replace("<", "").replace(">", "")
+            if status:
+                try:
+                    await status.edit(f"❌ Ошибка:\n{message[:1000]}")
+                except Exception:
+                    await event.respond(f"❌ Ошибка:\n{message[:1000]}")
+            else:
+                await event.respond(f"❌ Ошибка:\n{message[:1000]}")
+
+        finally:
+            if directory:
+                shutil.rmtree(directory, ignore_errors=True)
+
+    return {
         'client': client,
         'events': events,
         'asyncio': asyncio,
         'Path': Path,
         'shutil': shutil,
+        'handle_youtube_download': handle_youtube_download,
         'download_youtube': download_youtube,
     }
-    exec(compile(SOURCE, 'youtube_handler.py', 'exec'), namespace)
-    return namespace
