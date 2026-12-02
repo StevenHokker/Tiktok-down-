@@ -21,19 +21,25 @@ AUTH_START = 50          # стартовый авторитет (шкала 0..
 AUTH_MIN = 0
 AUTH_MAX = 100
 CLEAN_BONUS = 0.4        # + к авторитету за каждую честную оценку
-AUTH_WEIGHTS = (         # (авторитет не ниже, множитель оценки); иначе ×1
-    (90, 4),
-    (75, 3),
-    (60, 2),
+# Вес оценки = вес авторитета (0.5..1.5) × вес ранга оценщика
+AUTH_WEIGHT_MIN = 0.5    # при авторитете 0 (при 50 вес ×1.0)
+AUTH_WEIGHT_MAX = 1.5    # при авторитете 100
+RANK_WEIGHTS = (         # (баланс оценщика не ниже, множитель)
+    (100, 1.6), (50, 1.4), (30, 1.25), (15, 1.15), (5, 1.08), (1, 1.03),
+    (0, 1.0), (-4, 0.9), (-14, 0.75), (-29, 0.6), (-49, 0.45), (-99, 0.3),
 )
+RANK_WEIGHT_FLOOR = 0.2  # ниже последнего порога
+WEIGHT_MIN = 0.1
+WEIGHT_MAX = 3.0
 COOLDOWN_TIERS = (       # (авторитет ниже, кулдаун в сек); иначе VOTE_COOLDOWN
     (15, 120),
     (30, 60),
 )
 LABEL = "🎭 Накрутчик"
 LABEL_BELOW = 30         # метка, если авторитет ниже
-REP_PENALTY = 1          # штраф к репутации за каждую накрученную оценку
-FLAGGED_WEIGHT = 1       # вес накрученной оценки (0 — не засчитывать совсем)
+REP_PENALTY = 0          # (0 — не штрафовать репу оценщика)
+# штраф к репутации за каждую накрученную оценку
+FLAGGED_MULT = 0.25      # накрученная оценка весит столько от обычной (0 — не считать)
 AUTH_PENALTY_CAP = 10    # максимум штрафа к авторитету за одну оценку
 RECOVER_PER_HOUR = 0.5   # самовосстановление авторитета (до AUTH_START)
 RECOVER_QUIET_SEC = 2 * 3600  # сколько часов без нарушений до начала восстановления
@@ -224,7 +230,7 @@ def get_stats(chat_id, user_id):
             WHERE chat_id = ? AND target_id = ?
         """, (chat_id, user_id)).fetchone()
 
-        return row["positive"], row["negative"]
+        return round(row["positive"], 2), round(row["negative"], 2)
 
 
 def next_rank(balance):
@@ -241,12 +247,33 @@ def rank_icon(balance):
 
 # ── Авторитет ───────────────────────────────────────────
 
-def weight_for(score):
-    """Множитель оценки по авторитету: от ×1 до ×4."""
-    for threshold, weight in AUTH_WEIGHTS:
-        if score >= threshold:
-            return weight
-    return 1
+def rank_weight(balance):
+    for threshold, mult in RANK_WEIGHTS:
+        if balance >= threshold:
+            return mult
+    return RANK_WEIGHT_FLOOR
+
+
+def authority_weight(score):
+    score = max(AUTH_MIN, min(AUTH_MAX, score))
+    return AUTH_WEIGHT_MIN + (AUTH_WEIGHT_MAX - AUTH_WEIGHT_MIN) * score / AUTH_MAX
+
+
+def weight_for(score, balance=0):
+    """Вес оценки: авторитет × ранг оценщика."""
+    w = authority_weight(score) * rank_weight(balance)
+    return round(max(WEIGHT_MIN, min(WEIGHT_MAX, w)), 2)
+
+
+def balance_of(db, chat_id, user_id):
+    return db.execute("""
+        SELECT COALESCE(SUM(value * weight), 0) FROM vote_events
+        WHERE chat_id = ? AND target_id = ?
+    """, (chat_id, user_id)).fetchone()[0]
+
+
+def fnum(x):
+    return f"{round(x, 1):+g}"
 
 
 def cooldown_for(score):
@@ -464,7 +491,9 @@ def process_vote(db, chat_id, voter_id, target_id, value, now,
     flags = detect_cheating(
         db, chat_id, voter_id, target_id, value, now, cooldown
     )
-    weight = FLAGGED_WEIGHT if flags else weight_for(auth)
+    weight = weight_for(auth, balance_of(db, chat_id, voter_id))
+    if flags:
+        weight = round(weight * FLAGGED_MULT, 2)
 
     db.execute("""
         INSERT INTO vote_events(
@@ -490,12 +519,13 @@ def process_vote(db, chat_id, voter_id, target_id, value, now,
         result["penalty"] = penalty
 
         # Штраф к репутации оценщика — системная оценка (voter_id = 0).
-        db.execute("""
-            INSERT INTO vote_events(
-                chat_id, voter_id, target_id, value, created_at, weight, flagged
-            )
-            VALUES (?, 0, ?, -1, ?, ?, 0)
-        """, (chat_id, voter_id, now, REP_PENALTY))
+        if REP_PENALTY:
+            db.execute("""
+                INSERT INTO vote_events(
+                    chat_id, voter_id, target_id, value, created_at, weight, flagged
+                )
+                VALUES (?, 0, ?, -1, ?, ?, 0)
+            """, (chat_id, voter_id, now, REP_PENALTY))
 
         db.execute("""
             INSERT INTO profiles(chat_id, user_id, name)
@@ -646,7 +676,7 @@ def register_reputation(client):
                 await say(event, (
                     f"🎭 Подозрительная оценка от {voter_name}\n"
                     f"Причина: {reasons}\n"
-                    f"Штраф: −{REP_PENALTY} к репутации, "
+                    f"Вес оценки ×{FLAGGED_MULT:g} от обычного, "
                     f"авторитет −{result['penalty']} "
                     f"(теперь {round(result['authority'])})"
                 ), auto_delete=True)
@@ -655,7 +685,7 @@ def register_reputation(client):
             balance = positive - negative
             old_rank = get_rank(balance - value * weight)
             new_rank = get_rank(balance)
-            weight_line = f"⚖️ Вес оценки: ×{weight}\n" if weight > 1 else ""
+            weight_line = f"⚖️ Вес оценки: ×{weight:g}\n" if weight != 1 else ""
 
             if new_rank != old_rank:
                 # Смена ранга — пишем в чат всерьёз
@@ -665,8 +695,8 @@ def register_reputation(client):
                 )
                 await say(event, (
                     f"{title}\n"
-                    f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
-                    f"📊 Баланс: {balance:+d}\n"
+                    f"👍 Плюсов: {positive:g}  ·  👎 Минусов: {negative:g}\n"
+                    f"📊 Баланс: {fnum(balance)}\n"
                     f"{weight_line}"
                     f"✍️ Оценил: {voter_name}"
                 ))
@@ -682,8 +712,8 @@ def register_reputation(client):
                 event,
                 f"{arrow} {target_name} {word}\n"
                 f"Ранг: {new_rank}\n"
-                f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
-                f"📊 Баланс: {balance:+d}\n"
+                f"👍 Плюсов: {positive:g}  ·  👎 Минусов: {negative:g}\n"
+                f"📊 Баланс: {fnum(balance)}\n"
                 f"{weight_line}"
                 f"✍️ Оценил: {voter_name}",
                 auto_delete=True,
@@ -717,9 +747,12 @@ def register_reputation(client):
             f"👤 {name_with_label(name, auth)}",
             f"🏅 Ранг: {get_rank(balance)}",
             "",
-            f"📊 Баланс: {balance:+d}",
-            f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}",
-            f"🛡 Авторитет: {round(auth)}/100 (вес оценки ×{weight_for(auth)})",
+            f"📊 Баланс: {fnum(balance)}",
+            f"👍 Плюсов: {positive:g}  ·  👎 Минусов: {negative:g}",
+            f"🛡 Авторитет: {round(auth)}/100",
+            f"⚖️ Вес оценки: ×{weight_for(auth, balance):g} "
+            f"(авторитет ×{authority_weight(auth):.2f} · "
+            f"ранг ×{rank_weight(balance):g})",
         ]
 
         if cooldown_for(auth) > VOTE_COOLDOWN:
@@ -730,7 +763,7 @@ def register_reputation(client):
         upcoming = next_rank(balance)
         if upcoming:
             threshold, title = upcoming
-            lines.append(f"🎯 До ранга «{title}»: ещё {threshold - balance}")
+            lines.append(f"🎯 До ранга «{title}»: ещё {round(threshold - balance, 1):g}")
         else:
             lines.append("🏔 Выше только небо!")
 
@@ -782,7 +815,7 @@ def register_reputation(client):
             mark = MEDALS.get(position, f"{position}.")
             name = name_with_label(row["name"], scores[row["uid"]])
             lines.append(
-                f"{mark} {name} · {balance:+d} {rank_icon(balance)}"
+                f"{mark} {name} · {fnum(balance)} {rank_icon(balance)}"
             )
 
         if len(rows) > len(shown):
