@@ -31,6 +31,11 @@ RANK_WEIGHTS = (         # (баланс оценщика не ниже, мно�
 RANK_WEIGHT_FLOOR = 0.2  # ниже последнего порога
 WEIGHT_MIN = 0.1
 WEIGHT_MAX = 3.0
+IDLE_WEIGHTS = (         # (дней с последней оценки не больше, множитель)
+    (3, 1.0), (7, 0.95), (14, 0.9), (30, 0.8), (90, 0.7),
+)
+IDLE_WEIGHT_FLOOR = 0.6  # если не оценивал дольше 90 дней
+FIRST_VOTE_WEIGHT = 0.8  # самая первая оценка в чате
 COOLDOWN_TIERS = (       # (авторитет ниже, кулдаун в сек); иначе VOTE_COOLDOWN
     (15, 120),
     (30, 60),
@@ -259,9 +264,20 @@ def authority_weight(score):
     return AUTH_WEIGHT_MIN + (AUTH_WEIGHT_MAX - AUTH_WEIGHT_MIN) * score / AUTH_MAX
 
 
-def weight_for(score, balance=0):
-    """Вес оценки: авторитет × ранг оценщика."""
-    w = authority_weight(score) * rank_weight(balance)
+def idle_weight(last_at, now):
+    """Множитель за давность последней оценки оценщика."""
+    if last_at is None:
+        return FIRST_VOTE_WEIGHT
+    days = (now - last_at) / 86400
+    for limit, mult in IDLE_WEIGHTS:
+        if days <= limit:
+            return mult
+    return IDLE_WEIGHT_FLOOR
+
+
+def weight_for(score, balance=0, idle=1.0):
+    """Вес оценки: авторитет × ранг × давность последней оценки."""
+    w = authority_weight(score) * rank_weight(balance) * idle
     return round(max(WEIGHT_MIN, min(WEIGHT_MAX, w)), 2)
 
 
@@ -491,7 +507,8 @@ def process_vote(db, chat_id, voter_id, target_id, value, now,
     flags = detect_cheating(
         db, chat_id, voter_id, target_id, value, now, cooldown
     )
-    weight = weight_for(auth, balance_of(db, chat_id, voter_id))
+    idle = idle_weight(last["created_at"] if last else None, now)
+    weight = weight_for(auth, balance_of(db, chat_id, voter_id), idle)
     if flags:
         weight = round(weight * FLAGGED_MULT, 2)
 
@@ -742,6 +759,11 @@ def register_reputation(client):
 
         with connect() as db:
             auth = authority_now(db, event.chat_id, user.id, int(time.time()))
+            last_at = db.execute("""
+                SELECT MAX(created_at) FROM vote_events
+                WHERE chat_id = ? AND voter_id = ?
+            """, (event.chat_id, user.id)).fetchone()[0]
+        idle = idle_weight(last_at, int(time.time()))
 
         lines = [
             f"👤 {name_with_label(name, auth)}",
@@ -750,9 +772,10 @@ def register_reputation(client):
             f"📊 Баланс: {fnum(balance)}",
             f"👍 Плюсов: {positive:g}  ·  👎 Минусов: {negative:g}",
             f"🛡 Авторитет: {round(auth)}/100",
-            f"⚖️ Вес оценки: ×{weight_for(auth, balance):g} "
+            f"⚖️ Вес оценки: ×{weight_for(auth, balance, idle):g} "
             f"(авторитет ×{authority_weight(auth):.2f} · "
-            f"ранг ×{rank_weight(balance):g})",
+            f"ранг ×{rank_weight(balance):g} · "
+            f"активность ×{idle:g})",
         ]
 
         if cooldown_for(auth) > VOTE_COOLDOWN:
