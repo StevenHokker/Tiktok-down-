@@ -10,7 +10,6 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from telethon import events
-from telethon.utils import get_display_name
 from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 
 

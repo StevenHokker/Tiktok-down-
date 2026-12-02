@@ -8,7 +8,6 @@ import sys
 import time
 
 from pathlib import Path
-from typing import Any
 
 from .config import PROJECT_ROOT
 from .models import CheckResult, ComponentResult

@@ -1,4 +1,3 @@
-import random
 from telethon import events
 from внутренняя_кухня.randomizer import choice as randomizer_choice
 
