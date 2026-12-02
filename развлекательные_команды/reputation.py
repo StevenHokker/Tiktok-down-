@@ -31,10 +31,15 @@ RANK_WEIGHTS = (         # (баланс оценщика не ниже, мно�
 RANK_WEIGHT_FLOOR = 0.2  # ниже последнего порога
 WEIGHT_MIN = 0.1
 WEIGHT_MAX = 3.0
-IDLE_WEIGHTS = (         # (дней с последней оценки не больше, множитель)
-    (3, 1.0), (7, 0.95), (14, 0.9), (30, 0.8), (90, 0.7),
+IDLE_WEIGHTS = (         # (минут с последней оценки не больше, множитель)
+    (15, 1.0),           # до 15 минут
+    (60, 0.95),          # до часа
+    (180, 0.9),          # до 3 часов
+    (360, 0.85),         # до 6 часов
+    (720, 0.8),          # до 12 часов
+    (1440, 0.7),         # до суток
 )
-IDLE_WEIGHT_FLOOR = 0.6  # если не оценивал дольше 90 дней
+IDLE_WEIGHT_FLOOR = 0.6  # если не оценивал дольше суток
 FIRST_VOTE_WEIGHT = 0.8  # самая первая оценка в чате
 COOLDOWN_TIERS = (       # (авторитет ниже, кулдаун в сек); иначе VOTE_COOLDOWN
     (15, 120),
@@ -268,9 +273,9 @@ def idle_weight(last_at, now):
     """Множитель за давность последней оценки оценщика."""
     if last_at is None:
         return FIRST_VOTE_WEIGHT
-    days = (now - last_at) / 86400
+    minutes = (now - last_at) / 60
     for limit, mult in IDLE_WEIGHTS:
-        if days <= limit:
+        if minutes <= limit:
             return mult
     return IDLE_WEIGHT_FLOOR
 
