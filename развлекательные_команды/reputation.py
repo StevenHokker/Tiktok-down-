@@ -335,9 +335,8 @@ def register_reputation(client):
                 )
                 await say(event, (
                     f"{title}\n"
-                    f"\n"
-                    f"📊 Баланс: {balance:+d}\n"
                     f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
+                    f"📊 Баланс: {balance:+d}\n"
                     f"✍️ Оценил: {voter_name}"
                 ))
                 return
@@ -349,10 +348,10 @@ def register_reputation(client):
             word = "получил плюс" if value == 1 else "получил минус"
             await say(
                 event,
-                f"{arrow} {target_name} {word} — {new_rank}\n"
-                f"\n"
-                f"📊 Баланс: {balance:+d}\n"
+                f"{arrow} {target_name} {word}\n"
+                f"Ранг: {new_rank}\n"
                 f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
+                f"📊 Баланс: {balance:+d}\n"
                 f"✍️ Оценил: {voter_name}",
                 auto_delete=True,
             )
