@@ -15,61 +15,64 @@ from .models import CheckResult, ComponentResult
 
 
 def _load_test_modules():
-    """Загружает тестируемые модули без инициализации рабочей БД."""
+    """Загружает тестируемые модули с изолированной SQLite-базой."""
 
-    import sqlite3
+    global _TEST_DB_TEMP
 
     randomizer_name = "внутренняя_кухня.randomizer"
+
+    # Каталог остаётся доступным до завершения процесса тестирования.
+    previous_temp = globals().get("_TEST_DB_TEMP")
+    _TEST_DB_TEMP = tempfile.TemporaryDirectory(
+        prefix="project_core_bootstrap_"
+    )
+    directory = Path(_TEST_DB_TEMP.name)
+    bootstrap_db = directory / "bootstrap.sqlite3"
     randomizer = sys.modules.get(randomizer_name)
 
-    with tempfile.TemporaryDirectory(
-        prefix="project_core_bootstrap_"
-    ) as directory:
+    if randomizer is None:
+        original_connect = sqlite3.connect
 
-        bootstrap_db = Path(directory) / "bootstrap.sqlite3"
-
-        if randomizer is None:
-            original_connect = sqlite3.connect
-
-            def isolated_connect(database, *args, **kwargs):
-                try:
-                    candidate = Path(str(database))
-                    if candidate.name == "randomizer_state.sqlite3":
-                        database = str(bootstrap_db)
-                except (TypeError, ValueError):
-                    pass
-
-                return original_connect(database, *args, **kwargs)
-
+        def isolated_connect(database, *args, **kwargs):
             try:
-                sqlite3.connect = isolated_connect
-                randomizer = importlib.import_module(randomizer_name)
-            finally:
-                sqlite3.connect = original_connect
+                if Path(str(database)).name == "randomizer_state.sqlite3":
+                    database = str(bootstrap_db)
+            except (TypeError, ValueError):
+                pass
+            return original_connect(database, *args, **kwargs)
 
-        # Все дальнейшие обращения направляются во временные БД
-        # внутри конкретных тестов.
-        randomizer.DB_FILE = bootstrap_db
-        randomizer.LEGACY_FILE = Path(directory) / "missing.json"
+        try:
+            sqlite3.connect = isolated_connect
+            randomizer = importlib.import_module(randomizer_name)
+        finally:
+            sqlite3.connect = original_connect
 
-        modules = [
-            randomizer_name,
-            "развлекательные_команды.reputation",
-            "развлекательные_команды.court",
-            "развлекательные_команды.predictions",
-            "внутренняя_кухня.human_behavior",
-            "развлекательные_команды.warcrime",
-    "развлекательные_команды.fake_news",
+    randomizer.DB_FILE = bootstrap_db
+    randomizer.LEGACY_FILE = directory / "missing.json"
+    randomizer._init()
+
+    modules = [
+        randomizer_name,
+        "развлекательные_команды.reputation",
+        "развлекательные_команды.court",
+        "развлекательные_команды.predictions",
+        "внутренняя_кухня.human_behavior",
+        "развлекательные_команды.warcrime",
+        "развлекательные_команды.fake_news",
         "развлекательные_команды.pidor",
         "развлекательные_команды.treat",
-        ]
+    ]
 
+    try:
         for name in modules:
             if name not in sys.modules:
                 importlib.import_module(name)
+    except Exception:
+        _TEST_DB_TEMP.cleanup()
+        _TEST_DB_TEMP = previous_temp
+        raise
 
     return f"{len(modules)} модулей загружены; начальная SQLite-база изолирована"
-
 
 def _module(name):
     """Получает уже загруженный модуль, не импортируя его повторно."""
@@ -852,8 +855,8 @@ def _test_pidor():
             _run_async_isolated(handler(FakeEvent(client)))
             assert len(client.sent) == 4
             assert "уже выбран" in client.sent[-1][1]
-            pidor.__file__ = old_handler_file
         finally:
+            pidor.__file__ = old_handler_file
             pidor.asyncio.sleep = old_sleep
             randomizer.DB_FILE = old_db
 
