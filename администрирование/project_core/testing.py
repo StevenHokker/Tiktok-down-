@@ -770,11 +770,13 @@ def _test_pidor():
 
     old_file = pidor.__file__
     old_db = randomizer.DB_FILE
+    old_legacy = randomizer.LEGACY_FILE
 
     with tempfile.TemporaryDirectory(prefix="core_pidor_") as directory:
         try:
             pidor.__file__ = str(Path(directory) / "pidor.py")
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
+            randomizer.LEGACY_FILE = Path(directory) / "missing.json"
             randomizer._init()
             randomizer._init()
 
@@ -796,6 +798,7 @@ def _test_pidor():
         finally:
             pidor.__file__ = old_file
             randomizer.DB_FILE = old_db
+            randomizer.LEGACY_FILE = old_legacy
 
     class FakeClient:
         def __init__(self):
@@ -834,6 +837,7 @@ def _test_pidor():
             self.client = client
 
     old_db = randomizer.DB_FILE
+    old_legacy = randomizer.LEGACY_FILE
     old_sleep = pidor.asyncio.sleep
 
     async def instant_sleep(_):
@@ -844,6 +848,7 @@ def _test_pidor():
         try:
             pidor.__file__ = str(Path(directory) / "pidor.py")
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
+            randomizer.LEGACY_FILE = Path(directory) / "missing.json"
             randomizer._init()
             randomizer._init()
             pidor.asyncio.sleep = instant_sleep
@@ -863,6 +868,7 @@ def _test_pidor():
             pidor.__file__ = old_handler_file
             pidor.asyncio.sleep = old_sleep
             randomizer.DB_FILE = old_db
+            randomizer.LEGACY_FILE = old_legacy
 
     return "200+200 фраз, HTML, cooldown, фильтрация участников и обработчик проверены"
 
@@ -933,11 +939,13 @@ def _test_treat():
 
     old_user = treat.User
     old_db = randomizer.DB_FILE
+    old_legacy = randomizer.LEGACY_FILE
 
     with tempfile.TemporaryDirectory(prefix="core_treat_") as directory:
         try:
             treat.User = FakeUser
             randomizer.DB_FILE = Path(directory) / "randomizer.sqlite3"
+            randomizer.LEGACY_FILE = Path(directory) / "missing.json"
             randomizer._init()
             randomizer._init()
 
@@ -957,6 +965,7 @@ def _test_treat():
         finally:
             treat.User = old_user
             randomizer.DB_FILE = old_db
+            randomizer.LEGACY_FILE = old_legacy
 
     return "65 угощений, регистрация, выбор пользователя, HTML и ошибка поиска проверены"
 
