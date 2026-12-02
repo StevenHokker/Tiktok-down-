@@ -43,7 +43,6 @@ def download_youtube(url, height, progress_queue):
     command = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
-        "--extractor-args", "youtube:player_client=web_embedded",
         "--no-warnings",
         "--newline",
         "--progress",
@@ -61,10 +60,15 @@ def download_youtube(url, height, progress_queue):
         url
     ]
 
-    cookies_path = os.path.abspath("cookies.txt")
+    from pathlib import Path
+    cookies_path = Path(__file__).resolve().parents[2] / "cookies.txt"
 
-    if os.path.isfile(cookies_path):
-        command[3:3] = ["--cookies", cookies_path]
+    if cookies_path.is_file():
+        command[3:3] = ["--cookies", str(cookies_path)]
+    else:
+        command[3:3] = [
+            "--extractor-args", "youtube:player_client=web_embedded"
+        ]
 
     if shutil.which("node"):
         command[3:3] = ["--js-runtimes", "node"]
