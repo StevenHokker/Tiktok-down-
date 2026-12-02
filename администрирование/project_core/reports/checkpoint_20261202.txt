@@ -18,11 +18,7 @@ PROJECT CORE — CHECKPOINT
 10. Pidor
 11. Treat
 
-Резервная копия:
-tiktok_downloader_checkpoint_20261202_053437.tar.gz
 
-SHA-256:
-6aa2de74700a34d22ca7a3da2c450a1089c75540ceec056cb158e10021b14a81
 
 Примечание:
 Тестирование изолированное.
