@@ -15,18 +15,14 @@ from .models import CheckResult, ComponentResult
 
 
 def _load_test_modules():
-    """Загружает тестируемые модули с изолированной SQLite-базой."""
+    """Загружает тестовые модули с временной SQLite-базой."""
 
-    global _TEST_DB_TEMP
+    global _TEST_DB_TEMP, _TEST_RANDOMIZER_ORIGINAL_PATHS
 
     randomizer_name = "внутренняя_кухня.randomizer"
 
-    # Повторный вызов использует существующий каталог, пока он доступен.
     current_temp = globals().get("_TEST_DB_TEMP")
-    if (
-        current_temp is None
-        or not Path(current_temp.name).is_dir()
-    ):
+    if current_temp is None or not Path(current_temp.name).is_dir():
         current_temp = tempfile.TemporaryDirectory(
             prefix="project_core_bootstrap_"
         )
@@ -53,6 +49,14 @@ def _load_test_modules():
         finally:
             sqlite3.connect = original_connect
 
+    # Сохраняем исходные пути один раз на весь запуск тестов.
+    if globals().get("_TEST_RANDOMIZER_ORIGINAL_PATHS") is None:
+        _TEST_RANDOMIZER_ORIGINAL_PATHS = (
+            getattr(randomizer, "DB_FILE", None),
+            getattr(randomizer, "LEGACY_FILE", None),
+        )
+
+    # Тесты работают только с временной базой.
     randomizer.DB_FILE = bootstrap_db
     randomizer.LEGACY_FILE = directory / "missing.json"
     randomizer._init()
@@ -69,14 +73,14 @@ def _load_test_modules():
         "развлекательные_команды.treat",
     ]
 
-    try:
-        for name in modules:
-            if name not in sys.modules:
-                importlib.import_module(name)
-    except Exception:
-        raise
+    for name in modules:
+        if name not in sys.modules:
+            importlib.import_module(name)
 
-    return f"{len(modules)} модулей загружены; начальная SQLite-база изолирована"
+    return (
+        f"{len(modules)} модулей загружены; "
+        "SQLite изолирована на время тестирования"
+    )
 
 def _module(name):
     """Получает уже загруженный модуль, не импортируя его повторно."""
@@ -1140,51 +1144,84 @@ async def run_testing(context=None) -> ComponentResult:
     """Изолированные логические тесты Project Core."""
 
     started = time.monotonic()
-
     checks = []
     errors = []
 
-    _run_test(
-        "Isolated module loading",
-        _load_test_modules,
-        checks,
-        errors,
-    )
+    try:
+        _run_test(
+            "Isolated module loading",
+            _load_test_modules,
+            checks,
+            errors,
+        )
 
-    tests = [
-        ("Reputation", _test_reputation),
-        ("Court", _test_court),
-        ("Randomizer", _test_randomizer),
-        ("Predictions", _test_predictions),
-        ("Human Behavior", _test_human_behavior),
-        ("Warcrime", _test_warcrime),
-    ("Fake News", _test_fake_news),
-        ("Pidor", _test_pidor),
-        ("Core", _test_core),
-        ("Models", _test_models),
-        ("Bootstrap", _test_bootstrap),
-        ("Treat", _test_treat),
-    ]
+        # При ошибке загрузки зависимые тесты запускать нельзя.
+        if errors:
+            passed = sum(check.status == "ok" for check in checks)
+            failed = sum(check.status == "error" for check in checks)
 
-    for name, function in tests:
-        _run_test(name, function, checks, errors)
+            return ComponentResult(
+                component="testing",
+                status="error",
+                duration=time.monotonic() - started,
+                checks=checks,
+                errors=errors,
+                warnings=[],
+                metadata={
+                    "total": len(checks),
+                    "passed": passed,
+                    "failed": failed,
+                    "isolated": False,
+                },
+            )
 
-    passed = sum(check.status == "ok" for check in checks)
-    failed = sum(check.status == "error" for check in checks)
+        tests = [
+            ("Reputation", _test_reputation),
+            ("Court", _test_court),
+            ("Randomizer", _test_randomizer),
+            ("Predictions", _test_predictions),
+            ("Human Behavior", _test_human_behavior),
+            ("Warcrime", _test_warcrime),
+            ("Fake News", _test_fake_news),
+            ("Pidor", _test_pidor),
+            ("Core", _test_core),
+            ("Models", _test_models),
+            ("Bootstrap", _test_bootstrap),
+            ("Treat", _test_treat),
+        ]
 
-    status = "error" if failed else "ok"
+        for name, function in tests:
+            _run_test(name, function, checks, errors)
 
-    return ComponentResult(
-        component="testing",
-        status=status,
-        duration=time.monotonic() - started,
-        checks=checks,
-        errors=errors,
-        warnings=[],
-        metadata={
-            "total": len(checks),
-            "passed": passed,
-            "failed": failed,
-            "isolated": True,
-        },
-    )
+        passed = sum(check.status == "ok" for check in checks)
+        failed = sum(check.status == "error" for check in checks)
+
+        return ComponentResult(
+            component="testing",
+            status="error" if failed else "ok",
+            duration=time.monotonic() - started,
+            checks=checks,
+            errors=errors,
+            warnings=[],
+            metadata={
+                "total": len(checks),
+                "passed": passed,
+                "failed": failed,
+                "isolated": True,
+            },
+        )
+
+    finally:
+        # Восстанавливаем пути даже при исключении или раннем возврате.
+        saved_paths = globals().pop(
+            "_TEST_RANDOMIZER_ORIGINAL_PATHS", None
+        )
+        randomizer = sys.modules.get("внутренняя_кухня.randomizer")
+
+        if saved_paths is not None and randomizer is not None:
+            old_db, old_legacy = saved_paths
+
+            if old_db is not None:
+                randomizer.DB_FILE = old_db
+            if old_legacy is not None:
+                randomizer.LEGACY_FILE = old_legacy
