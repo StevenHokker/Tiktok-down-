@@ -159,17 +159,30 @@ def rank_icon(balance):
     return get_rank(balance).split(" ", 1)[0]
 
 
-async def react(event, emoji):
-    """Ставит реакцию на сообщение. True, если получилось."""
+async def react(event, emoji, msg_id=None):
+    """Ставит реакцию на сообщение (по умолчанию на текущее). True, если вышло."""
     try:
         await event.client(SendReactionRequest(
             peer=event.chat_id,
-            msg_id=event.id,
+            msg_id=msg_id or event.id,
             reaction=[ReactionEmoji(emoticon=emoji)],
         ))
         return True
     except Exception:
         return False
+
+
+_ME = {}
+
+
+async def my_user(client):
+    """Аккаунт владельца бота (кэшируется)."""
+    if "user" not in _ME:
+        try:
+            _ME["user"] = await client.get_me()
+        except Exception:
+            _ME["user"] = None
+    return _ME["user"]
 
 
 async def delete_later(message, delay=AUTO_DELETE_SEC):
@@ -203,17 +216,32 @@ def register_reputation(client):
 
         reply = await event.get_reply_message()
 
-        if reply is None or reply.sender_id is None:
+        if reply is None:
             return
 
-        voter_id = event.sender_id
-        target_id = reply.sender_id
+        me = await my_user(event.client)
+        my_id = getattr(me, "id", None)
 
-        if voter_id is None or voter_id == target_id:
+        # Сообщения владельца бота иногда приходят без sender_id —
+        # определяем его по флагу «исходящее».
+        voter_id = event.sender_id
+        if voter_id is None and getattr(event, "out", False):
+            voter_id = my_id
+
+        target_id = reply.sender_id
+        if target_id is None and getattr(reply, "out", False):
+            target_id = my_id
+
+        if voter_id is None or target_id is None or voter_id == target_id:
             return
 
         voter = await event.get_sender()
         target = await reply.get_sender()
+
+        if not voter and voter_id == my_id:
+            voter = me
+        if not target and target_id == my_id:
+            target = me
 
         if not voter or not target:
             return
@@ -225,6 +253,7 @@ def register_reputation(client):
         now = int(time.time())
         chat_id = event.chat_id
         target_name = getattr(target, "first_name", None) or "Пользователь"
+        voter_name = getattr(voter, "first_name", None) or "Пользователь"
 
         refusal = None  # эмодзи-реакция вместо текстового отказа
 
@@ -269,7 +298,7 @@ def register_reputation(client):
                     """, (chat_id, target_id, target_name))
 
             if refusal:
-                # Отказ — молча, только реакцией (если чат её разрешает)
+                # Отказ — молча, только реакцией на сообщение с «+»/«-»
                 await react(event, refusal)
                 return
 
@@ -281,15 +310,24 @@ def register_reputation(client):
             if new_rank != old_rank:
                 # Единственный случай, когда пишем в чат всерьёз: смена ранга
                 phrases = RANK_UP if value == 1 else RANK_DOWN
-                await say(event, random.choice(phrases).format(
+                title = random.choice(phrases).format(
                     name=target_name, rank=new_rank
-                ) + f"\n📊 {balance:+d}  (👍 {positive} · 👎 {negative})")
-                await react(event, "👍" if value == 1 else "👎")
+                )
+                await say(event, (
+                    f"{title}\n"
+                    f"\n"
+                    f"📊 Баланс: {balance:+d}\n"
+                    f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
+                    f"✍️ Оценил: {voter_name}"
+                ))
+                await react(event, "👍" if value == 1 else "👎", msg_id=reply.id)
                 return
 
-            # Обычная оценка: тихая реакция, а если реакции недоступны —
-            # короткая строка, которая сама удалится.
-            if not await react(event, "👍" if value == 1 else "👎"):
+            # Обычная оценка: тихая реакция на сообщение, за которое
+            # поставили оценку. Если реакции недоступны — короткая строка,
+            # которая сама удалится.
+            if not await react(event, "👍" if value == 1 else "👎",
+                               msg_id=reply.id):
                 arrow = "🟢" if value == 1 else "🔴"
                 await say(
                     event,
@@ -309,6 +347,9 @@ def register_reputation(client):
         user = await reply.get_sender() if reply else await event.get_sender()
 
         if not user:
+            user = await my_user(event.client)
+
+        if not user:
             return
 
         positive, negative = get_stats(event.chat_id, user.id)
@@ -316,14 +357,18 @@ def register_reputation(client):
         name = getattr(user, "first_name", None) or "Пользователь"
 
         lines = [
-            f"{name} — {get_rank(balance)}",
-            f"📊 {balance:+d}   (👍 {positive} · 👎 {negative})",
+            f"👤 {name}",
+            f"🏅 Ранг: {get_rank(balance)}",
+            "",
+            f"📊 Баланс: {balance:+d}",
+            f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}",
+            "",
         ]
 
         upcoming = next_rank(balance)
         if upcoming:
             threshold, title = upcoming
-            lines.append(f"🎯 До «{title}»: ещё {threshold - balance}")
+            lines.append(f"🎯 До ранга «{title}»: ещё {threshold - balance}")
         else:
             lines.append("🏔 Выше только небо!")
 
