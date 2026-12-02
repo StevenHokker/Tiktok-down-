@@ -1,0 +1,4 @@
+telethon==1.46.0
+requests==2.34.2
+beautifulsoup4==4.15.0
+yt-dlp==2026.11.23
