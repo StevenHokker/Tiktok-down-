@@ -161,31 +161,28 @@ new_control = '''    async def prepare_game(chat_id, lobby):
 text = text[:start] + new_control + text[end:]
 
 # После вступления третьего игрока автоматически распределяем роли
-join_marker_text = '''        await send(
-            event.chat_id,
-            f"✅ {user.first_name or 'Игрок'} присоединился.\\\\n"
-            f"Участников: {len(lobby['players'])}/3"
-        )
-'''
-
-if text.count(join_marker_text) != 1:
-    raise RuntimeError(
-        "Не удалось найти конец обработчика /войти. "
-        "Файл не будет изменён."
-    )
-
-text = text.replace(
-    join_marker_text,
-    join_marker_text + '''
-        if len(lobby["players"]) == 3:
-            await send(
-                event.chat_id,
-                "✅ Все три места заняты. Распределяю роли..."
-            )
-            await prepare_game(event.chat_id, lobby)
-''',
-    1
+private_marker = (
+    '    @client.on(events.NewMessage(\n'
+    '        incoming=True,\n'
+    '        func=lambda e: e.is_private'
 )
+
+if text.count(private_marker) != 1:
+    raise RuntimeError("Не найден обработчик личных сообщений.")
+
+idx = text.index(private_marker)
+
+join_code = (
+    '        if len(lobby["players"]) == 3:\n'
+    '            await send(\n'
+    '                event.chat_id,\n'
+    '                "✅ Все три места заняты. Распределяю роли..."\n'
+    '            )\n'
+    '            await prepare_game(event.chat_id, lobby)\n\n'
+)
+
+text = text[:idx] + join_code + text[idx:]
+print("[OK] Автоматический переход после третьего участника")
 
 # Записываем файл и проверяем синтаксис
 path.write_text(text, encoding="utf-8")

@@ -67,3 +67,61 @@ __pycache__/
 .human_unification_*/
 .human_path_backup_*/
 .human_unification_backup_*/
+
+# Downloaded media
+/downloads/
+
+# Accidental pager output
+/e
+
+# ===== PRIVATE DATA =====
+.env
+.env.*
+!.env.example
+config.py
+*.session
+*.session-*
+*credentials*
+*client_secret*
+token.json
+tokens.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# ===== LOCAL DATABASES AND LOGS =====
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
+*.jsonl
+
+# ===== BACKUPS =====
+backups/
+backup/
+*_backup_*
+*_before_*
+*.bak
+*.backup
+*.old
+*.orig
+*.rej
+*~
+
+# ===== AUTOGIT AND AUTOPUSH =====
+autogit/
+autogit.*
+.autogit*
+autopush/
+autopush.*
+.autopush*
+
+# ===== LOCAL DATA =====
+downloads/
+.cache/
+__pycache__/
+*.pyc

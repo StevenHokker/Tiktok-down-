@@ -1,0 +1,30 @@
+PROJECT CORE — CHECKPOINT
+Дата: 02.12.2026
+
+Статус последнего тестирования: OK
+Всего проверок: 11
+Ошибок: 0
+
+Проверенные компоненты:
+1. Isolated module loading
+2. Reputation
+3. Court
+4. Randomizer
+5. Predictions
+6. Human Behavior
+7. Warcrime
+8. Fake News
+9. Paradox
+10. Pidor
+11. Treat
+
+Резервная копия:
+tiktok_downloader_checkpoint_20261202_053437.tar.gz
+
+SHA-256:
+6aa2de74700a34d22ca7a3da2c450a1089c75540ceec056cb158e10021b14a81
+
+Примечание:
+Тестирование изолированное.
+Реальный Telegram-клиент не проверялся.
+main.py не изменялся в ходе добавления тестов Pidor и Treat.

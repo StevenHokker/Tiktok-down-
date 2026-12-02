@@ -78,6 +78,11 @@ install_human_behavior(client)
 from message_diagnostics import install_message_diagnostics
 install_message_diagnostics(client)
 
+
+# Автоматическое обнаружение модулей и диагностических данных.
+from администрирование.project_discovery import register_discovery
+register_discovery(client, _original_add_event_handler, is_owner_event)
+
 async def main():
     global OWNER_ID, START_TIME
     START_TIME = time.monotonic()
