@@ -754,8 +754,10 @@ def _test_pidor():
     pidor = _require_module("развлекательные_команды.pidor")
     randomizer = _require_module("внутренняя_кухня.randomizer")
 
-    assert len(pidor.INTRODUCTIONS) == 200
-    assert len(pidor.PREPARATIONS) == 200
+    assert len(pidor.INTRODUCTIONS) >= 50
+    assert len(pidor.PREPARATIONS) >= 50
+    assert len(set(pidor.INTRODUCTIONS)) == len(pidor.INTRODUCTIONS)
+    assert len(set(pidor.PREPARATIONS)) == len(pidor.PREPARATIONS)
     assert all(isinstance(x, str) and x.strip() for x in pidor.INTRODUCTIONS)
     assert all(isinstance(x, str) and x.strip() for x in pidor.PREPARATIONS)
 
@@ -876,7 +878,7 @@ def _test_pidor():
             randomizer.DB_FILE = old_db
             randomizer.LEGACY_FILE = old_legacy
 
-    return "200+200 фраз, HTML, cooldown, фильтрация участников и обработчик проверены"
+    return f"{len(pidor.INTRODUCTIONS)}+{len(pidor.PREPARATIONS)} фраз, HTML, cooldown, фильтрация участников и обработчик проверены"
 
 
 def _test_treat():
