@@ -234,16 +234,12 @@ def _test_treat():
 source = source.replace(marker, tests + marker, 1)
 
 source = source.replace(
-    '"развлекательные_команды.paradox",',
-    '"развлекательные_команды.paradox",\n'
     '        "развлекательные_команды.pidor",\n'
     '        "развлекательные_команды.treat",',
     1,
 )
 
 source = source.replace(
-    '("Paradox", _test_paradox),',
-    '("Paradox", _test_paradox),\n'
     '        ("Pidor", _test_pidor),\n'
     '        ("Treat", _test_treat),',
     1,

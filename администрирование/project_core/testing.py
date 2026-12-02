@@ -60,7 +60,6 @@ def _load_test_modules():
             "внутренняя_кухня.human_behavior",
             "развлекательные_команды.warcrime",
     "развлекательные_команды.fake_news",
-    "развлекательные_команды.paradox",
         "развлекательные_команды.pidor",
         "развлекательные_команды.treat",
         ]
@@ -708,147 +707,6 @@ def _test_fake_news():
 
 
 
-def _test_paradox():
-    """Проверяет игровую логику Paradox без запуска Telegram-игры."""
-
-    paradox = _require_module(
-        "развлекательные_команды.paradox"
-    )
-
-    # Проверяем роли.
-    if len(paradox.ROLES) != 3:
-        raise AssertionError("Ожидалось ровно три игровые роли")
-
-    if len(set(paradox.ROLES)) != 3:
-        raise AssertionError("Обнаружены повторяющиеся роли")
-
-    expected_roles = {"Программист", "Архиватор", "Пилот"}
-    if set(paradox.ROLES) != expected_roles:
-        raise AssertionError("Набор игровых ролей изменился")
-
-    # Проверяем цвета.
-    expected_colors = {"красный", "синий", "зелёный", "жёлтый"}
-    if set(paradox.COLORS) != expected_colors:
-        raise AssertionError("Набор цветов неполный или изменён")
-
-    if any(not value for value in paradox.COLORS.values()):
-        raise AssertionError("Обнаружен пустой цветовой символ")
-
-    # Проверяем математические задания.
-    tasks = paradox.generate_math_tasks()
-
-    if not isinstance(tasks, list) or len(tasks) != 5:
-        raise AssertionError("Генератор должен выдавать пять заданий")
-
-    for expression, expected in tasks:
-        normalized = (
-            expression
-            .replace("×", "*")
-            .replace("÷", "/")
-        )
-
-        actual = eval(
-            normalized,
-            {"__builtins__": {}},
-            {},
-        )
-
-        if actual != expected:
-            raise AssertionError(
-                f"Неверный ответ для {expression}: "
-                f"получено {expected}, ожидалось {actual}"
-            )
-
-    # Проверяем шифр на всех секретных словах.
-    if not paradox.CIPHER_WORDS:
-        raise AssertionError("Список секретных слов пуст")
-
-    for word in paradox.CIPHER_WORDS:
-        encrypted = paradox.shift_text(word, 3)
-        decrypted = paradox.shift_text(encrypted, -3)
-
-        if decrypted != word:
-            raise AssertionError(
-                f"Ошибка обратного шифрования слова {word}"
-            )
-
-    # Проверяем поиск игроков по ролям.
-    sample_game = {
-        "players": {
-            101: "Программист",
-            202: "Архиватор",
-            303: "Пилот",
-        }
-    }
-
-    for user_id, role in sample_game["players"].items():
-        if paradox.get_player(sample_game, role) != user_id:
-            raise AssertionError(
-                f"Не найден игрок с ролью {role}"
-            )
-
-    if paradox.get_player(sample_game, "Неизвестная роль") is not None:
-        raise AssertionError("Для неизвестной роли найден игрок")
-
-    # Проверяем is_active_player на отдельном игровом состоянии.
-    original_games = paradox.GAMES
-
-    try:
-        paradox.GAMES = {
-            900001: {
-                "active": True,
-                "players": sample_game["players"],
-            }
-        }
-
-        for user_id in sample_game["players"]:
-            if not paradox.is_active_player(user_id):
-                raise AssertionError(
-                    f"Активный игрок {user_id} не распознан"
-                )
-
-        if paradox.is_active_player(999999):
-            raise AssertionError("Посторонний распознан как игрок")
-
-        if paradox.is_active_player(None):
-            raise AssertionError("None распознан как игрок")
-
-        paradox.GAMES[900001]["active"] = False
-
-        if paradox.is_active_player(101):
-            raise AssertionError("Завершённая игра считается активной")
-
-    finally:
-        paradox.GAMES = original_games
-
-    # Проверяем регистрацию обработчиков через изолированный клиент.
-    class FakeClient:
-        def __init__(self):
-            self.handlers = []
-
-        def on(self, event):
-            def decorator(handler):
-                self.handlers.append((event, handler))
-                return handler
-            return decorator
-
-    client = FakeClient()
-    paradox.register_paradox(client)
-
-    if len(client.handlers) != 3:
-        raise AssertionError(
-            f"Ожидалось три обработчика, получено: {len(client.handlers)}"
-        )
-
-    if any(not callable(handler) for _, handler in client.handlers):
-        raise AssertionError("Обнаружен некорректный обработчик")
-
-    return (
-        f"Ролей: {len(paradox.ROLES)}; "
-        f"математических заданий: {len(tasks)}; "
-        f"слов шифра: {len(paradox.CIPHER_WORDS)}; "
-        "игровые функции и три обработчика проверены"
-    )
 
 
 
@@ -1282,7 +1140,6 @@ async def run_testing(context=None) -> ComponentResult:
         ("Human Behavior", _test_human_behavior),
         ("Warcrime", _test_warcrime),
     ("Fake News", _test_fake_news),
-        ("Paradox", _test_paradox),
         ("Pidor", _test_pidor),
         ("Core", _test_core),
         ("Models", _test_models),

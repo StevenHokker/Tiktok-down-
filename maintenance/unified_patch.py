@@ -5,15 +5,6 @@ from datetime import datetime
 ROOT = Path(__file__).resolve().parent.parent
 
 TARGETS = {
-    "Paradox": (
-        "развлекательные_команды/paradox.py",
-        [
-            "ready_players",
-            "CIPHER_WORDS",
-            "cipher_word",
-            'game["stage"] = "archivist"',
-        ],
-    ),
     "Security": (
         "администрирование/project_core/security.py",
         [

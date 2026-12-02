@@ -41,9 +41,7 @@ register_reputation(client)
 from развлекательные_команды.treat import register_treat
 register_treat(client)
 from развлекательные_команды.fake_news import register_fake_news
-from развлекательные_команды.paradox import register_paradox
 register_fake_news(client)
-register_paradox(client)
 
 from рабочие_команды.tiktok.handler import install_tiktok_handler
 _tiktok_runtime = install_tiktok_handler(client, download_video, download_photos)

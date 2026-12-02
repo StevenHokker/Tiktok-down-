@@ -1,6 +1,5 @@
 PROJECT MAINTENANCE
 
-patches/paradox - исправления Paradox
 patches/security - исправления безопасности
 patches/pidor - исправления обработчиков Pidor
 patches/tests - тесты и исправления тестовой системы

@@ -6,28 +6,7 @@ import sys
 
 ROOT = Path.cwd()
 
-GROUPS = {
-    "paradox": (
-        "развлекательные_команды/paradox.py",
-        ROOT / "maintenance/patches/paradox"
-    ),
-    "security": (
-        "администрирование/project_core/security.py",
-        ROOT / "maintenance/patches/security"
-    ),
-    "testing": (
-        "администрирование/project_core/testing.py",
-        ROOT / "maintenance/patches/pidor"
-    ),
-}
-
-GROUPS["testing"] = (
-    GROUPS["testing"][0],
-    ROOT / "maintenance/patches/pidor"
-)
-
 patch_dirs = [
-    ROOT / "maintenance/patches/paradox",
     ROOT / "maintenance/patches/security",
     ROOT / "maintenance/patches/pidor",
     ROOT / "maintenance/patches/tests",
@@ -47,8 +26,6 @@ with tempfile.TemporaryDirectory(prefix="patch_matrix_") as temp:
 
             if patch.name.startswith("add_"):
                 target = "администрирование/project_core/testing.py"
-            elif "paradox" in patch.name:
-                target = "развлекательные_команды/paradox.py"
             elif "security" in patch.name:
                 target = "администрирование/project_core/security.py"
             else:
