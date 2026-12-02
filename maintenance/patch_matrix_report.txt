@@ -1,0 +1,17 @@
+REJECTED     fix_paradox_output.py
+REJECTED     patch_paradox.py
+REJECTED     patch_paradox_auto_transfer.py
+APPLICABLE   patch_paradox_instructions.py
+APPLICABLE   patch_paradox_lobby.py
+REJECTED     patch_paradox_sequence.py
+REJECTED     patch_paradox_sequence_v2.py
+REJECTED     patch_paradox_sequence_v3.py
+REJECTED     patch_paradox_timers.py
+APPLICABLE   patch_security.py
+REJECTED     patch_security_runtime.py
+REJECTED     fix_pidor_handler_db.py
+REJECTED     fix_pidor_isolation.py
+REJECTED     fix_pidor_treat_async.py
+REJECTED     add_core_tests.py
+REJECTED     add_pidor_treat_tests.py
+APPLICABLE   fix_randomizer_test_db.py
