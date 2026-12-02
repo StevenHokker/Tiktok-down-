@@ -195,7 +195,7 @@ async def delete_later(message, delay=AUTO_DELETE_SEC):
 
 async def say(event, text, auto_delete=False):
     message = await event.client.send_human_message(
-        event.chat_id, text, reply_to=event.id
+        event.chat_id, text, reply_to=event.id, fast=True
     )
 
     if auto_delete and message is not None and hasattr(message, "delete"):
@@ -279,7 +279,7 @@ def register_reputation(client):
                     left = VOTE_COOLDOWN - (now - last["created_at"])
                     refusal = (
                         f"⏳ Не так быстро!\n\n"
-                        f"Этому человеку можно снова через {left} сек."
+                        f"Этого человека можно оценить снова через {left} сек."
                     )
 
                 if not refusal:
@@ -318,6 +318,10 @@ def register_reputation(client):
 
             print(f"[rep] {voter_name} -> {target_name}: {text}")
 
+            asyncio.create_task(react(
+                event, "👍" if value == 1 else "👎", msg_id=reply.id
+            ))
+
             positive, negative = get_stats(chat_id, target_id)
             balance = positive - negative
             old_rank = get_rank(balance - value)
@@ -336,14 +340,11 @@ def register_reputation(client):
                     f"👍 Плюсов: {positive}  ·  👎 Минусов: {negative}\n"
                     f"✍️ Оценил: {voter_name}"
                 ))
-                await react(event, "👍" if value == 1 else "👎", msg_id=reply.id)
                 return
 
             # Обычная оценка: тихая реакция на сообщение, за которое
             # поставили оценку. Если реакции недоступны — короткая строка,
             # которая сама удалится.
-            await react(event, "👍" if value == 1 else "👎", msg_id=reply.id)
-
             arrow = "🟢" if value == 1 else "🔴"
             await say(
                 event,
