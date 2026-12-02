@@ -1138,6 +1138,124 @@ def _test_bootstrap():
     return "Все шесть компонентов зарегистрированы; обработчики соответствуют конфигурации"
 
 
+def _extract_commands(pattern):
+    """Какие команды увидят права доступа в шаблоне."""
+    import re
+
+    found = set()
+    name_re = r"^([A-Za-zА-Яа-яЁё0-9_]+)"
+
+    for match in re.finditer("/", pattern):
+        tail = pattern[match.end():]
+
+        if tail.startswith("(?:"):
+            offset = 3
+        elif tail.startswith("(") and not tail.startswith("(?"):
+            offset = 1
+        else:
+            offset = None
+
+        if offset is not None:
+            closing = tail.find(")")
+
+            if closing == -1:
+                continue
+
+            for part in tail[offset:closing].split("|"):
+                found_name = re.match(name_re, part)
+
+                if found_name:
+                    found.add("/" + found_name.group(1).lower())
+        else:
+            found_name = re.match(name_re, tail)
+
+            if found_name:
+                found.add("/" + found_name.group(1).lower())
+
+    return found
+
+
+def _test_auto_modules():
+    """Автопроверка: каждый модуль команд подключён, команды видны в /cmdrights."""
+    import ast
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+
+    main_tree = ast.parse((root / "main.py").read_text(encoding="utf-8"))
+    main_calls = {
+        node.func.id
+        for node in ast.walk(main_tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+
+    problems = []
+    modules = 0
+    functions = 0
+    commands = set()
+    command_start = re.compile(r"^(?:\(\?i\))?\^?/")
+
+    for path in sorted((root / "развлекательные_команды").glob("*.py")):
+        if path.name.startswith("__"):
+            continue
+
+        modules += 1
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        register_functions = [
+            node for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("register_")
+        ]
+
+        if not register_functions:
+            problems.append(f"{path.name}: нет функции register_*")
+            continue
+
+        for function in register_functions:
+            functions += 1
+
+            if function.name not in main_calls:
+                problems.append(
+                    f"{path.name}: {function.name} не подключена в main.py"
+                )
+
+            for node in ast.walk(function):
+                if not (isinstance(node, ast.keyword) and node.arg == "pattern"):
+                    continue
+
+                if not (
+                    isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                ):
+                    continue
+
+                pattern = node.value.value
+
+                try:
+                    re.compile(pattern)
+                except re.error as exc:
+                    problems.append(f"{path.name}: плохой шаблон ({exc})")
+                    continue
+
+                if command_start.match(pattern):
+                    found = _extract_commands(pattern)
+
+                    if not found:
+                        problems.append(
+                            f"{path.name}: команда в шаблоне не видна "
+                            f"в /cmdrights: {pattern[:40]}"
+                        )
+
+                    commands.update(found)
+
+    assert not problems, "; ".join(problems)
+
+    return (
+        f"Модулей: {modules}; функций регистрации: {functions}; "
+        f"команд обнаружено: {len(commands)}; проблем: 0"
+    )
+
+
 async def run_testing(context=None) -> ComponentResult:
     """Изолированные логические тесты Project Core."""
 
@@ -1186,6 +1304,7 @@ async def run_testing(context=None) -> ComponentResult:
             ("Models", _test_models),
             ("Bootstrap", _test_bootstrap),
             ("Treat", _test_treat),
+            ("Auto modules", _test_auto_modules),
         ]
 
         for name, function in tests:
