@@ -164,9 +164,22 @@ def claim_pidor_day(chat_id):
         ).fetchone()
 
         if row:
-            remaining = 86400 - (now - row[0])
+            # Новый «день» пидора начинается в 10:00 по Москве (UTC+3),
+            # а не через 24 часа после последнего запуска.
+            from datetime import datetime, timedelta, timezone
 
-            if remaining > 0:
+            msk = timezone(timedelta(hours=3))
+            now_msk = datetime.fromtimestamp(now, msk)
+            boundary = now_msk.replace(
+                hour=10, minute=0, second=0, microsecond=0
+            )
+            if now_msk < boundary:
+                boundary -= timedelta(days=1)
+
+            if row[0] >= int(boundary.timestamp()):
+                remaining = int(
+                    (boundary + timedelta(days=1)).timestamp()
+                ) - now
                 conn.rollback()
                 return False, remaining
 
