@@ -2,7 +2,7 @@ from pathlib import Path
 import ast
 from collections import defaultdict
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 PATCH_DIR = ROOT / "maintenance/patches"
 REPORT = ROOT / "maintenance/patch_unification_audit.txt"
 

@@ -73,7 +73,7 @@ register_command_logging(client, _original_add_event_handler, is_owner_event)
 from внутренняя_кухня.human_behavior import install_human_behavior
 install_human_behavior(client)
 
-from message_diagnostics import install_message_diagnostics
+from администрирование.message_diagnostics import install_message_diagnostics
 install_message_diagnostics(client)
 
 
