@@ -4,6 +4,7 @@ import unicodedata
 import json
 import os
 import asyncio
+import random
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -387,7 +388,7 @@ def register_court(client):
 
             article = await asyncio.to_thread(load_case)
 
-            guilty = no_repeat_choice("court.verdict", [True, False], event.chat_id)
+            guilty = random.choice([True, False])
             prosecutor, lawyer, verdict = get_speeches(guilty, event.chat_id)
 
             title = re.sub(
