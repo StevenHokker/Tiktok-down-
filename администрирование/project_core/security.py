@@ -537,7 +537,42 @@ def _check_access_structure(context, result):
         {"commands": sorted(static_commands), "errors": scan_errors[:20]},
     )
 
-    registered = known | static_commands
+    client = namespace.get("client")
+    if client is None:
+        client = _get(main_namespace, "client")
+    if client is None:
+        client = _get(context, "client")
+
+    runtime_commands, inspected_builders, runtime_errors = (
+        _runtime_command_map(client)
+    )
+
+    if runtime_commands is None:
+        _add(
+            result, "Dynamic command map", "unavailable",
+            "; ".join(runtime_errors),
+            {
+                "commands": [],
+                "inspected_builders": inspected_builders,
+                "errors": runtime_errors[:20],
+            },
+        )
+        runtime_commands = set()
+    else:
+        _add(
+            result, "Dynamic command map",
+            "warning" if runtime_errors else "ok",
+            f"Обработчиков просмотрено: {inspected_builders}; "
+            f"команд обнаружено: {len(runtime_commands)}; "
+            f"ошибок: {len(runtime_errors)}",
+            {
+                "commands": sorted(runtime_commands),
+                "inspected_builders": inspected_builders,
+                "errors": runtime_errors[:20],
+            },
+        )
+
+    registered = known | static_commands | runtime_commands
 
     if rights_ok:
         unregistered = rights_commands - registered
