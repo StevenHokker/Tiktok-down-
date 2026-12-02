@@ -21,12 +21,18 @@ def _load_test_modules():
 
     randomizer_name = "внутренняя_кухня.randomizer"
 
-    # Каталог остаётся доступным до завершения процесса тестирования.
-    previous_temp = globals().get("_TEST_DB_TEMP")
-    _TEST_DB_TEMP = tempfile.TemporaryDirectory(
-        prefix="project_core_bootstrap_"
-    )
-    directory = Path(_TEST_DB_TEMP.name)
+    # Повторный вызов использует существующий каталог, пока он доступен.
+    current_temp = globals().get("_TEST_DB_TEMP")
+    if (
+        current_temp is None
+        or not Path(current_temp.name).is_dir()
+    ):
+        current_temp = tempfile.TemporaryDirectory(
+            prefix="project_core_bootstrap_"
+        )
+        _TEST_DB_TEMP = current_temp
+
+    directory = Path(current_temp.name)
     bootstrap_db = directory / "bootstrap.sqlite3"
     randomizer = sys.modules.get(randomizer_name)
 
@@ -68,8 +74,6 @@ def _load_test_modules():
             if name not in sys.modules:
                 importlib.import_module(name)
     except Exception:
-        _TEST_DB_TEMP.cleanup()
-        _TEST_DB_TEMP = previous_temp
         raise
 
     return f"{len(modules)} модулей загружены; начальная SQLite-база изолирована"
