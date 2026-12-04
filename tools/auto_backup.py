@@ -34,6 +34,7 @@ SKIP_DIRS = {".git", "__pycache__", "auto_backups", "downloads", "logs",
              "node_modules", ".cache", ".venv", "venv"}
 SKIP_SUFFIX = (".pyc", ".pyo", ".log", ".jsonl", ".part", ".ytdl", ".temp", ".tmp",
                "-wal", "-shm", "-journal")
+SKIP_NAMES = {"config.py", "cookies.txt"}   # секреты в бэкап не кладём
 SQLITE_MAGIC = b"SQLite format 3\x00"
 
 try:
@@ -75,6 +76,8 @@ def _files():
                    if d not in SKIP_DIRS and not os.path.islink(os.path.join(cur, d))]
         for f in files:
             p = Path(cur) / f
+            if f in SKIP_NAMES or f.endswith(".session") or ".session-" in f:
+                continue
             if f.endswith(SKIP_SUFFIX) or p.is_symlink():
                 continue
             try:
