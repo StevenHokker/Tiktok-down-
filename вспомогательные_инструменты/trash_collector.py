@@ -26,11 +26,14 @@ LOG_MAX = 5 * 1024 * 1024    # лог больше этого размера о�
 LOG_KEEP = 512 * 1024        # ...до последних N байт
 GIT_LOOSE = 1000         # столько "рассыпанных" объектов git - пора паковать
 
+TEMP_H = 24             # временные файлы моложе этого не трогаем (их может держать редактор)
+TEMP_END = re.compile(r"(\.(swp|swo|tmp)|~)$", re.I)
 DL_FILE = re.compile(r"^\d{6,}_\d{9,}\.[A-Za-z0-9]+(\.(part|ytdl|temp))?$")
 DL_TMP_DIR = re.compile(r"^(youtube_|tiktok_photos_)")
 
 LABELS = {
     "pycache": "кэш Python",
+    "temp": "временные файлы",
     "log": "раздутые логи",
     "downloads": "старые загрузки",
     "legacy": "устаревшие данные",
@@ -131,6 +134,9 @@ def scan(root, now):
 
             if f.endswith((".pyc", ".pyo")):
                 items.append(Item("pycache", p, st.st_size))
+            elif TEMP_END.search(f):
+                if now - st.st_mtime >= TEMP_H * 3600:
+                    items.append(Item("temp", p, st.st_size))
             elif f.endswith((".log", ".jsonl")) and st.st_size > LOG_MAX:
                 items.append(Item("log", p, st.st_size - LOG_KEEP, "trim"))
             elif f == "randomizer_state.json":
