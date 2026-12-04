@@ -283,8 +283,6 @@ async def _whitelist_dispatch(callback, event):
         and not chat_allowed(event.chat_id)
         and not (management and owner)
     ):
-        if loggable:
-            await log_command(event, text, command, status="ignored")
         return
 
     # Репутационное голосование не вызывает заглушки.
