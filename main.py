@@ -424,6 +424,13 @@ async def whitelist_commands(event):
 
         ALLOWED_CHATS.discard(target_id)
 
+        # Кэш участников удалённого чата больше не нужен (репутация остаётся).
+        try:
+            from internals.members_cache import forget_chat
+            forget_chat(target_id)
+        except Exception:
+            log.warning("Не удалось очистить кэш участников", exc_info=True)
+
         if cursor.rowcount:
             await event.reply(
                 f"🗑 Чат {target_id} удалён из белого списка."

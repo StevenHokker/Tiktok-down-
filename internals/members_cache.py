@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Кэш полного списка участников чатов в SQLite.
 
-Список читается целиком (не первые 500) и обновляется раз в 3 часа:
+Список читается целиком (не первые 500) и обновляется раз в 12 часов:
 лениво при вызове команды и фоновой задачей start_members_refresher().
 """
 
@@ -18,9 +18,9 @@ log = get_logger("members")
 
 DB_FILE = Path(__file__).with_name("chat_members.sqlite3")
 
-REFRESH_SECONDS = 3 * 60 * 60      # как часто обновлять список
+REFRESH_SECONDS = 12 * 60 * 60     # как часто обновлять список
 CHECK_INTERVAL = 10 * 60           # как часто фон проверяет, что пора
-CHAT_PAUSE = 5                     # пауза между чатами в фоне
+CHAT_PAUSE = 15                    # пауза между чатами в фоне
 IDLE_DAYS = 14                     # чаты без команд фон не обновляет
 FALLBACK_LIMIT = 500               # старое поведение, если чтение не удалось
 
@@ -206,7 +206,7 @@ def _lock_for(chat_id):
 
 
 async def get_chat_members(client, chat_id, force=False):
-    """Возвращает всех участников чата из кэша; обновляет, если прошло 3 часа."""
+    """Возвращает всех участников чата из кэша; обновляет, если прошло 12 часов."""
     synced = await asyncio.to_thread(_touch_and_get_synced, chat_id)
 
     if not force and synced and time.time() - synced < REFRESH_SECONDS:
@@ -260,9 +260,23 @@ async def _refresher(client):
 
 
 def start_members_refresher(client):
-    """Запускает фоновое обновление списков раз в 3 часа (один раз)."""
+    """Запускает фоновое обновление списков раз в 12 часов (один раз)."""
     global _refresher_task
     if _refresher_task is not None and not _refresher_task.done():
         return
     _refresher_task = asyncio.ensure_future(_refresher(client))
-    log.info("Кэш участников: фоновое обновление раз в 3 часа включено")
+    log.info("Кэш участников: фоновое обновление раз в 12 часов включено")
+
+
+def forget_chat(chat_id):
+    """Удаляет кэш участников чата. Возвращает число удалённых записей."""
+    conn = _connect()
+    try:
+        with conn:
+            removed = conn.execute(
+                "DELETE FROM chat_members WHERE chat_id=?", (chat_id,)
+            ).rowcount
+            conn.execute("DELETE FROM chat_sync WHERE chat_id=?", (chat_id,))
+        return removed
+    finally:
+        conn.close()
