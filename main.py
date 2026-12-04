@@ -677,6 +677,9 @@ async def main():
     from внутренняя_кухня.members_cache import start_members_refresher
     start_members_refresher(client)
 
+    from вспомогательные_инструменты.auto_backup import start_auto_backup
+    start_auto_backup()
+
     me = await client.get_me()
     OWNER_ID = me.id
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)

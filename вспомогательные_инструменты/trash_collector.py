@@ -8,7 +8,7 @@
   python trash_collector.py -v           подробный список
 
 Не трогает: .git, config.py, cookies.txt, *.session*, рабочие базы (*.db, *.sqlite*),
-исходники и всё, что изменялось недавно (окно отката --grace).
+исходники. Бэкапы не трогает совсем: их делает auto_backup.py.
 """
 import argparse
 import os
@@ -20,25 +20,17 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
-GRACE_H = 24             # свежие бэкапы не трогаем: окно для отката
 DL_H = 6                 # файлы в downloads старше этого - мусор
 TMP_H = 1                # недокачанное и временные папки загрузок
 LOG_MAX = 5 * 1024 * 1024    # лог больше этого размера обрезается
 LOG_KEEP = 512 * 1024        # ...до последних N байт
 GIT_LOOSE = 1000         # столько "рассыпанных" объектов git - пора паковать
 
-BAK_EXT = re.compile(
-    r"\.[^./]{1,12}\.(bak|backup|before|old|orig|rej|swp|tmp|broken|dedup|speedbak|cookiesbak)", re.I)
-BAK_END = re.compile(r"(\.(bak|backup|old|orig|rej|swp|tmp)|~)$", re.I)
-BAK_STAMP = re.compile(r"_(backup|before)_[a-z0-9_]*?\d{8}_\d{6}\.[a-z0-9]+$", re.I)
-DB_NAME = re.compile(r"\.(db|sqlite3?)(\W|$)", re.I)
 DL_FILE = re.compile(r"^\d{6,}_\d{9,}\.[A-Za-z0-9]+(\.(part|ytdl|temp))?$")
 DL_TMP_DIR = re.compile(r"^(youtube_|tiktok_photos_)")
 
 LABELS = {
     "pycache": "кэш Python",
-    "backup": "бэкап-файлы",
-    "backup-dir": "бэкап-папки",
     "log": "раздутые логи",
     "downloads": "старые загрузки",
     "legacy": "устаревшие данные",
@@ -88,15 +80,6 @@ def tree_mtime(path):
     return newest or os.lstat(path).st_mtime
 
 
-def is_backup_file(name):
-    return bool(BAK_EXT.search(name) or BAK_END.search(name) or BAK_STAMP.search(name))
-
-
-def is_backup_dir(name):
-    n = name.lower()
-    return "backup" in n or n.startswith((".human_", "before_")) or "_before_" in n
-
-
 def downloads_dir(root):
     name = "downloads"
     try:
@@ -120,8 +103,8 @@ def looks_like_less_dump(path):
     return "SUMMARY OF LESS COMMANDS" in re.sub(r".\x08", "", head)
 
 
-def scan(root, now, grace, db_grace):
-    items, fresh = [], 0
+def scan(root, now):
+    items = []
     dl = downloads_dir(root)
 
     for cur, dirs, files in os.walk(root):
@@ -129,15 +112,10 @@ def scan(root, now, grace, db_grace):
         keep = []
         for d in dirs:
             p = cur / d
-            if d == ".git" or p.is_symlink() or p == dl:
+            if d in (".git", "auto_backups") or p.is_symlink() or p == dl:
                 continue
             if d == "__pycache__":
                 items.append(Item("pycache", p, tree_size(p)))
-            elif is_backup_dir(d):
-                if now - tree_mtime(p) >= grace * 3600:
-                    items.append(Item("backup-dir", p, tree_size(p)))
-                else:
-                    fresh += 1
             else:
                 keep.append(d)
         dirs[:] = keep
@@ -150,16 +128,9 @@ def scan(root, now, grace, db_grace):
                 st = p.stat()
             except OSError:
                 continue
-            age = now - st.st_mtime
 
             if f.endswith((".pyc", ".pyo")):
                 items.append(Item("pycache", p, st.st_size))
-            elif is_backup_file(f):
-                limit = (db_grace if DB_NAME.search(f) else grace) * 3600
-                if age >= limit:
-                    items.append(Item("backup", p, st.st_size))
-                else:
-                    fresh += 1
             elif f.endswith((".log", ".jsonl")) and st.st_size > LOG_MAX:
                 items.append(Item("log", p, st.st_size - LOG_KEEP, "trim"))
             elif f == "randomizer_state.json":
@@ -183,7 +154,7 @@ def scan(root, now, grace, db_grace):
             elif e.is_dir() and DL_TMP_DIR.match(e.name):
                 if now - tree_mtime(p) >= TMP_H * 3600:
                     items.append(Item("downloads", p, tree_size(p)))
-    return items, fresh
+    return items
 
 
 def termux_bases():
@@ -312,8 +283,7 @@ def git_gc(root):
 
 def run(root, args):
     now = time.time()
-    # Резервные копии баз живут в 7 раз дольше обычных бэкапов.
-    items, fresh = scan(root, now, args.grace, args.grace * 7)
+    items = scan(root, now)
     if args.system:
         items += termux_items()
 
@@ -359,8 +329,6 @@ def run(root, args):
 
     print(f" {'-' * 34}")
     print(f" {word.capitalize()} всего: {fmt(total)}")
-    if fresh:
-        print(f" Оставлено свежих бэкапов (<{args.grace} ч): {fresh}")
     if failed:
         print(f" Пропущено (занято/защищено): {failed}")
 
@@ -383,8 +351,6 @@ def main():
     ap.add_argument("-v", "--verbose", action="store_true", help="список всех файлов")
     ap.add_argument("-q", "--quiet", action="store_true", help="молчать, если мусора нет")
     ap.add_argument("--watch", type=int, metavar="МИН", help="повторять каждые N минут")
-    ap.add_argument("--grace", type=int, default=GRACE_H, metavar="ЧАСЫ",
-                    help=f"не трогать бэкапы моложе N часов (по умолчанию {GRACE_H})")
     ap.add_argument("--no-system", dest="system", action="store_false",
                     help="не чистить кэши Termux (pip, npm, apt)")
     ap.add_argument("--no-git", action="store_true", help="не упаковывать .git")
