@@ -6,7 +6,7 @@
 ## Установка в Termux
 
     pkg update && pkg install python nodejs ffmpeg
-    pip install -r requirements.txt
+    pip install -r документация/requirements.txt
     cp документация/config.example.py config.py
     nano config.py
 
