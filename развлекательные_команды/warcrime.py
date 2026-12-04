@@ -5,6 +5,10 @@ from pathlib import Path
 from telethon import events
 from telethon.utils import get_display_name
 from внутренняя_кухня.randomizer import choice_grouped
+from администрирование.bot_logging import get_logger
+
+log = get_logger("warcrime")
+
 
 
 CASES_FILE = Path(__file__).with_name("warcrime_cases.json")
@@ -142,7 +146,7 @@ def register_warcrime(client):
             )
 
         except Exception as error:
-            print(f"[WARCRIME] {error}")
+            log.exception("Ошибка /warcrime")
             await event.client.send_human_message(event.chat_id,
                 "❌ Не удалось сформировать карточку исторического дела."
             )

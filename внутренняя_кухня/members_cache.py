@@ -12,6 +12,10 @@ from pathlib import Path
 
 from telethon.tl.types import User
 
+from администрирование.bot_logging import get_logger
+
+log = get_logger("members")
+
 DB_FILE = Path(__file__).with_name("chat_members.sqlite3")
 
 REFRESH_SECONDS = 3 * 60 * 60      # как часто обновлять список
@@ -188,7 +192,7 @@ async def _fetch_all(client, chat_id):
             if len(more) > len(users):
                 users = more
         except Exception as error:
-            print(f"[MEMBERS] Расширенное чтение не удалось: {error}")
+            log.warning("Чат %s: расширенное чтение участников не удалось: %s", chat_id, error)
 
     return list(users)
 
@@ -225,10 +229,10 @@ async def get_chat_members(client, chat_id, force=False):
             if not users:
                 raise RuntimeError("пустой список участников")
             await asyncio.to_thread(_save, chat_id, users)
-            print(f"[MEMBERS] Чат {chat_id}: обновлено {len(users)} участников")
+            log.info("Чат %s: обновлено участников: %d", chat_id, len(users))
             return await asyncio.to_thread(_load, chat_id)
         except Exception as error:
-            print(f"[MEMBERS] Чат {chat_id}: обновление не удалось: {error}")
+            log.warning("Чат %s: обновление участников не удалось: %s", chat_id, error)
 
             cached = await asyncio.to_thread(_load, chat_id)
             if cached:
@@ -244,14 +248,14 @@ async def _refresher(client):
         try:
             due = await asyncio.to_thread(_due_chats)
         except Exception as error:
-            print(f"[MEMBERS] Ошибка проверки: {error}")
+            log.exception("Ошибка проверки списков участников")
             continue
 
         for chat_id in due:
             try:
                 await get_chat_members(client, chat_id, force=True)
             except Exception as error:
-                print(f"[MEMBERS] Фоновое обновление {chat_id}: {error}")
+                log.warning("Фоновое обновление чата %s не удалось: %s", chat_id, error)
             await asyncio.sleep(CHAT_PAUSE)
 
 
@@ -261,4 +265,4 @@ def start_members_refresher(client):
     if _refresher_task is not None and not _refresher_task.done():
         return
     _refresher_task = asyncio.ensure_future(_refresher(client))
-    print("Кэш участников: фоновое обновление раз в 3 часа включено")
+    log.info("Кэш участников: фоновое обновление раз в 3 часа включено")

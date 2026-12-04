@@ -13,6 +13,10 @@ from bs4 import BeautifulSoup
 from telethon import events
 from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from администрирование.bot_logging import get_logger
+
+log = get_logger("court")
+
 
 
 CATALOG_URL = "https://infocodex.ru/kodeksy/code.php?c=uk-rf"
@@ -479,7 +483,7 @@ def register_court(client):
             )
 
         except Exception as error:
-            print(f"[COURT] {error}")
+            log.exception("Ошибка /суд")
             await event.client.send_human_message(event.chat_id,
-                "❌ Ошибка суда. Подробности в консоли."
+                "❌ Ошибка суда. Подробности в журнале ошибок."
             )

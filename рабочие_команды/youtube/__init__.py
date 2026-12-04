@@ -24,6 +24,9 @@ from urllib.parse import urlsplit
 
 from telethon import events, errors
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
+from администрирование.bot_logging import get_logger
+
+log = get_logger("youtube")
 
 ALLOWED_QUALITIES = ("360", "480", "720", "1080", "1440", "2160")
 DOWNLOAD_TIMEOUT = 900  # секунд на скачивание
@@ -662,6 +665,12 @@ def install_youtube_handler(client, download_youtube=download_youtube):
             await event.reply("❌ Неподдерживаемое разрешение.")
             return
 
+        started = time.monotonic()
+        log.info(
+            "Скачиваю %sp: %s (чат %s)",
+            quality, url[:120], event.chat_id,
+        )
+
         ui = ProgressUI(quality)
         progress_queue = queue.Queue()
         cancel_event = threading.Event()
@@ -695,7 +704,12 @@ def install_youtube_handler(client, download_youtube=download_youtube):
             directory, filepath = await run_download()
 
             ui.drain(progress_queue)
-            ui.begin_upload(Path(filepath).stat().st_size)
+            file_size = Path(filepath).stat().st_size
+            log.info(
+                "Скачано %sp: %.1f МБ за %.1f с, отправляю",
+                quality, file_size / 1048576, time.monotonic() - started,
+            )
+            ui.begin_upload(file_size)
 
             await client.send_file(
                 event.chat_id,
@@ -705,12 +719,23 @@ def install_youtube_handler(client, download_youtube=download_youtube):
                 progress_callback=ui.upload_progress,
             )
 
+            log.info(
+                "Отправлено %sp, всего %.1f с",
+                quality, time.monotonic() - started,
+            )
+
         except asyncio.CancelledError:
             failed = True
+            log.warning("Скачивание %sp отменено", quality)
             raise
 
         except Exception as error:
             failed = True
+            log.error(
+                "Ошибка скачивания %sp: %s",
+                quality, friendly_error(error).replace("\n", " "),
+                exc_info=True,
+            )
             text = f"❌ Ошибка:\n{friendly_error(error)}"[:1000]
             stop_ui.set()
             if ui_task:

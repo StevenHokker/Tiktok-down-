@@ -1,5 +1,9 @@
 from telethon import events
 from внутренняя_кухня.randomizer import choice as randomizer_choice
+from администрирование.bot_logging import get_logger
+
+log = get_logger("fakenews")
+
 
 TOPICS = {
     "Наука": [
@@ -329,4 +333,4 @@ def register_fake_news(client):
         try:
             await event.client.send_human_message(event.chat_id, generate_text(getattr(event, 'chat_id', 0) or 0), reply_to=event.id)
         except Exception as exc:
-            print(f"Ошибка /fakenews: {exc}")
+            log.exception("Ошибка /fakenews")

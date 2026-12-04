@@ -5,6 +5,10 @@ from telethon import events
 from telethon.utils import get_display_name
 from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice
+from администрирование.bot_logging import get_logger
+
+log = get_logger("pidor")
+
 
 
 INTRODUCTIONS = [
@@ -246,7 +250,7 @@ def register_pidor(client):
             )
 
         except Exception as error:
-            print(f"[PIDOR] {error}")
+            log.exception("Ошибка /pidor")
             await event.client.send_human_message(event.chat_id,
                 "Церемония сорвалась. Даже судьба не выдержала."
             )

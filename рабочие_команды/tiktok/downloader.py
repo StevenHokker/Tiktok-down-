@@ -7,6 +7,9 @@ import urllib.parse
 import yt_dlp
 
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
+from администрирование.bot_logging import get_logger
+
+log = get_logger("tiktok")
 
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
@@ -60,6 +63,8 @@ def download_video(url):
         # Приватное/удалённое видео второй раз качать бессмысленно.
         if not (use_aria and "aria2c" in str(error).lower()):
             raise
+
+        log.warning("aria2c не справился, качаю встроенным загрузчиком: %s", error)
 
         with yt_dlp.YoutubeDL(base_options) as ydl:
             info = ydl.extract_info(url, download=True)

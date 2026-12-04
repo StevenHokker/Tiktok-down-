@@ -2,9 +2,14 @@ import asyncio
 import os
 import re
 import shutil
+import time
 import urllib.request
 import urllib.parse
 import urllib.error
+
+from администрирование.bot_logging import get_logger
+
+log = get_logger("tiktok")
 
 TIKTOK_REGEX = re.compile(
     r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
@@ -17,6 +22,11 @@ processing = set()
 DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
 
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def _short(url):
+    """Ссылка для лога: без лишней длины."""
+    return url if len(url) <= 120 else url[:117] + "…"
 
 
 def safe_error(error):
@@ -83,8 +93,8 @@ def resolve_url(url):
             ):
                 return final_url
 
-    except Exception:
-        pass
+    except Exception as error:
+        log.debug("Не удалось раскрыть ссылку %s: %s", _short(url), error)
 
     return url
 
@@ -114,6 +124,8 @@ def install_tiktok_handler(client, download_video, download_photos):
                 continue
 
             processing.add(url)
+            started = time.monotonic()
+            log.info("Скачиваю %s (чат %s)", _short(url), event.chat_id)
             status = None
             queue_status = None
             temp_dir = None
@@ -155,6 +167,11 @@ def install_tiktok_handler(client, download_video, download_photos):
                                 caption="📥 Фото скачаны!" if index == 0 else None
                             )
 
+                        log.info(
+                            "Фото отправлены: %d шт., %.1f с",
+                            len(files), time.monotonic() - started,
+                        )
+
                     else:
                         status = await event.respond(
                             "⏬ Скачиваю видео из TikTok..."
@@ -171,8 +188,18 @@ def install_tiktok_handler(client, download_video, download_photos):
                             supports_streaming=True
                         )
 
+                        log.info(
+                            "Видео отправлено: %.1f МБ, %.1f с",
+                            os.path.getsize(filepath) / 1048576,
+                            time.monotonic() - started,
+                        )
+
             except Exception as error:
                 all_ok = False
+                log.error(
+                    "Не удалось скачать %s: %s",
+                    _short(url), safe_error(error), exc_info=True,
+                )
                 await event.respond(
                     f"❌ Ошибка скачивания: {safe_error(error)}"
                 )
@@ -199,7 +226,7 @@ def install_tiktok_handler(client, download_video, download_photos):
             try:
                 await event.delete()
             except Exception as error:
-                print(f"Не удалось удалить исходное сообщение: {error}")
+                log.warning("Не удалось удалить исходное сообщение: %s", error)
 
     return {
         'client': client,

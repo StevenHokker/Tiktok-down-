@@ -8,10 +8,11 @@ from pathlib import Path
 from functools import lru_cache
 from contextlib import contextmanager
 
-DB_FILE = Path(__file__).with_name("randomizer_state.sqlite3")
+from администрирование.bot_logging import get_logger
 
-# Совместимость с diagnostics_module.py
-STATE_FILE = DB_FILE
+log = get_logger("randomizer")
+
+DB_FILE = Path(__file__).with_name("randomizer_state.sqlite3")
 
 LEGACY_FILE = Path(__file__).with_name("randomizer_state.json")
 
@@ -73,8 +74,9 @@ def _init():
                         ]
                     )
 
-                    print(
-                        f"[RANDOMIZER] Перенесено записей: {len(legacy)}"
+                    log.info(
+                        "Перенесено записей из старого формата: %d",
+                        len(legacy),
                     )
 
             except (OSError, ValueError, TypeError) as exc:

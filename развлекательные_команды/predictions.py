@@ -4,6 +4,10 @@ import html
 from telethon import events
 from внутренняя_кухня.members_cache import get_chat_members
 from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from администрирование.bot_logging import get_logger
+
+log = get_logger("predictions")
+
 
 LEVELS = [('РОЗОВАЯ',
   ['Ты получишь доказательство того, что некоторые люди способны оставаться рядом, даже когда им '
@@ -748,7 +752,7 @@ def register_predictions(client):
             )
 
         except Exception as error:
-            print(f"Ошибка предсказаний: {error}")
+            log.exception("Ошибка предсказаний")
             await event.client.send_human_message(event.chat_id,
                 "❌ Не удалось создать предсказание."
             )

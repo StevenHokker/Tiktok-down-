@@ -2,6 +2,10 @@ import html
 from telethon import events
 from telethon.tl.types import User
 from внутренняя_кухня.randomizer import choice
+from администрирование.bot_logging import get_logger
+
+log = get_logger("treat")
+
 
 TREATS = [
     "🍕 пиццу",
@@ -156,4 +160,4 @@ def register_treat(client):
                 "Приятного аппетита! 😋"
             )
 
-    print("🎁 Модуль угощений загружен")
+    log.info("Модуль угощений загружен")

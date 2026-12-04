@@ -3,6 +3,10 @@ import math
 import random
 import time
 
+from администрирование.bot_logging import get_logger
+
+log = get_logger("human")
+
 # Баланс «бот / человек»: быстро, но не мгновенно и не одинаково.
 BASE_DELAY = 0.35          # минимальная пауза перед печатью
 DELAY_PER_CHAR = 0.012     # +1.2 сек на каждые 100 символов
@@ -20,7 +24,7 @@ _LOCKS_LIMIT = 500
 
 def install_human_behavior(client):
     if getattr(client, "_human_behavior_installed", False):
-        print("Human Behavior: уже активен")
+        log.debug("Human Behavior уже активен")
         return
 
     original_send_message = client.send_message
@@ -115,6 +119,8 @@ def install_human_behavior(client):
     client.send_message = human_send_message
     client._human_behavior_installed = True
 
-    print("Human Behavior: активен")
-    print("Задержка: 0.5–2.2 сек (зависит от длины), быстрые: 0.3 сек")
-    print("Очередь на чат: пауза между сообщениями 1.0 сек")
+    log.info(
+        "Human Behavior активен: задержка %.1f–%.1f сек (зависит от длины), "
+        "быстрые %.1f сек, пауза между сообщениями в чате %.1f сек",
+        MIN_DELAY, MAX_DELAY, FAST_DELAY, MIN_GAP_PER_CHAT,
+    )

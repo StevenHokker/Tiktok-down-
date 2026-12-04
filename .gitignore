@@ -126,5 +126,6 @@ downloads/
 __pycache__/
 *.pyc
 
-# Конфиг Project Core не секретный и нужен для импорта
-!администрирование/project_core/config.py
+# Логи бота (файлы logs/bot.log, logs/errors.log и ротация *.log.1 ...)
+logs/
+*.log.*

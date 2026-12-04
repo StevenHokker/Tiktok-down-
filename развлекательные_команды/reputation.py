@@ -7,6 +7,10 @@ from pathlib import Path
 from telethon import events
 from telethon.tl.functions.messages import SendReactionRequest
 from telethon.tl.types import ReactionEmoji
+from администрирование.bot_logging import get_logger
+
+log = get_logger("rep")
+
 
 DB = Path(__file__).with_name("reputation.db")
 
@@ -913,11 +917,11 @@ def register_reputation(client):
             target_id = my_id
 
         if voter_id is None or target_id is None:
-            print(f"[rep] не определён автор или цель: {voter_id} -> {target_id}")
+            log.warning("Не определён автор или цель оценки: %s -> %s", voter_id, target_id)
             return
 
         if voter_id == target_id:
-            print("[rep] попытка оценить самого себя")
+            log.info("Попытка оценить самого себя (id %s)", voter_id)
             await say(event, "🙅 Себе оценку ставить нельзя!\n\nХорошая попытка 😏")
             return
 
@@ -952,15 +956,16 @@ def register_reputation(client):
             refusal = result["refusal"]
 
             if refusal:
-                print(f"[rep] отказ ({voter_name} -> {target_name}): {refusal.replace(chr(10), ' ')}")
+                log.info("Отказ в оценке (%s -> %s): %s", voter_name, target_name, refusal.replace(chr(10), " "))
                 await say(event, refusal)
                 return
 
             flags = result["flags"]
             weight = result["weight"]
-            print(
-                f"[rep] {voter_name} -> {target_name}: {text} (вес {weight:.2f})"
-                + (f" ⚠ {','.join(flags)}" if flags else "")
+            log.info(
+                "Оценка %s -> %s: %s (вес %.2f)%s",
+                voter_name, target_name, text, weight,
+                f" ⚠ {','.join(flags)}" if flags else "",
             )
 
             asyncio.create_task(react(
@@ -1045,7 +1050,7 @@ def register_reputation(client):
             )
 
         except Exception as error:
-            print(f"Ошибка репутации: {error}")
+            log.exception("Ошибка репутации")
 
     @client.on(events.NewMessage(pattern=r"^/rep(?:@\w+)?$"))
     async def reputation_profile(event):
@@ -1266,4 +1271,4 @@ def register_reputation(client):
         await say(event, f"🕊 Прощено: авторитет {round(score)}, веса оценок возвращены.",
                   auto_delete=True)
 
-    print("⚖️ Модуль репутации загружен")
+    log.info("Модуль репутации загружен")

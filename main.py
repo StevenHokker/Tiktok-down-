@@ -6,8 +6,20 @@ import time
 from pathlib import Path
 from types import MethodType
 
+# Логи настраиваются первыми, чтобы в них попали и ошибки запуска.
+from администрирование.bot_logging import (
+    LOG_DIR,
+    get_logger,
+    install_asyncio_hook,
+    setup_logging,
+)
+
+setup_logging()
+log = get_logger("main")
+
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
+from администрирование.command_logging import finish_command, log_command
 from внутренняя_кухня.randomizer import choice as randomizer_choice
 from права_и_доступы.denial_module import send_denial
 from рабочие_команды.tiktok.downloader import download_video, download_photos
@@ -79,10 +91,14 @@ RESTRICTED_COMMANDS = {
 
 # COMMAND_RIGHTS_SYSTEM_V1
 
-DIAGNOSTIC_COMMANDS = (
-    "/diagnostics", "/selftest", "/discover",
-    "/modules", "/map", "/cmdlog",
-)
+# Журналы: всегда только владельцу, права не настраиваются.
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog")
+
+# Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
+UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}
+
+# Обработчики, которым белый список не нужен (работают в любом чате).
+WHITELIST_BYPASS_HANDLERS = ("handle_message", "handle_youtube_download")
 
 COMMAND_RIGHTS_DB = Path(__file__).with_name("command_rights.db")
 
@@ -102,12 +118,8 @@ KNOWN_COMMANDS = {
 
     "/fakenews",
     "/cmdlog",
+    "/botlog",
     "/warcrime",
-    "/diagnostics",
-    "/selftest",
-    "/discover",
-    "/modules",
-    "/map",
 }
 
 
@@ -217,7 +229,7 @@ def command_is_denied(chat_id, command):
     if not command:
         return False
 
-    if command in DIAGNOSTIC_COMMANDS:
+    if command in OWNER_ONLY_COMMANDS:
         return True
 
     with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
@@ -241,19 +253,22 @@ command_rights_init()
 
 
 
+def _elapsed_ms(started):
+    return int((time.monotonic() - started) * 1000)
+
+
 async def _whitelist_dispatch(callback, event):
     callback_name = getattr(callback, "__name__", "")
-
 
     text = (getattr(event, "raw_text", "") or "").strip()
     parts = text.split()
 
     command = parts[0].split("@")[0].lower() if parts else ""
 
-    # COMMAND_AUDIT_LOG_V2: только известные команды
-    if command in KNOWN_COMMANDS and command != "/cmdlog":
-        from администрирование.command_logging import log_command
-        log_command(event, text, command)
+    # В журнал попадают только известные команды.
+    loggable = command in KNOWN_COMMANDS and command not in UNLOGGED_COMMANDS
+
+    owner = is_owner_event(event)
 
     management = command in {
         "/addchat", "/removechat", "/chats",
@@ -267,33 +282,55 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = command_is_denied(event.chat_id, command)
 
-    if (management or restricted or command in DIAGNOSTIC_COMMANDS) and not is_owner_event(event):
+    if (management or restricted or command in OWNER_ONLY_COMMANDS) and not owner:
+        if loggable:
+            await log_command(event, text, command, status="denied")
+
         if not is_reputation_vote:
             await send_denial(event, randomizer_choice, client=client)
         return
 
-
     # Проверка белого списка после проверки прав.
     if (
-        callback_name not in (
-            "handle_message",
-            "handle_youtube_download",
-            "diagnostics_command",
-            "selftest_command",
-            "command_log_handler",
-            "discover_command",
-            "modules_command",
-            "map_command"
-        )
+        callback_name not in WHITELIST_BYPASS_HANDLERS
         and not chat_allowed(event.chat_id)
-        and not (management and is_owner_event(event))
+        and not (management and owner)
     ):
+        if loggable:
+            await log_command(event, text, command, status="ignored")
         return
 
-    result = callback(event)
+    row_id = await log_command(event, text, command) if loggable else None
+    started = time.monotonic()
 
-    if inspect.isawaitable(result):
-        await result
+    try:
+        result = callback(event)
+
+        if inspect.isawaitable(result):
+            await result
+
+    except events.StopPropagation:
+        finish_command(row_id, "ok", _elapsed_ms(started))
+        raise
+
+    except asyncio.CancelledError:
+        finish_command(row_id, "interrupted", _elapsed_ms(started), "отменено")
+        raise
+
+    except Exception as exc:
+        # Ошибку обработчика пишем в лог с трейсбеком и в журнал команд.
+        # Бот при этом продолжает работать, как и раньше.
+        log.exception(
+            "Ошибка в обработчике %s (команда %s, чат %s)",
+            callback_name or "?", command or "-", event.chat_id,
+        )
+        finish_command(
+            row_id, "error", _elapsed_ms(started),
+            f"{type(exc).__name__}: {exc}",
+        )
+
+    else:
+        finish_command(row_id, "ok", _elapsed_ms(started))
 
 
 def _protected_add_event_handler(self, callback, event=None):
@@ -467,8 +504,8 @@ async def command_rights_commands(event):
             "👑 УПРАВЛЕНИЕ БОТОМ": [
                 "/addchat", "/removechat", "/chats"
             ],
-            "🩺 ДИАГНОСТИКА (всегда только создатель)": list(
-                DIAGNOSTIC_COMMANDS
+            "📋 ЖУРНАЛЫ (всегда только создатель)": list(
+                OWNER_ONLY_COMMANDS
             ),
         }
 
@@ -476,7 +513,7 @@ async def command_rights_commands(event):
             if cmd in groups["👑 УПРАВЛЕНИЕ БОТОМ"]:
                 continue
 
-            if cmd in DIAGNOSTIC_COMMANDS:
+            if cmd in OWNER_ONLY_COMMANDS:
                 continue
 
             denied = command_is_denied(event.chat_id, cmd)
@@ -529,9 +566,9 @@ async def command_rights_commands(event):
         await event.reply("❌ Неизвестная команда.")
         return
 
-    if target in DIAGNOSTIC_COMMANDS:
+    if target in OWNER_ONLY_COMMANDS:
         await event.reply(
-            "🩺 Диагностические команды всегда доступны "
+            "📋 Команды журналов всегда доступны "
             "только создателю и не настраиваются."
         )
         return
@@ -595,10 +632,6 @@ _original_add_event_handler(
 )
 
 
-# Для диагностики (Project Core и /selftest) — живой словарь доступов.
-_access_runtime = globals()
-
-
 # ═══════════ РЕГИСТРАЦИЯ МОДУЛЕЙ ═══════════
 
 from развлекательные_команды.pidor import register_pidor
@@ -623,27 +656,22 @@ from рабочие_команды.youtube import install_youtube_handler
 install_tiktok_handler(client, download_video, download_photos)
 install_youtube_handler(client, download_youtube)
 
-# Диагностика, самотест, журнал команд, обнаружение модулей.
-from администрирование.diagnostics_module import register_diagnostics
-from администрирование.selftest_module import register_selftest
+# Журналы: /cmdlog (команды) и /botlog (лог бота). Только владелец.
 from администрирование.command_logging import register_command_logging
-from администрирование.message_diagnostics import install_message_diagnostics
-from администрирование.project_discovery import register_discovery
+from администрирование.log_viewer import register_log_viewer
 
-register_diagnostics(client, _original_add_event_handler, is_owner_event, globals())
-register_selftest(_original_add_event_handler, is_owner_event, globals())
 register_command_logging(client, _original_add_event_handler, is_owner_event)
+register_log_viewer(client, _original_add_event_handler, is_owner_event)
 
 from внутренняя_кухня.human_behavior import install_human_behavior
 install_human_behavior(client)
-
-install_message_diagnostics(client)
-register_discovery(client, _original_add_event_handler, is_owner_event)
 
 
 async def main():
     global OWNER_ID, START_TIME
     START_TIME = time.monotonic()
+    install_asyncio_hook()
+    log.info("Запуск: подключаюсь к Telegram")
     await client.start()
 
     from внутренняя_кухня.members_cache import start_members_refresher
@@ -651,6 +679,7 @@ async def main():
 
     me = await client.get_me()
     OWNER_ID = me.id
+    log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
 
     # Чистим права на команды, которых больше нет в коде.
     try:
@@ -660,9 +689,14 @@ async def main():
             set(refresh_known_commands()) | set(KNOWN_COMMANDS),
         )
         for chat_id, cmd in removed:
-            print(f"🧹 Удалено устаревшее право: {cmd} (чат {chat_id})")
-    except Exception as error:
-        print(f"⚠️ Очистка прав пропущена: {error}")
+            log.info("Удалено устаревшее право: %s (чат %s)", cmd, chat_id)
+    except Exception:
+        log.warning("Очистка прав пропущена", exc_info=True)
+
+    log.info(
+        "Готово: команд %d, чатов в белом списке %d",
+        len(KNOWN_COMMANDS), len(ALLOWED_CHATS),
+    )
 
     print()
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
@@ -670,7 +704,8 @@ async def main():
     print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
     print(f"👤 Аккаунт: {me.first_name}")
     print("🔎 Ожидаю ссылки TikTok...")
-    print("🔧 Полная диагностика: /diagnostics")
+    print("📋 Журналы: /cmdlog · /botlog")
+    print(f"📁 Файлы логов: {LOG_DIR.name}/")
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print()
 
@@ -681,4 +716,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\n🛑 БОТ ОСТАНОВЛЕН ПОЛЬЗОВАТЕЛЕМ")
+        log.info("Бот остановлен пользователем (Ctrl+C)")
