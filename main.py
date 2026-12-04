@@ -689,6 +689,7 @@ from fun_commands.court import register_court
 from fun_commands.warcrime import register_warcrime
 from fun_commands.reputation import register_reputation
 from fun_commands.treat import register_treat
+from fun_commands.marriage import register_marriage
 from fun_commands.fake_news import register_fake_news
 
 register_pidor(client)
@@ -697,6 +698,7 @@ register_court(client)
 register_warcrime(client)
 register_reputation(client)
 register_treat(client)
+register_marriage(client)
 register_fake_news(client)
 
 from work_commands.tiktok.handler import install_tiktok_handler

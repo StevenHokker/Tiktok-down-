@@ -1,0 +1,797 @@
+# -*- coding: utf-8 -*-
+"""Браки, усыновление и семейное древо.
+
+Команды:
+  /брак [@user]      предложить вступить в брак (или ответом на сообщение)
+  /да, /нет          ответ на предложение
+  /развод            расторгнуть брак (достаточно желания одного)
+  /усыновить [@user] супружеская пара усыновляет участника
+  /семья [@user]     семейное древо
+
+Родство считается только по записям бота (усыновления). Если жених и невеста
+связаны близким родством, это «кровосмешение»: шанс регистрации брака
+показывается сразу и зависит от репутации того, кто делает предложение
+(чем она ниже, тем шанс выше).
+"""
+
+import asyncio
+import html
+import random
+import sqlite3
+import time
+from collections import namedtuple
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from telethon import events
+
+from administration.bot_logging import get_logger
+
+log = get_logger("marriage")
+
+DB = Path(__file__).with_name("marriage.db")
+
+# ── Настройки (меняй здесь) ─────────────────────────────
+PROPOSAL_TTL = 300        # сек: сколько живёт предложение
+PROPOSAL_COOLDOWN = 60    # сек между предложениями одного человека
+INCEST_COOLDOWN = 3600    # сек до новой попытки после неудачного «кровосмешения»
+MAX_PARENTS = 2           # максимум родителей у участника
+# Базовый шанс (%) регистрации кровосмесительного брака при репутации 0.
+# Уровень родства: 3 — самое близкое, 1 — дальнее.
+INCEST_BASE = {3: 6, 2: 15, 1: 30}
+REP_STEP = 1.5            # +/- к шансу за каждый пункт репутации (ниже репутация → выше шанс)
+REP_CLAMP = 30            # репутация учитывается в пределах ±этого значения
+CHANCE_MIN = 1            # шанс всегда в этих пределах, %
+CHANCE_MAX = 95
+TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в /семья
+TREE_MAX_LINES = 40
+# ────────────────────────────────────────────────────────
+
+Relation = namedtuple("Relation", "label tier")
+
+
+# ═══════════ База данных ═══════════
+
+@contextmanager
+def session():
+    db = sqlite3.connect(DB, timeout=15)
+    db.row_factory = sqlite3.Row
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def init_db():
+    with session() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS people (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                PRIMARY KEY (chat_id, user_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS marriages (
+                chat_id INTEGER NOT NULL,
+                user_a INTEGER NOT NULL,
+                user_b INTEGER NOT NULL,
+                since INTEGER NOT NULL,
+                incest INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (chat_id, user_a, user_b)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS parents (
+                chat_id INTEGER NOT NULL,
+                child_id INTEGER NOT NULL,
+                parent_id INTEGER NOT NULL,
+                since INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, child_id, parent_id)
+            )
+        """)
+
+
+def remember(db, chat_id, user_id, name):
+    db.execute(
+        "INSERT INTO people (chat_id, user_id, name) VALUES (?, ?, ?) "
+        "ON CONFLICT(chat_id, user_id) DO UPDATE SET name=excluded.name",
+        (chat_id, user_id, name),
+    )
+
+
+def name_of(db, chat_id, user_id):
+    row = db.execute(
+        "SELECT name FROM people WHERE chat_id=? AND user_id=?",
+        (chat_id, user_id),
+    ).fetchone()
+    return row["name"] if row else f"Участник {user_id}"
+
+
+def mention(db, chat_id, user_id):
+    """Имя со ссылкой на профиль (участник получит уведомление)."""
+    return (
+        f'<a href="tg://user?id={user_id}">'
+        f"{html.escape(name_of(db, chat_id, user_id))}</a>"
+    )
+
+
+def plain(db, chat_id, user_id):
+    """Имя без ссылки (для древа, чтобы не пинговать всех подряд)."""
+    return html.escape(name_of(db, chat_id, user_id))
+
+
+def spouse_of(db, chat_id, user_id):
+    """(id партнёра, кровосмесительный ли брак) или None."""
+    row = db.execute(
+        "SELECT user_a, user_b, incest FROM marriages "
+        "WHERE chat_id=? AND (user_a=? OR user_b=?)",
+        (chat_id, user_id, user_id),
+    ).fetchone()
+    if not row:
+        return None
+    partner = row["user_b"] if row["user_a"] == user_id else row["user_a"]
+    return partner, bool(row["incest"])
+
+
+def load_parents(db, chat_id):
+    """{ребёнок: {родители}} для всего чата."""
+    result = {}
+    for row in db.execute(
+        "SELECT child_id, parent_id FROM parents WHERE chat_id=?", (chat_id,)
+    ):
+        result.setdefault(row["child_id"], set()).add(row["parent_id"])
+    return result
+
+
+def invert(parents):
+    """{родитель: {дети}}."""
+    children = {}
+    for child, plist in parents.items():
+        for parent in plist:
+            children.setdefault(parent, set()).add(child)
+    return children
+
+
+# ═══════════ Родство и шанс ═══════════
+
+def ancestors(parents, user_id, limit=8):
+    """{предок: на сколько поколений выше} (минимальная глубина)."""
+    found = {}
+    frontier = {user_id}
+    for depth in range(1, limit + 1):
+        nxt = set()
+        for person in frontier:
+            for parent in parents.get(person, ()):
+                if parent not in found:
+                    found[parent] = depth
+                    nxt.add(parent)
+        if not nxt:
+            break
+        frontier = nxt
+    return found
+
+
+def relation(parents, a, b):
+    """Родство a и b или None. tier: 3 — самое близкое, 1 — дальнее."""
+    if a == b:
+        return None
+    anc_a = ancestors(parents, a)
+    anc_b = ancestors(parents, b)
+
+    # Прямая линия (родитель, дедушка, прадед…)
+    depth = anc_a.get(b) or anc_b.get(a)
+    if depth:
+        if depth == 1:
+            return Relation("родитель и ребёнок", 3)
+        if depth == 2:
+            return Relation("дедушка/бабушка и внук/внучка", 2)
+        return Relation("прямые предок и потомок", 2)
+
+    common = set(anc_a) & set(anc_b)
+    if not common:
+        return None
+    da, db_ = min(((anc_a[c], anc_b[c]) for c in common), key=sum)
+    total = da + db_
+
+    if (da, db_) == (1, 1):
+        shared = len(parents.get(a, set()) & parents.get(b, set()))
+        if shared >= 2:
+            return Relation("брат и сестра", 3)
+        return Relation("сводные брат и сестра", 2)
+    if total == 3:
+        return Relation("дядя/тётя и племянник/племянница", 2)
+    if total == 4:
+        return Relation("двоюродная родня", 1)
+    return None
+
+
+def incest_chance(tier, balance):
+    """Шанс (%) регистрации кровосмесительного брака. Чем ниже репутация, тем выше."""
+    rep = max(-REP_CLAMP, min(REP_CLAMP, balance))
+    chance = INCEST_BASE.get(tier, INCEST_BASE[3]) - rep * REP_STEP
+    return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
+
+
+def reputation_balance(chat_id, user_id):
+    """Баланс репутации (плюсы − минусы) из модуля reputation; при сбое 0."""
+    try:
+        from fun_commands.reputation import get_stats
+        positive, negative = get_stats(chat_id, user_id)
+        return float(positive) - float(negative)
+    except Exception:
+        log.warning("Не удалось получить репутацию %s", user_id, exc_info=True)
+        return 0.0
+
+
+# ═══════════ Операции над браками и семьёй ═══════════
+
+def create_marriage(db, chat_id, a, b, incest):
+    lo, hi = sorted((a, b))
+    db.execute(
+        "INSERT INTO marriages (chat_id, user_a, user_b, since, incest) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (chat_id, lo, hi, int(time.time()), int(incest)),
+    )
+
+
+def end_marriage(db, chat_id, user_id):
+    """Расторгает брак, возвращает id бывшего партнёра или None."""
+    info = spouse_of(db, chat_id, user_id)
+    if not info:
+        return None
+    partner = info[0]
+    lo, hi = sorted((user_id, partner))
+    db.execute(
+        "DELETE FROM marriages WHERE chat_id=? AND user_a=? AND user_b=?",
+        (chat_id, lo, hi),
+    )
+    return partner
+
+
+def adopt_error(db, chat_id, p1, p2, child):
+    """Почему усыновление невозможно (текст) или None, если можно."""
+    if child in (p1, p2):
+        return "Усыновить самого себя или супруга нельзя."
+    if spouse_of(db, chat_id, child):
+        return "Этот участник состоит в браке: у него уже своя семья."
+    parents = load_parents(db, chat_id)
+    if len(parents.get(child, ())) + 2 > MAX_PARENTS:
+        return "У этого участника уже есть родители."
+    if child in ancestors(parents, p1) or child in ancestors(parents, p2):
+        return "Нельзя усыновить собственного предка."
+    return None
+
+
+def create_adoption(db, chat_id, p1, p2, child):
+    now = int(time.time())
+    for parent in (p1, p2):
+        db.execute(
+            "INSERT OR IGNORE INTO parents (chat_id, child_id, parent_id, since) "
+            "VALUES (?, ?, ?, ?)",
+            (chat_id, child, parent, now),
+        )
+
+
+# ═══════════ Древо ═══════════
+
+def _branch(db, chat_id, person, mapping, depth, prefix, lines):
+    people = sorted(mapping.get(person, ()), key=lambda x: name_of(db, chat_id, x))
+    for i, other in enumerate(people):
+        last = i == len(people) - 1
+        lines.append(f"{prefix}{'└' if last else '├'} {plain(db, chat_id, other)}")
+        if depth > 1:
+            _branch(db, chat_id, other, mapping, depth - 1,
+                    prefix + ("  " if last else "│ "), lines)
+
+
+def render_tree(db, chat_id, user_id):
+    parents = load_parents(db, chat_id)
+    children = invert(parents)
+    lines = ["🌳 СЕМЕЙНОЕ ДРЕВО", f"👤 {plain(db, chat_id, user_id)}", ""]
+    empty = True
+
+    spouse = spouse_of(db, chat_id, user_id)
+    if spouse:
+        empty = False
+        mark = "  ⚠️ кровосмесительный брак" if spouse[1] else ""
+        lines.append(f"💍 Супруг(а): {plain(db, chat_id, spouse[0])}{mark}")
+        lines.append("")
+
+    if parents.get(user_id):
+        empty = False
+        lines.append("👪 Родители и предки:")
+        _branch(db, chat_id, user_id, parents, TREE_DEPTH, "", lines)
+        lines.append("")
+
+    siblings = {}
+    for parent in parents.get(user_id, ()):
+        for kid in children.get(parent, ()):
+            if kid != user_id:
+                siblings[kid] = siblings.get(kid, 0) + 1
+    if siblings:
+        empty = False
+        lines.append("🧑‍🤝‍🧑 Братья и сёстры:")
+        items = sorted(siblings, key=lambda x: name_of(db, chat_id, x))
+        for i, sib in enumerate(items):
+            half = " (сводный)" if siblings[sib] < len(parents[user_id]) else ""
+            branch = "└" if i == len(items) - 1 else "├"
+            lines.append(f"{branch} {plain(db, chat_id, sib)}{half}")
+        lines.append("")
+
+    if children.get(user_id):
+        empty = False
+        lines.append("👶 Дети и потомки:")
+        _branch(db, chat_id, user_id, children, TREE_DEPTH, "", lines)
+        lines.append("")
+
+    if empty:
+        lines.append("🌱 Пока пусто: ни брака, ни родни.")
+
+    while lines and not lines[-1]:
+        lines.pop()
+    if len(lines) > TREE_MAX_LINES:
+        lines = lines[:TREE_MAX_LINES] + ["…"]
+    return "\n".join(lines)
+
+
+# ═══════════ Предложения (живут в памяти) ═══════════
+
+@dataclass
+class Proposal:
+    kind: str                 # "marry" | "adopt"
+    chat_id: int
+    proposer: int
+    target: int               # жених/невеста или усыновляемый
+    pending: set              # кто ещё должен ответить
+    reply_to: int
+    spouse: int = None        # для усыновления: второй родитель
+    chance: int = None        # для кровосмешения: шанс, % (показан участникам)
+    tier: int = None
+    label: str = None
+    created: float = field(default_factory=time.monotonic)
+    task: object = None
+
+    def expired(self):
+        return time.monotonic() - self.created > PROPOSAL_TTL
+
+
+_PENDING = {}                 # (chat_id, proposer) -> Proposal
+_LAST_PROPOSAL = {}           # (chat_id, user_id) -> monotonic
+_INCEST_BLOCK = {}            # (chat_id, user_id) -> monotonic, до какого момента нельзя
+
+
+def drop(prop):
+    key = (prop.chat_id, prop.proposer)
+    if _PENDING.get(key) is prop:
+        del _PENDING[key]
+    task = prop.task
+    if task is not None and task is not asyncio.current_task():
+        task.cancel()
+
+
+def find_for(chat_id, user_id):
+    """Самое свежее живое предложение, на которое должен ответить user_id."""
+    best = None
+    for prop in list(_PENDING.values()):
+        if prop.chat_id != chat_id:
+            continue
+        if prop.expired():
+            drop(prop)
+            continue
+        if user_id in prop.pending and (best is None or prop.created > best.created):
+            best = prop
+    return best
+
+
+# ═══════════ Тексты (стиль «ЗАГС») ═══════════
+
+def minutes(seconds):
+    return max(1, int(seconds // 60) + (1 if seconds % 60 else 0))
+
+
+def user_name(user):
+    return (
+        getattr(user, "first_name", None)
+        or getattr(user, "username", None)
+        or "Участник"
+    )
+
+
+def is_real_user(obj):
+    try:
+        from telethon.tl.types import User
+        return isinstance(obj, User)
+    except Exception:
+        return getattr(obj, "first_name", None) is not None
+
+
+# ═══════════ Регистрация команд ═══════════
+
+def register_marriage(client):
+    init_db()
+
+    async def say(event, text):
+        return await event.client.send_human_message(
+            event.chat_id, text, parse_mode="html", reply_to=event.id
+        )
+
+    async def resolve_target(event, usage):
+        """Участник из ответа на сообщение или @username; иначе подсказка."""
+        reply = await event.get_reply_message()
+        target = None
+        if reply:
+            target = await reply.get_sender()
+        elif event.pattern_match.group(1):
+            try:
+                target = await client.get_entity(event.pattern_match.group(1))
+            except Exception:
+                await say(event, "❌ Не удалось найти участника.")
+                return None
+        if not is_real_user(target):
+            await say(event, usage)
+            return None
+        try:
+            target = await client.get_entity(target.id)
+        except Exception:
+            pass
+        if getattr(target, "bot", False):
+            await say(event, "🤖 С ботами в ЗАГС не принимаем.")
+            return None
+        return target
+
+    async def expire(prop, text):
+        try:
+            await asyncio.sleep(PROPOSAL_TTL)
+        except asyncio.CancelledError:
+            return
+        if _PENDING.get((prop.chat_id, prop.proposer)) is not prop:
+            return
+        del _PENDING[(prop.chat_id, prop.proposer)]
+        try:
+            await client.send_human_message(
+                prop.chat_id, text, parse_mode="html", reply_to=prop.reply_to
+            )
+        except Exception:
+            log.warning("Не удалось отправить сообщение об истечении", exc_info=True)
+
+    def register(prop, expire_text):
+        old = _PENDING.get((prop.chat_id, prop.proposer))
+        if old is not None:
+            drop(old)
+        _PENDING[(prop.chat_id, prop.proposer)] = prop
+        prop.task = asyncio.create_task(expire(prop, expire_text))
+
+    # ── /брак ──
+
+    @client.on(events.NewMessage(
+        pattern=r"^/(?:брак|свадьба)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def propose_marriage(event):
+        if not event.is_group:
+            return
+
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+        target = await resolve_target(
+            event,
+            "💍 Как сделать предложение?\n\n"
+            "Ответь на сообщение участника командой /брак\n"
+            "Или напиши /брак @username",
+        )
+        if target is None:
+            return
+
+        chat = event.chat_id
+        a, b = sender.id, target.id
+
+        with session() as db:
+            remember(db, chat, a, user_name(sender))
+            remember(db, chat, b, user_name(target))
+            ma, mb = mention(db, chat, a), mention(db, chat, b)
+
+            if a == b:
+                await say(event, "🪞 На себе жениться нельзя. Даже в этом чате.")
+                return
+            info = spouse_of(db, chat, a)
+            if info:
+                await say(
+                    event,
+                    f"💍 {ma}, ты уже в браке с {mention(db, chat, info[0])}. "
+                    "Сначала /развод.",
+                )
+                return
+            if spouse_of(db, chat, b):
+                await say(event, f"💍 {mb} уже состоит в браке.")
+                return
+
+            wait = _LAST_PROPOSAL.get((chat, a), 0) + PROPOSAL_COOLDOWN - time.monotonic()
+            if wait > 0:
+                await say(event, f"⏳ {ma}, не так быстро: следующее предложение через {int(wait) + 1} сек.")
+                return
+
+            rel = relation(load_parents(db, chat), a, b)
+            chance = balance = None
+            if rel:
+                blocked = _INCEST_BLOCK.get((chat, a), 0) - time.monotonic()
+                if blocked > 0:
+                    await say(
+                        event,
+                        f"🚫 {ma}, недавняя попытка не удалась. "
+                        f"Новая — через {minutes(blocked)} мин.",
+                    )
+                    return
+                balance = reputation_balance(chat, a)
+                chance = incest_chance(rel.tier, balance)
+
+        _LAST_PROPOSAL[(chat, a)] = time.monotonic()
+        prop = Proposal(
+            kind="marry", chat_id=chat, proposer=a, target=b,
+            pending={b}, reply_to=event.id,
+            chance=chance, tier=rel.tier if rel else None,
+            label=rel.label if rel else None,
+        )
+
+        text = f"💍 {ma} делает предложение {mb}!\n\n"
+        if rel:
+            text += (
+                f"⚠️ КРОВОСМЕШЕНИЕ: {ma} и {mb} — {rel.label}.\n"
+                f"📜 Шанс, что брак зарегистрируют: {chance}%\n"
+                f"📉 Репутация {ma}: {balance:+.1f} "
+                "(чем она ниже, тем шанс выше)\n\n"
+                f"{mb}, ответь /да или /нет в течение {minutes(PROPOSAL_TTL)} мин. "
+                "Если согласишься, остальное решит бросок."
+            )
+        else:
+            text += f"{mb}, ответь /да или /нет в течение {minutes(PROPOSAL_TTL)} мин."
+
+        with session() as db:
+            expire_text = f"⌛ {mention(db, chat, b)} так и не ответил(а) {mention(db, chat, a)}. Предложение аннулировано."
+        register(prop, expire_text)
+        await say(event, text)
+
+    # ── /усыновить ──
+
+    @client.on(events.NewMessage(
+        pattern=r"^/(?:усыновить|удочерить)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def propose_adoption(event):
+        if not event.is_group:
+            return
+
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+        target = await resolve_target(
+            event,
+            "👶 Кого усыновить?\n\n"
+            "Ответь на сообщение участника командой /усыновить\n"
+            "Или напиши /усыновить @username\n"
+            "Усыновлять могут только супружеские пары.",
+        )
+        if target is None:
+            return
+
+        chat = event.chat_id
+        a, c = sender.id, target.id
+
+        with session() as db:
+            remember(db, chat, a, user_name(sender))
+            remember(db, chat, c, user_name(target))
+            ma, mc = mention(db, chat, a), mention(db, chat, c)
+
+            info = spouse_of(db, chat, a)
+            if not info:
+                await say(event, f"📄 {ma}, усыновлять могут только супружеские пары. Сначала /брак.")
+                return
+            b = info[0]
+            mb = mention(db, chat, b)
+
+            error = adopt_error(db, chat, a, b, c)
+            if error:
+                await say(event, f"🚫 {error}")
+                return
+
+            wait = _LAST_PROPOSAL.get((chat, a), 0) + PROPOSAL_COOLDOWN - time.monotonic()
+            if wait > 0:
+                await say(event, f"⏳ {ma}, не так быстро: следующее предложение через {int(wait) + 1} сек.")
+                return
+            expire_text = f"⌛ Усыновление {mc} не подтверждено вовремя. Заявка аннулирована."
+
+        _LAST_PROPOSAL[(chat, a)] = time.monotonic()
+        prop = Proposal(
+            kind="adopt", chat_id=chat, proposer=a, target=c,
+            pending={c, b}, reply_to=event.id, spouse=b,
+        )
+        register(prop, expire_text)
+        await say(
+            event,
+            f"👶 {ma} и {mb} хотят усыновить {mc}!\n\n"
+            f"{mc} и {mb}, подтвердите: /да или /нет "
+            f"в течение {minutes(PROPOSAL_TTL)} мин.",
+        )
+
+    # ── /да и /нет ──
+
+    @client.on(events.NewMessage(
+        pattern=r"^/(?:да|принять)(?:@\w+)?\s*$"
+    ))
+    async def answer_yes(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+
+        prop = find_for(event.chat_id, sender.id)
+        if prop is None:
+            await say(event, "🤷 Сейчас тебе никто ничего не предлагает.")
+            return
+
+        with session() as db:
+            remember(db, prop.chat_id, sender.id, user_name(sender))
+        prop.pending.discard(sender.id)
+
+        if prop.pending:
+            with session() as db:
+                left = ", ".join(mention(db, prop.chat_id, u) for u in prop.pending)
+                who = mention(db, prop.chat_id, sender.id)
+            await say(event, f"✅ {who} согласен(на). Ждём ответа: {left}.")
+            return
+
+        drop(prop)
+        if prop.kind == "marry":
+            await finalize_marriage(event, prop)
+        else:
+            await finalize_adoption(event, prop)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/(?:нет|отказать)(?:@\w+)?\s*$"
+    ))
+    async def answer_no(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+
+        prop = find_for(event.chat_id, sender.id)
+        if prop is None:
+            await say(event, "🤷 Сейчас тебе никто ничего не предлагает.")
+            return
+
+        with session() as db:
+            remember(db, prop.chat_id, sender.id, user_name(sender))
+            who = mention(db, prop.chat_id, sender.id)
+            proposer = mention(db, prop.chat_id, prop.proposer)
+            target = mention(db, prop.chat_id, prop.target)
+        drop(prop)
+
+        if prop.kind == "marry":
+            await say(event, f"💔 {who} отказал(а) {proposer}. Мужайся.")
+        else:
+            await say(event, f"💔 {who} против: усыновление {target} отменено.")
+
+    async def finalize_marriage(event, prop):
+        chat, a, b = prop.chat_id, prop.proposer, prop.target
+        with session() as db:
+            ma, mb = mention(db, chat, a), mention(db, chat, b)
+
+            if spouse_of(db, chat, a) or spouse_of(db, chat, b):
+                await say(event, "🚫 Пока шло ожидание, кто-то уже вступил в брак. Предложение отменено.")
+                return
+
+            rel = relation(load_parents(db, chat), a, b)
+            tier = rel.tier if rel else None
+            if tier != prop.tier:
+                await say(event, "🚫 Родство между вами изменилось. Сделайте предложение заново.")
+                return
+
+            if not rel:
+                create_marriage(db, chat, a, b, incest=False)
+                await say(event, f"🎊 Объявляю вас мужем и женой!\n{ma} + {mb} = 💞")
+                return
+
+            roll = random.random() * 100
+            if roll < prop.chance:
+                create_marriage(db, chat, a, b, incest=True)
+                await say(
+                    event,
+                    f"😈 Бросок удался: выпало {roll:.0f} при шансе {prop.chance}%.\n"
+                    f"Родство ({rel.label}) решили не замечать. "
+                    f"{ma} и {mb} теперь в браке, чат в шоке.\n"
+                    "⚠️ Брак помечен как кровосмесительный.",
+                )
+            else:
+                _INCEST_BLOCK[(chat, a)] = time.monotonic() + INCEST_COOLDOWN
+                await say(
+                    event,
+                    f"🚫 Брак не зарегистрирован: {rel.label}.\n"
+                    f"Выпало {roll:.0f} при шансе {prop.chance}%.\n"
+                    f"{ma}, новая попытка через {minutes(INCEST_COOLDOWN)} мин.",
+                )
+
+    async def finalize_adoption(event, prop):
+        chat, a, b, c = prop.chat_id, prop.proposer, prop.spouse, prop.target
+        with session() as db:
+            info = spouse_of(db, chat, a)
+            if not info or info[0] != b:
+                await say(event, "🚫 Состав семьи изменился. Усыновление отменено.")
+                return
+            error = adopt_error(db, chat, a, b, c)
+            if error:
+                await say(event, f"🚫 {error} Усыновление отменено.")
+                return
+            create_adoption(db, chat, a, b, c)
+            ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
+        await say(
+            event,
+            f"👶 Семья {ma} и {mb} приняла {mc}.\n"
+            f"Теперь у {mc} есть родители! 🎉",
+        )
+
+    # ── /развод ──
+
+    @client.on(events.NewMessage(pattern=r"^/развод(?:@\w+)?\s*$"))
+    async def divorce(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+
+        chat = event.chat_id
+        with session() as db:
+            remember(db, chat, sender.id, user_name(sender))
+            info = spouse_of(db, chat, sender.id)
+            if not info:
+                await say(event, "📄 Ты и так не состоишь в браке.")
+                return
+            partner = end_marriage(db, chat, sender.id)
+            ma, mb = mention(db, chat, sender.id), mention(db, chat, partner)
+            has_kids = bool(invert(load_parents(db, chat)).get(sender.id))
+
+        for key in [k for k, p in _PENDING.items()
+                    if p.chat_id == chat and sender.id in (p.proposer, p.spouse)]:
+            drop(_PENDING[key])
+
+        text = f"📄 {ma} и {mb} больше не пара."
+        if has_kids:
+            text += "\nУсыновлённые остаются в семье обоих."
+        await say(event, text)
+
+    # ── /семья ──
+
+    @client.on(events.NewMessage(
+        pattern=r"^/(?:семья|древо)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def family_tree(event):
+        if not event.is_group:
+            return
+
+        reply = await event.get_reply_message()
+        user = None
+        if reply:
+            user = await reply.get_sender()
+        elif event.pattern_match.group(1):
+            try:
+                user = await client.get_entity(event.pattern_match.group(1))
+            except Exception:
+                await say(event, "❌ Не удалось найти участника.")
+                return
+        else:
+            user = await event.get_sender()
+
+        if not is_real_user(user):
+            return
+
+        with session() as db:
+            remember(db, event.chat_id, user.id, user_name(user))
+            text = render_tree(db, event.chat_id, user.id)
+        await say(event, text)
+
+    log.info("Модуль браков загружен")
