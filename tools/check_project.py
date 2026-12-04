@@ -61,7 +61,8 @@ if tests.exists():
 
     suite = unittest.defaultTestLoader.discover(
         str(tests),
-        pattern="test_*.py"
+        pattern="test_*.py",
+        top_level_dir=str(ROOT)
     )
 
     result = unittest.TextTestRunner(
