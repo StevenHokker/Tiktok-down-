@@ -275,6 +275,18 @@ async def _whitelist_dispatch(callback, event):
         "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset"
     }
 
+    # STRICT_WHITELIST: чаты вне белого списка (кроме личных сообщений) бот не
+    # воспринимает совсем: ни ответов, ни отказов, ни скачивания ссылок.
+    # Исключение: владелец может управлять списком (/addchat и др.) из любого чата.
+    if (
+        not getattr(event, "is_private", True)
+        and not chat_allowed(event.chat_id)
+        and not (management and owner)
+    ):
+        if loggable:
+            await log_command(event, text, command, status="ignored")
+        return
+
     # Репутационное голосование не вызывает заглушки.
     is_reputation_vote = (
         event.is_group and text in {"+", "-"}
