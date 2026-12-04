@@ -154,3 +154,52 @@ class ListAndProfile(unittest.TestCase):
     def test_empty_list(self):
         with m.session() as db:
             self.assertIn("Пока ни одного", m.render_marriage_list(db, CHAT))
+
+
+class FamilyImage(unittest.TestCase):
+    def setUp(self):
+        self._old = m.DB
+        self._tmp = tempfile.TemporaryDirectory()
+        m.DB = Path(self._tmp.name) / "marriage.db"
+        m.init_db()
+
+    def tearDown(self):
+        m.DB = self._old
+        self._tmp.cleanup()
+
+    def graph(self):
+        with m.session() as db:
+            for uid, name in ((1, "Анна"), (2, "Борис"), (3, "Вера"), (4, "🇯🇵Глеб")):
+                m.remember(db, CHAT, uid, name)
+            m.create_marriage(db, CHAT, 1, 2, False)
+            m.create_adoption(db, CHAT, 1, 2, 3)
+            m.create_adoption(db, CHAT, 1, 2, 4)
+            return m.collect_family(db, CHAT, 3)
+
+    def test_collect_family(self):
+        g = self.graph()
+        self.assertEqual(g["level"][1], -1)
+        self.assertEqual(g["level"][4], 0)       # брат на том же уровне
+        self.assertEqual(g["marriages"], [(1, 2, False)])
+        self.assertEqual(set(g["parents"][3]), {1, 2})
+
+    def test_alone_has_no_graph(self):
+        with m.session() as db:
+            m.remember(db, CHAT, 9, "Один")
+            self.assertIsNone(m.collect_family(db, CHAT, 9))
+
+    def test_png_is_drawn(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow не установлен")
+        from fun_commands import family_image as fi
+        if not fi.find_font_path():
+            self.skipTest("нет шрифта с кириллицей")
+        data = fi.build_png(self.graph())
+        self.assertTrue(data.startswith(b"\x89PNG"))
+
+    def test_clean_name_strips_emoji(self):
+        from fun_commands import family_image as fi
+        self.assertEqual(fi.clean_name("🇯🇵Глеб"), "Глеб")
+        self.assertEqual(fi.clean_name("🙂"), "Участник")

@@ -18,6 +18,7 @@
 
 import asyncio
 import html
+import io
 import random
 import sqlite3
 import time
@@ -338,6 +339,57 @@ def render_tree(db, chat_id, user_id):
     if len(lines) > TREE_MAX_LINES:
         lines = lines[:TREE_MAX_LINES] + ["…"]
     return "\n".join(lines)
+
+
+def collect_family(db, chat_id, user_id):
+    """Данные для картинки древа или None, если у участника нет ни семьи, ни родни."""
+    from fun_commands.family_image import clean_name
+
+    parents = load_parents(db, chat_id)
+    children = invert(parents)
+    level = {user_id: 0}
+
+    for anc, depth in ancestors(parents, user_id, TREE_DEPTH).items():
+        level.setdefault(anc, -depth)
+
+    frontier, depth = {user_id}, 0
+    while frontier and depth < TREE_DEPTH:
+        depth += 1
+        nxt = set()
+        for person in frontier:
+            for kid in children.get(person, ()):
+                if kid not in level:
+                    level[kid] = depth
+                    nxt.add(kid)
+        frontier = nxt
+
+    for parent in parents.get(user_id, ()):
+        for kid in children.get(parent, ()):
+            level.setdefault(kid, 0)
+
+    marriages = set()
+    for pid in list(level):
+        info = spouse_of(db, chat_id, pid)
+        if info:
+            partner, incest = info
+            level.setdefault(partner, level[pid])
+            marriages.add((min(pid, partner), max(pid, partner), incest))
+
+    if len(level) <= 1:
+        return None
+
+    return {
+        "focus": user_id,
+        "title": "Семейное древо · " + clean_name(name_of(db, chat_id, user_id)),
+        "people": {pid: name_of(db, chat_id, pid) for pid in level},
+        "level": level,
+        "parents": {
+            c: [p for p in plist if p in level]
+            for c, plist in parents.items()
+            if c in level and any(p in level for p in plist)
+        },
+        "marriages": sorted(marriages),
+    }
 
 
 # ═══════════ Предложения (живут в памяти) ═══════════
@@ -906,6 +958,29 @@ def register_marriage(client):
         with session() as db:
             remember(db, event.chat_id, user.id, user_name(user))
             text = render_tree(db, event.chat_id, user.id)
+            graph = collect_family(db, event.chat_id, user.id)
+
+        png = None
+        if graph:
+            try:
+                from fun_commands.family_image import build_png
+                png = await asyncio.get_running_loop().run_in_executor(
+                    None, build_png, graph)
+            except Exception:
+                log.warning("Картинка древа не нарисована, шлю текстом", exc_info=True)
+
+        if png:
+            try:
+                bio = io.BytesIO(png)
+                bio.name = "family_tree.png"
+                await event.client.send_file(
+                    event.chat_id, bio, reply_to=event.id,
+                    caption="🌳 " + graph["title"],
+                )
+                return
+            except Exception:
+                log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)
+
         await say(event, text)
 
     # ── /браки ──
