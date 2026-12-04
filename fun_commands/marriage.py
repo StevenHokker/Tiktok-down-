@@ -5,8 +5,10 @@
   /брак [@user]      предложить вступить в брак (или ответом на сообщение)
   /да, /нет          ответ на предложение
   /развод            расторгнуть брак (достаточно желания одного)
-  /усыновить [@user] супружеская пара усыновляет участника
+  /усыновить [@user] супружеская пара усыновляет участника (нужно согласие только усыновляемого)
   /семья [@user]     семейное древо
+  /браки             список всех браков чата: дата и срок в днях/часах
+  /мойбрак [@user]   профиль брака
 
 Родство считается только по записям бота (усыновления). Если жених и невеста
 связаны близким родством, это «кровосмешение»: шанс регистрации брака
@@ -387,6 +389,118 @@ def find_for(chat_id, user_id):
     return best
 
 
+# ═══════════ Даты и сроки ═══════════
+
+def format_date(ts):
+    return time.strftime("%d.%m.%Y", time.localtime(ts))
+
+
+def format_datetime(ts):
+    return time.strftime("%d.%m.%Y %H:%M", time.localtime(ts))
+
+
+def format_duration(seconds):
+    """«3 дн. 5 ч (всего 77 ч)», «5 ч», «менее часа»."""
+    seconds = max(0, int(seconds))
+    hours = seconds // 3600
+    if hours < 1:
+        return "менее часа"
+    days, rest = divmod(hours, 24)
+    if days == 0:
+        return f"{hours} ч"
+    text = f"{days} дн."
+    if rest:
+        text += f" {rest} ч"
+    return f"{text} (всего {hours} ч)"
+
+
+def list_marriages(db, chat_id):
+    """Все браки чата: самые давние первыми."""
+    return db.execute(
+        "SELECT user_a, user_b, since, incest FROM marriages "
+        "WHERE chat_id=? ORDER BY since, user_a",
+        (chat_id,),
+    ).fetchall()
+
+
+LIST_LIMIT = 25           # сколько браков показывать в /браки
+
+
+def render_marriage_list(db, chat_id, now=None):
+    now = int(now if now is not None else time.time())
+    rows = list_marriages(db, chat_id)
+    if not rows:
+        return "📖 РЕЕСТР БРАКОВ\n\n🕊 Пока ни одного брака. Начни первым: /брак"
+    lines = [f"📖 РЕЕСТР БРАКОВ ({len(rows)})", ""]
+    for i, row in enumerate(rows[:LIST_LIMIT], 1):
+        mark = " ⚠️" if row["incest"] else ""
+        lines.append(
+            f"{i}. {plain(db, chat_id, row['user_a'])} + "
+            f"{plain(db, chat_id, row['user_b'])}{mark}"
+        )
+        lines.append(
+            f"    📅 с {format_date(row['since'])} · "
+            f"⏳ {format_duration(now - row['since'])}"
+        )
+    if len(rows) > LIST_LIMIT:
+        lines.append("")
+        lines.append(f"…и ещё {len(rows) - LIST_LIMIT}")
+    if any(r["incest"] for r in rows[:LIST_LIMIT]):
+        lines.append("")
+        lines.append("⚠️ — кровосмесительный брак")
+    return "\n".join(lines)
+
+
+def render_marriage_profile(db, chat_id, user_id, now=None):
+    """Профиль брака участника (текст). Если не женат, короткий ответ."""
+    now = int(now if now is not None else time.time())
+    info = spouse_of(db, chat_id, user_id)
+    me = plain(db, chat_id, user_id)
+    if not info:
+        return f"💍 {me} не состоит в браке."
+    partner = info[0]
+    lo, hi = sorted((user_id, partner))
+    row = db.execute(
+        "SELECT since, incest FROM marriages "
+        "WHERE chat_id=? AND user_a=? AND user_b=?",
+        (chat_id, lo, hi),
+    ).fetchone()
+
+    rows = list_marriages(db, chat_id)
+    place = next(
+        (i for i, r in enumerate(rows, 1)
+         if (r["user_a"], r["user_b"]) == (lo, hi)),
+        None,
+    )
+
+    parents = load_parents(db, chat_id)
+    children = invert(parents)
+    kids = sorted(
+        children.get(user_id, set()) & children.get(partner, set()),
+        key=lambda x: name_of(db, chat_id, x),
+    )
+
+    lines = [
+        "💍 ПРОФИЛЬ БРАКА",
+        f"👥 {me} + {plain(db, chat_id, partner)}",
+        "",
+        f"📅 Зарегистрирован: {format_datetime(row['since'])}",
+        f"⏳ Вместе: {format_duration(now - row['since'])}",
+    ]
+    if place:
+        lines.append(f"🏅 По стажу: №{place} из {len(rows)}")
+    if row["incest"]:
+        rel = relation(parents, user_id, partner)
+        label = f" ({rel.label})" if rel else ""
+        lines.append(f"⚠️ Кровосмесительный брак{label}")
+    if kids:
+        names = ", ".join(plain(db, chat_id, k) for k in kids)
+        lines.append(f"👶 Усыновлённые ({len(kids)}): {names}")
+    else:
+        lines.append("👶 Усыновлённых нет")
+    return "\n".join(lines)
+
+
 # ═══════════ Тексты (стиль «ЗАГС») ═══════════
 
 def minutes(seconds):
@@ -605,13 +719,13 @@ def register_marriage(client):
         _LAST_PROPOSAL[(chat, a)] = time.monotonic()
         prop = Proposal(
             kind="adopt", chat_id=chat, proposer=a, target=c,
-            pending={c, b}, reply_to=event.id, spouse=b,
+            pending={c}, reply_to=event.id, spouse=b,
         )
         register(prop, expire_text)
         await say(
             event,
             f"👶 {ma} и {mb} хотят усыновить {mc}!\n\n"
-            f"{mc} и {mb}, подтвердите: /да или /нет "
+            f"{mc}, ответь /да или /нет "
             f"в течение {minutes(PROPOSAL_TTL)} мин.",
         )
 
@@ -674,7 +788,7 @@ def register_marriage(client):
         if prop.kind == "marry":
             await say(event, f"💔 {who} отказал(а) {proposer}. Мужайся.")
         else:
-            await say(event, f"💔 {who} против: усыновление {target} отменено.")
+            await say(event, f"💔 {who} не согласен(на): усыновление отменено.")
 
     async def finalize_marriage(event, prop):
         chat, a, b = prop.chat_id, prop.proposer, prop.target
@@ -792,6 +906,177 @@ def register_marriage(client):
         with session() as db:
             remember(db, event.chat_id, user.id, user_name(user))
             text = render_tree(db, event.chat_id, user.id)
+        await say(event, text)
+
+    # ── /браки ──
+
+    @client.on(events.NewMessage(pattern=r"^/браки(?:@\w+)?\s*$"))
+    async def marriage_list(event):
+        if not event.is_group:
+            return
+        with session() as db:
+            text = render_marriage_list(db, event.chat_id)
+        await say(event, text)
+
+    # ── /мойбрак ──
+
+    @client.on(events.NewMessage(
+        pattern=r"^/мойбрак(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def marriage_profile(event):
+        if not event.is_group:
+            return
+
+        reply = await event.get_reply_message()
+        user = None
+        if reply:
+            user = await reply.get_sender()
+        elif event.pattern_match.group(1):
+            try:
+                user = await client.get_entity(event.pattern_match.group(1))
+            except Exception:
+                await say(event, "❌ Не удалось найти участника.")
+                return
+        else:
+            user = await event.get_sender()
+
+        if not is_real_user(user):
+            return
+
+        with session() as db:
+            remember(db, event.chat_id, user.id, user_name(user))
+            text = render_marriage_profile(db, event.chat_id, user.id)
+            info = spouse_of(db, event.chat_id, user.id)
+            if info:
+                partner = info[0]
+                text += (
+                    "\n📊 Репутация: "
+                    f"{plain(db, event.chat_id, user.id)} "
+                    f"{reputation_balance(event.chat_id, user.id):+.1f} · "
+                    f"{plain(db, event.chat_id, partner)} "
+                    f"{reputation_balance(event.chat_id, partner):+.1f}"
+                )
+        await say(event, text)
+
+    # ── Принудительные команды (только создатель) ──
+
+    async def pick_users(event, names):
+        users = []
+        reply = await event.get_reply_message()
+        if reply:
+            u = await reply.get_sender()
+            if is_real_user(u):
+                users.append(u)
+        for uname in names:
+            if not uname:
+                continue
+            try:
+                users.append(await client.get_entity(uname))
+            except Exception:
+                await say(event, f"❌ Не удалось найти @{uname}.")
+                return None
+        unique = []
+        for u in users:
+            if all(u.id != x.id for x in unique):
+                unique.append(u)
+        return unique
+
+    def drop_related(chat, ids):
+        for key in list(_PENDING):
+            p = _PENDING.get(key)
+            if p and p.chat_id == chat and ({p.proposer, p.target, p.spouse} & ids):
+                drop(p)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/форсбрак(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def force_marry(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        users = await pick_users(event, event.pattern_match.groups())
+        if users is None:
+            return
+        if len(users) != 2:
+            await say(
+                event,
+                "👑 Укажи двоих: ответом на сообщение одного и @username второго "
+                "или два @username.\n/форсбрак @user1 @user2",
+            )
+            return
+        if any(getattr(u, "bot", False) for u in users):
+            await say(event, "🤖 С ботами в ЗАГС не принимаем.")
+            return
+
+        chat = event.chat_id
+        a, b = users[0].id, users[1].id
+        with session() as db:
+            for u in users:
+                remember(db, chat, u.id, user_name(u))
+            info = spouse_of(db, chat, a)
+            if info and info[0] == b:
+                await say(event, "👑 Эти двое уже состоят в браке.")
+                return
+            notes = []
+            for uid in (a, b):
+                old = end_marriage(db, chat, uid)
+                if old:
+                    notes.append(
+                        f"📄 Прежний брак {mention(db, chat, uid)} и "
+                        f"{mention(db, chat, old)} расторгнут."
+                    )
+            rel = relation(load_parents(db, chat), a, b)
+            create_marriage(db, chat, a, b, incest=bool(rel))
+            ma, mb = mention(db, chat, a), mention(db, chat, b)
+        drop_related(chat, {a, b})
+
+        text = f"👑 Указом создателя {ma} и {mb} объявлены мужем и женой!"
+        if rel:
+            text += f"\n⚠️ Брак помечен как кровосмесительный: {rel.label}."
+        if notes:
+            text += "\n" + "\n".join(notes)
+        await say(event, text)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/форсразвод(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def force_divorce(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        users = await pick_users(event, event.pattern_match.groups())
+        if users is None:
+            return
+        if not users or len(users) > 2:
+            await say(
+                event,
+                "👑 Укажи участника (или пару): ответом на сообщение или @username.\n"
+                "/форсразвод @user1 [@user2]",
+            )
+            return
+
+        chat = event.chat_id
+        with session() as db:
+            for u in users:
+                remember(db, chat, u.id, user_name(u))
+            a = users[0].id
+            info = spouse_of(db, chat, a)
+            if not info:
+                await say(event, f"👑 {plain(db, chat, a)} не состоит в браке.")
+                return
+            if len(users) == 2 and info[0] != users[1].id:
+                await say(
+                    event,
+                    f"👑 {plain(db, chat, a)} и {plain(db, chat, users[1].id)} "
+                    "не состоят в браке друг с другом.",
+                )
+                return
+            partner = end_marriage(db, chat, a)
+            ma, mb = mention(db, chat, a), mention(db, chat, partner)
+            has_kids = bool(invert(load_parents(db, chat)).get(a))
+        drop_related(chat, {a, partner})
+
+        text = f"👑 Указом создателя брак {ma} и {mb} расторгнут."
+        if has_kids:
+            text += "\nУсыновлённые остаются в семье обоих."
         await say(event, text)
 
     log.info("Модуль браков загружен")

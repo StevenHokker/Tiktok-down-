@@ -93,6 +93,8 @@ _original_add_event_handler = client.add_event_handler
 
 # Команды, запрещённые обычным пользователям
 RESTRICTED_COMMANDS = {
+    "/форсбрак",
+    "/форсразвод",
     "/суд",
     "/апокалипсис",
 

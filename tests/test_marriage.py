@@ -110,3 +110,47 @@ class MarriageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ListAndProfile(unittest.TestCase):
+    def setUp(self):
+        self._old = m.DB
+        self._tmp = tempfile.TemporaryDirectory()
+        m.DB = Path(self._tmp.name) / "marriage.db"
+        m.init_db()
+
+    def tearDown(self):
+        m.DB = self._old
+        self._tmp.cleanup()
+
+    def test_duration_format(self):
+        self.assertEqual(m.format_duration(600), "менее часа")
+        self.assertEqual(m.format_duration(5 * 3600), "5 ч")
+        self.assertEqual(m.format_duration(86400 * 3 + 5 * 3600), "3 дн. 5 ч (всего 77 ч)")
+        self.assertEqual(m.format_duration(86400 * 2), "2 дн. (всего 48 ч)")
+        self.assertEqual(m.format_duration(-5), "менее часа")
+
+    def test_list_and_profile(self):
+        with m.session() as db:
+            for uid, name in ((1, "Анна"), (2, "Борис"), (3, "Вера"), (4, "Глеб"), (5, "Дима")):
+                m.remember(db, CHAT, uid, name)
+            m.create_marriage(db, CHAT, 1, 2, False)
+            m.create_marriage(db, CHAT, 3, 4, False)
+            db.execute("UPDATE marriages SET since=? WHERE user_a=1", (1000,))
+            db.execute("UPDATE marriages SET since=? WHERE user_a=3", (1000 + 86400,))
+            m.create_adoption(db, CHAT, 1, 2, 5)
+            now = 1000 + 86400 * 2 + 3600
+            lst = m.render_marriage_list(db, CHAT, now=now)
+            prof = m.render_marriage_profile(db, CHAT, 2, now=now)
+            single = m.render_marriage_profile(db, CHAT, 5, now=now)
+        self.assertIn("(2)", lst)
+        self.assertLess(lst.index("Анна"), lst.index("Вера"))   # давние первыми
+        self.assertIn("2 дн. 1 ч", lst)
+        self.assertIn("Борис + Анна", prof)
+        self.assertIn("№1 из 2", prof)
+        self.assertIn("Дима", prof)
+        self.assertIn("не состоит в браке", single)
+
+    def test_empty_list(self):
+        with m.session() as db:
+            self.assertIn("Пока ни одного", m.render_marriage_list(db, CHAT))
