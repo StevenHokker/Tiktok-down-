@@ -94,3 +94,5 @@ autopush/
 __pycache__/
 *.pyc
 *.pyo
+.git-rewrite/
+*.mp4
