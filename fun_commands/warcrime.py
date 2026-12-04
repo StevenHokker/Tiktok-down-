@@ -141,8 +141,7 @@ def register_warcrime(client):
                 result,
                 parse_mode="html",
                 link_preview=False,
-                reply_to=event.id,
-
+                reply_to=reply.id,
             )
 
         except Exception as error:

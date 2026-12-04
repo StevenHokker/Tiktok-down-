@@ -406,6 +406,10 @@ def register_court(client):
 
         username = event.pattern_match.group(1)
 
+        # Отвечаем на сообщение подсудимого (если судят по reply);
+        # при /суд @username его сообщения нет — отвечаем на команду.
+        reply_target = event.id
+
         try:
             if username:
                 accused = await client.get_entity(username)
@@ -420,6 +424,7 @@ def register_court(client):
                     return
 
                 accused = await reply.get_sender()
+                reply_target = reply.id
 
             if (
                 not accused
@@ -479,11 +484,13 @@ def register_court(client):
             await event.client.send_human_message(event.chat_id,
                 result,
                 parse_mode="html",
-                link_preview=False
+                link_preview=False,
+                reply_to=reply_target
             )
 
         except Exception as error:
             log.exception("Ошибка /суд")
             await event.client.send_human_message(event.chat_id,
-                "❌ Ошибка суда. Подробности в журнале ошибок."
+                "❌ Ошибка суда. Подробности в журнале ошибок.",
+                reply_to=reply_target
             )

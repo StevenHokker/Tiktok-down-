@@ -689,6 +689,8 @@ def register_predictions(client):
             else:
                 users = None
 
+            random_pick = users is None
+
             if users is None:
                 participants = await get_chat_members(client, event.chat_id)
 
@@ -748,7 +750,8 @@ def register_predictions(client):
 
             await event.client.send_human_message(event.chat_id,
                 "\n\n━━━━━━━━━━━━━━\n\n".join(results),
-                parse_mode="html"
+                parse_mode="html",
+                reply_to=None if random_pick else event.id
             )
 
         except Exception as error:

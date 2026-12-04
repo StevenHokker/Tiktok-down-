@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import math
 import random
 import time
@@ -6,6 +7,21 @@ import time
 from administration.bot_logging import get_logger
 
 log = get_logger("human")
+
+# Куда отвечать по умолчанию на время обработки команды:
+# (chat_id, message_id) — ответ на это сообщение; None — без реплая.
+# Явно переданный reply_to всегда важнее.
+DEFAULT_REPLY = contextvars.ContextVar("default_reply", default=None)
+
+
+def _peer_id(entity):
+    if isinstance(entity, int):
+        return entity
+    try:
+        from telethon import utils
+        return utils.get_peer_id(entity)
+    except Exception:
+        return getattr(entity, "id", None)
 
 # Баланс «бот / человек»: быстро, но не мгновенно и не одинаково.
 BASE_DELAY = 0.35          # минимальная пауза перед печатью
@@ -47,6 +63,15 @@ def install_human_behavior(client):
     async def human_send_message(*args, **kwargs):
         fast = kwargs.pop("fast", False)
         custom_delay = kwargs.pop("human_delay", None)
+
+        # Ответ на сообщение с командой, если reply_to не задан явно.
+        default_reply = DEFAULT_REPLY.get()
+        if default_reply is not None and kwargs.get("reply_to") is None \
+                and "reply_to" not in kwargs:
+            target_entity = args[0] if args else kwargs.get("entity")
+            if target_entity is not None \
+                    and _peer_id(target_entity) == default_reply[0]:
+                kwargs["reply_to"] = default_reply[1]
 
         message = kwargs.get("message")
         if message is None and len(args) > 1:

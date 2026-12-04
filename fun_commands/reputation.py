@@ -878,8 +878,14 @@ async def delete_later(message, delay=AUTO_DELETE_SEC):
 
 
 async def say(event, text, auto_delete=False):
+    # Для «+» / «-» отвечаем на сообщение того, кому ставят оценку,
+    # для остальных команд — на сообщение с командой.
+    reply_to = event.id
+    if (event.raw_text or "").strip() in ("+", "-") and event.reply_to_msg_id:
+        reply_to = event.reply_to_msg_id
+
     message = await event.client.send_human_message(
-        event.chat_id, text, reply_to=event.id, fast=True
+        event.chat_id, text, reply_to=reply_to, fast=True
     )
 
     if auto_delete and message is not None and hasattr(message, "delete"):

@@ -21,6 +21,7 @@ from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
 from administration.command_logging import finish_command, log_command
 from internals.randomizer import choice as randomizer_choice
+from internals.human_behavior import DEFAULT_REPLY
 from permissions.denial_module import send_denial
 from work_commands.tiktok.downloader import download_video, download_photos
 from work_commands.youtube import download_youtube
@@ -90,6 +91,9 @@ RESTRICTED_COMMANDS = {
 }
 
 # COMMAND_RIGHTS_SYSTEM_V1
+
+# Команды, ответы которых идут без реплая на сообщение вызвавшего.
+NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Журналы: всегда только владельцу, права не настраиваются.
 OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog")
@@ -313,6 +317,18 @@ async def _whitelist_dispatch(callback, event):
     row_id = await log_command(event, text, command) if loggable else None
     started = time.monotonic()
 
+    # Любая команда отвечает на сообщение вызвавшего её участника.
+    # Исключения: /pidor (без реплая) и /download (команда удаляется сразу).
+    # «+» и «-» не попадают сюда (это не slash-команды): их ответ на сообщение
+    # цели оценки задаётся в reputation.say(). /суд и /warcrime сами указывают
+    # reply_to на сообщение подсудимого.
+    reply_token = None
+    if command in KNOWN_COMMANDS:
+        if command in NO_REPLY_COMMANDS:
+            reply_token = DEFAULT_REPLY.set(None)
+        else:
+            reply_token = DEFAULT_REPLY.set((event.chat_id, event.id))
+
     try:
         result = callback(event)
 
@@ -341,6 +357,10 @@ async def _whitelist_dispatch(callback, event):
 
     else:
         finish_command(row_id, "ok", _elapsed_ms(started))
+
+    finally:
+        if reply_token is not None:
+            DEFAULT_REPLY.reset(reply_token)
 
 
 def _protected_add_event_handler(self, callback, event=None):
