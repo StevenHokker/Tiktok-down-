@@ -5,7 +5,7 @@
 
 ## Быстрый старт для новичков
 
-Это инструкция «с нуля» для телефона на Android. Если на компьютере, то шаги те же, только вместо Termux — обычный терминал с установленным Python.
+Это инструкция «с нуля» для телефона на Android. Нужен Python 3.9 или новее (у автора бот работает на 3.14; в Termux ставится командой ниже). Если на компьютере, то шаги те же, только вместо Termux — обычный терминал с установленным Python.
 
 ### Что это за бот и чем он отличается от обычных
 
@@ -41,9 +41,9 @@
 
 На вопрос про доступ к файлам нажми «Разрешить». Если Termux спросит про замену файлов настроек, выбери вариант по умолчанию (Enter).
 
-Затем скачай проект. Если он лежит на GitHub:
+Затем скачай проект. Проще всего скачать с GitHub:
 
-    git clone <ссылка-на-репозиторий> tiktok_downloader
+    git clone https://github.com/StevenHokker/Tiktok-down-.git tiktok_downloader
     cd tiktok_downloader
 
 Если у тебя есть ZIP-архив, положи его в «Загрузки» и выполни (подставь своё имя файла):
@@ -56,13 +56,13 @@
 
 ### Шаг 4. Установи библиотеки
 
-    pip install -r docs/requirements.txt
+    pip install -r requirements.txt
 
 Это займёт несколько минут. Если выдаст ошибку, выполни `pkg install -y python-pip` и повтори.
 
 ### Шаг 5. Впиши свои данные
 
-    cp docs/config.example.py config.py
+    cp config.example.py config.py
     nano config.py
 
 Откроется текстовый редактор. Стрелками подведи курсор и поменяй две строки:
@@ -124,7 +124,7 @@
 - **Код не приходит**: смотри в приложении Telegram, чат «Telegram» (не SMS). Слишком много попыток входа блокирует вход на несколько часов, подожди и не повторяй сразу.
 - **`API_ID invalid` или ошибка входа**: проверь, что в `config.py` правильные `API_ID` (без кавычек) и `API_HASH` (в кавычках).
 - **Бот молчит в группе**: чат не добавлен. Напиши `/addchat` в этой группе со своего аккаунта.
-- **YouTube не скачивается**: проверь, что установлены `ffmpeg` и `nodejs` (шаг 3). Для некоторых видео нужен файл `cookies.txt` в папке проекта.
+- **YouTube не скачивается**: сначала обнови загрузчик: `pip install -U yt-dlp` (YouTube часто меняется). Проверь, что установлены `ffmpeg` и `nodejs` (шаг 3). Для некоторых видео нужен файл `cookies.txt` в папке проекта.
 - **`database is locked`**: запущено две копии. Останови все (`pkill -f main.py`), подожди 2 секунды и запусти одну.
 - **Ошибки смотри в логах**: `tail -n 50 logs/errors.log`.
 
@@ -137,8 +137,8 @@
 ## Установка в Termux (кратко)
 
     pkg update && pkg install python nodejs ffmpeg
-    pip install -r docs/requirements.txt
-    cp docs/config.example.py config.py
+    pip install -r requirements.txt
+    cp config.example.py config.py
     nano config.py
 
 Нужны:
@@ -190,3 +190,17 @@
 - `/cmdlog errors`, `denied`, `ignored`, `ok` — фильтр по статусу
 - `/cmdlog @user`, `/cmdlog /pidor` — фильтр по пользователю и команде
 - `/cmdlog stats 7d` — статистика: топ команд, пользователей, ошибки
+
+## Обновление бота
+
+    cd ~/tiktok_downloader
+    pkill -f main.py; sleep 2
+    git pull
+    pip install -U -r requirements.txt
+    nohup python main.py > logs/stdout.txt 2>&1 &
+
+`config.py`, сессия и базы не затрагиваются: они не хранятся в репозитории.
+
+## Лицензия
+
+MIT, см. файл `LICENSE`. Бот не связан с Telegram и TikTok; ты используешь его на свой риск и сам отвечаешь за соблюдение правил Telegram и условий сервисов, с которых скачиваешь.

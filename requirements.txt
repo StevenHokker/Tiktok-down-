@@ -1,0 +1,5 @@
+telethon>=1.46.0,<2
+requests>=2.34.2
+beautifulsoup4>=4.15.0
+# YouTube часто меняется: держи yt-dlp свежим (pip install -U yt-dlp)
+yt-dlp>=2026.11.23

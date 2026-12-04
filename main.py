@@ -29,15 +29,27 @@ from work_commands.youtube import download_youtube
 OWNER_ID = None
 START_TIME = None
 
+import config as _config
+
+# Данные об устройстве берутся из config.py (необязательно).
+# Если их нет, Telethon использует свои значения по умолчанию.
+_device = {
+    arg: getattr(_config, key)
+    for key, arg in (
+        ("DEVICE_MODEL", "device_model"),
+        ("SYSTEM_VERSION", "system_version"),
+        ("APP_VERSION", "app_version"),
+    )
+    if getattr(_config, key, None)
+}
+
 client = TelegramClient(
     SESSION_NAME,
     API_ID,
     API_HASH,
-    device_model="Xiaomi Poco F6",
-    system_version="Android 16",
-    app_version="Telethon 1.46.0",
     lang_code="ru",
-    system_lang_code="ru-RU"
+    system_lang_code="ru-RU",
+    **_device,
 )
 
 

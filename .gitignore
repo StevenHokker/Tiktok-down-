@@ -1,26 +1,29 @@
-# Local automation
-autogit
-autogit.*
-.autogit*
-autopush
-autopush.*
-
-# Credentials and sessions
+# ===== Секреты и сессии =====
 config.py
 config.py.*
-.env*
+.env
+.env.*
+!.env.example
 secrets/
 credentials/
+*credentials*
+*client_secret*
+token.json
+tokens.json
+*.session
+*.session-*
 *.session*
 cookies.txt
 cookies.json
 *.pem
 *.key
+*.p12
+*.pfx
 *.ppk
 id_rsa*
 id_ed25519*
 
-# Databases
+# ===== Локальные базы =====
 *.db
 *.db-*
 *.sqlite
@@ -33,12 +36,22 @@ database/
 databases/
 db/
 
-# Backups and temporary files
+# ===== Логи =====
+logs/
+*.log
+*.log.*
+*.jsonl
+
+# ===== Бэкапы и временные файлы =====
 *backup*
 *Backup*
+*_backup_*
+*_before_*
 backup/
 backups/
-*.bak*
+*.bak
+*.bak.*
+*.backup
 *.backup*
 *.before_*
 *.broken_backup
@@ -46,92 +59,38 @@ backups/
 *.cookiesbak
 *.old
 *.orig
+*.rej
 *.tmp
 *.swp
 *~
-
-# Logs and diagnostics
-*.log
-*.jsonl
-
-# Runtime state
-randomizer_state.json
-criminal_code_cache.json
-
-# Python
-__pycache__/
-*.pyc
-*.pyo
-
-# Automatic backups
 .human_unification_*/
 .human_path_backup_*/
 .human_unification_backup_*/
 
-# Downloaded media
-/downloads/
-
-# Accidental pager output
-/e
-
-# ===== PRIVATE DATA =====
-.env
-.env.*
-!.env.example
-config.py
-*.session
-*.session-*
-*credentials*
-*client_secret*
-token.json
-tokens.json
-*.pem
-*.key
-*.p12
-*.pfx
-id_rsa*
-id_ed25519*
-
-# ===== LOCAL DATABASES AND LOGS =====
-*.db
-*.sqlite
-*.sqlite3
-*.sqlite-*
-*.log
-*.jsonl
-
-# ===== BACKUPS =====
-backups/
-backup/
-*_backup_*
-*_before_*
-*.bak
-*.backup
-*.old
-*.orig
-*.rej
-*~
-
-# ===== AUTOGIT AND AUTOPUSH =====
-autogit/
-autogit.*
-.autogit*
-autopush/
-autopush.*
-.autopush*
-
-# ===== LOCAL DATA =====
-downloads/
-.cache/
-__pycache__/
-*.pyc
-
-# Логи бота (файлы logs/bot.log, logs/errors.log и ротация *.log.1 ...)
-logs/
-*.log.*
-
-# ===== АВТОБЭКАП: в гит идут только скрипт и пустая папка =====
+# Автобэкап: в гит идут только скрипт и пустая папка
 !auto_backup.py
 !auto_backups/
 auto_backups/*
 !auto_backups/.gitkeep
+
+# ===== Скачанное и кэши =====
+downloads/
+/downloads/
+.cache/
+randomizer_state.json
+criminal_code_cache.json
+
+# ===== Автокоммиты =====
+autogit
+autogit.*
+autogit/
+.autogit*
+autopush
+autopush.*
+autopush/
+.autopush*
+
+# ===== Python =====
+__pycache__/
+*.pyc
+*.pyo
