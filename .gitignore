@@ -129,3 +129,9 @@ __pycache__/
 # Логи бота (файлы logs/bot.log, logs/errors.log и ротация *.log.1 ...)
 logs/
 *.log.*
+
+# ===== АВТОБЭКАП: в гит идут только скрипт и пустая папка =====
+!auto_backup.py
+!auto_backups/
+auto_backups/*
+!auto_backups/.gitkeep
