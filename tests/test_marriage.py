@@ -81,14 +81,47 @@ class MarriageTests(unittest.TestCase):
             # нельзя усыновить собственного предка
             self.assertIsNotNone(m.adopt_error(db, CHAT, 3, 99, 1))
 
-    def test_divorce_keeps_children(self):
+    def test_divorce_orphans_children(self):
         with m.session() as db:
             self.family(db)
-            self.assertEqual(m.end_marriage(db, CHAT, 1), 2)
+            orphans = []
+            self.assertEqual(m.end_marriage(db, CHAT, 1, orphans), 2)
+            self.assertEqual(sorted(orphans), [3, 4])
             self.assertIsNone(m.spouse_of(db, CHAT, 2))
             self.assertIsNone(m.end_marriage(db, CHAT, 1))
             par = m.load_parents(db, CHAT)
+            self.assertNotIn(3, par)
+            self.assertNotIn(4, par)
+            self.assertEqual(par[7], {5, 6})          # чужая семья не тронута
+            m.create_marriage(db, CHAT, 20, 21, False)
+            self.assertIsNone(m.adopt_error(db, CHAT, 20, 21, 3))   # сироту можно усыновить снова
+
+    def test_purge_stale_parents(self):
+        with m.session() as db:
+            self.family(db)
+            m.create_adoption(db, CHAT, 1, 9, 30)     # старая связь: 1 и 9 не женаты
+            self.assertEqual(m.purge_stale_parents(db), 1)
+            self.assertEqual(m.purge_stale_parents(db), 0)
+            par = m.load_parents(db, CHAT)
+        self.assertNotIn(30, par)
         self.assertEqual(par[3], {1, 2})
+
+    def test_orphan_registry_and_bonus(self):
+        with m.session() as db:
+            self.family(db)
+            m.end_marriage(db, CHAT, 1)
+            self.assertEqual([r["user_id"] for r in m.list_orphans(db, CHAT)], [3, 4])
+            self.assertIn("СИРОТЫ ЧАТА (2)", m.render_orphans(db, CHAT))
+            m.create_marriage(db, CHAT, 1, 9, False)
+            self.assertFalse(m.create_adoption(db, CHAT, 1, 9, 3))   # бывшие родители: без бонуса
+            m.create_marriage(db, CHAT, 20, 21, False)
+            self.assertTrue(m.create_adoption(db, CHAT, 20, 21, 4))  # чужие: бонус
+            self.assertEqual(m.list_orphans(db, CHAT), [])
+            self.assertIn("Сирот нет", m.render_orphans(db, CHAT))
+            m.end_marriage(db, CHAT, 20)
+            m.create_marriage(db, CHAT, 30, 31, False)
+            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 4))  # неделя ещё не прошла
+            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 50)) # не сирота: без бонуса
 
     def test_tree_renders(self):
         with m.session() as db:

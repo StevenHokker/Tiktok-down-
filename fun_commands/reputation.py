@@ -323,6 +323,17 @@ def get_stats(chat_id, user_id):
     return round(positive, 1), round(negative, 1)
 
 
+def grant_bonus(chat_id, user_id, amount):
+    """Бонус к репутации от системы (автор 0, как у штрафов); затухает как обычные оценки."""
+    with connect() as db:
+        db.execute("""
+            INSERT INTO vote_events(
+                chat_id, voter_id, target_id, value, created_at, weight, flagged
+            )
+            VALUES (?, 0, ?, 1, ?, ?, 0)
+        """, (chat_id, user_id, int(time.time()), amount))
+
+
 def next_rank(balance):
     """Ближайший ранг выше текущего: (порог, название) или None."""
     for threshold, title in reversed(RANKS):
@@ -1271,7 +1282,7 @@ def register_reputation(client):
             """, (event.chat_id, user_id))
             db.execute("""
                 DELETE FROM vote_events
-                WHERE chat_id = ? AND voter_id = 0 AND target_id = ?
+                WHERE chat_id = ? AND voter_id = 0 AND target_id = ? AND value = -1
             """, (event.chat_id, user_id))
             score = max(float(AUTH_START),
                         authority_now(db, event.chat_id, user_id, now))

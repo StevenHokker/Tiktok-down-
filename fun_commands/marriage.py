@@ -9,6 +9,7 @@
   /семья [@user]     семейное древо
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
+  /сироты            список сирот (за усыновление сироты — бонус к репутации)
 
 Родство считается только по записям бота (усыновления). Если жених и невеста
 связаны близким родством, это «кровосмешение»: шанс регистрации брака
@@ -49,6 +50,9 @@ CHANCE_MIN = 1            # шанс всегда в этих пределах, 
 CHANCE_MAX = 95
 TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в /семья
 TREE_MAX_LINES = 40
+ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
+ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
+ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
 # ────────────────────────────────────────────────────────
 
 Relation = namedtuple("Relation", "label tier")
@@ -96,6 +100,26 @@ def init_db():
                 PRIMARY KEY (chat_id, child_id, parent_id)
             )
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS orphans (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                since INTEGER NOT NULL,
+                ex_parents TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (chat_id, user_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS orphan_bonus (
+                chat_id INTEGER NOT NULL,
+                child_id INTEGER NOT NULL,
+                paid_at INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, child_id)
+            )
+        """)
+        removed = purge_stale_parents(db)
+        if removed:
+            log.info("Дети прошлых браков стали сиротами: %s", removed)
 
 
 def remember(db, chat_id, user_id, name):
@@ -230,6 +254,17 @@ def reputation_balance(chat_id, user_id):
         return 0.0
 
 
+def give_reputation(chat_id, user_id, amount):
+    """Бонус к репутации через модуль reputation; False при сбое."""
+    try:
+        from fun_commands.reputation import grant_bonus
+        grant_bonus(chat_id, user_id, amount)
+        return True
+    except Exception:
+        log.warning("Не удалось начислить бонус %s", user_id, exc_info=True)
+        return False
+
+
 # ═══════════ Операции над браками и семьёй ═══════════
 
 def create_marriage(db, chat_id, a, b, incest):
@@ -241,8 +276,103 @@ def create_marriage(db, chat_id, a, b, incest):
     )
 
 
-def end_marriage(db, chat_id, user_id):
-    """Расторгает брак, возвращает id бывшего партнёра или None."""
+def mark_orphan(db, chat_id, user_id, ex_parents=()):
+    """Записывает в реестр сирот (в древо сирота не попадает)."""
+    db.execute(
+        "INSERT OR REPLACE INTO orphans (chat_id, user_id, since, ex_parents) "
+        "VALUES (?, ?, ?, ?)",
+        (chat_id, user_id, int(time.time()),
+         ",".join(str(p) for p in sorted(ex_parents))),
+    )
+
+
+def list_orphans(db, chat_id):
+    """Сироты чата, которых можно усыновить (без родителей, не в браке); давние первыми."""
+    parents = load_parents(db, chat_id)
+    rows = db.execute(
+        "SELECT user_id, since FROM orphans WHERE chat_id=? ORDER BY since, user_id",
+        (chat_id,),
+    ).fetchall()
+    return [
+        r for r in rows
+        if not parents.get(r["user_id"]) and not spouse_of(db, chat_id, r["user_id"])
+    ]
+
+
+def render_orphans(db, chat_id, now=None):
+    now = int(now if now is not None else time.time())
+    rows = list_orphans(db, chat_id)
+    if not rows:
+        return "🕊 СИРОТЫ ЧАТА\n\nСирот нет: все при семьях."
+    lines = [f"🥀 СИРОТЫ ЧАТА ({len(rows)})", ""]
+    for i, row in enumerate(rows[:ORPHAN_LIMIT], 1):
+        lines.append(f"{i}. {plain(db, chat_id, row['user_id'])}")
+        lines.append(f"    ⏳ без семьи: {format_duration(now - row['since'])}")
+    if len(rows) > ORPHAN_LIMIT:
+        lines.append("")
+        lines.append(f"…и ещё {len(rows) - ORPHAN_LIMIT}")
+    lines.append("")
+    lines.append(
+        f"🎁 За усыновление сироты каждый из родителей получает "
+        f"+{ADOPT_BONUS:g} к репутации."
+    )
+    lines.append("Усыновить: /усыновить (ответом или @username)")
+    return "\n".join(lines)
+
+
+def orphan_children(db, chat_id, *parent_ids):
+    """Дети этих родителей становятся сиротами: связи стираются, в древо не пишутся."""
+    marks = ",".join("?" * len(parent_ids))
+    kids = [
+        row["child_id"]
+        for row in db.execute(
+            f"SELECT DISTINCT child_id FROM parents "
+            f"WHERE chat_id=? AND parent_id IN ({marks})",
+            (chat_id, *parent_ids),
+        )
+    ]
+    for kid in kids:
+        db.execute(
+            "DELETE FROM parents WHERE chat_id=? AND child_id=?", (chat_id, kid)
+        )
+        mark_orphan(db, chat_id, kid, parent_ids)
+    return kids
+
+
+def orphan_text(db, chat_id, orphans):
+    if not orphans:
+        return ""
+    names = ", ".join(sorted(plain(db, chat_id, k) for k in orphans))
+    return f"🥀 Дети стали сиротами и стёрты из древа ({len(orphans)}): {names}"
+
+
+def purge_stale_parents(db):
+    """Дети прошлых браков (родители больше не женаты друг на друге) → сироты."""
+    married = {
+        (r["chat_id"], r["user_a"], r["user_b"])
+        for r in db.execute("SELECT chat_id, user_a, user_b FROM marriages")
+    }
+    by_child = {}
+    for r in db.execute("SELECT chat_id, child_id, parent_id FROM parents"):
+        by_child.setdefault((r["chat_id"], r["child_id"]), set()).add(r["parent_id"])
+    removed = 0
+    for (chat, child), plist in by_child.items():
+        pair = tuple(sorted(plist))
+        if len(pair) == 2 and (chat, *pair) in married:
+            continue
+        db.execute(
+            "DELETE FROM parents WHERE chat_id=? AND child_id=?", (chat, child)
+        )
+        mark_orphan(db, chat, child, plist)
+        removed += 1
+    return removed
+
+
+def end_marriage(db, chat_id, user_id, orphaned=None):
+    """Расторгает брак, возвращает id бывшего партнёра или None.
+
+    Дети бывшей пары становятся сиротами; их id добавляются в orphaned (если список передан).
+    """
     info = spouse_of(db, chat_id, user_id)
     if not info:
         return None
@@ -252,6 +382,9 @@ def end_marriage(db, chat_id, user_id):
         "DELETE FROM marriages WHERE chat_id=? AND user_a=? AND user_b=?",
         (chat_id, lo, hi),
     )
+    kids = orphan_children(db, chat_id, user_id, partner)
+    if orphaned is not None:
+        orphaned.extend(kids)
     return partner
 
 
@@ -270,6 +403,7 @@ def adopt_error(db, chat_id, p1, p2, child):
 
 
 def create_adoption(db, chat_id, p1, p2, child):
+    """Оформляет усыновление. True, если усыновили сироту и положен бонус к репутации."""
     now = int(time.time())
     for parent in (p1, p2):
         db.execute(
@@ -277,6 +411,30 @@ def create_adoption(db, chat_id, p1, p2, child):
             "VALUES (?, ?, ?, ?)",
             (chat_id, child, parent, now),
         )
+    row = db.execute(
+        "SELECT ex_parents FROM orphans WHERE chat_id=? AND user_id=?",
+        (chat_id, child),
+    ).fetchone()
+    if not row:
+        return False
+    db.execute(
+        "DELETE FROM orphans WHERE chat_id=? AND user_id=?", (chat_id, child)
+    )
+    former = {int(x) for x in row["ex_parents"].split(",") if x}
+    if p1 in former or p2 in former:
+        return False                      # своего бывшего ребёнка «за бонус» не берут
+    paid = db.execute(
+        "SELECT paid_at FROM orphan_bonus WHERE chat_id=? AND child_id=?",
+        (chat_id, child),
+    ).fetchone()
+    if paid and now - paid["paid_at"] < ADOPT_BONUS_COOLDOWN:
+        return False
+    db.execute(
+        "INSERT OR REPLACE INTO orphan_bonus (chat_id, child_id, paid_at) "
+        "VALUES (?, ?, ?)",
+        (chat_id, child, now),
+    )
+    return True
 
 
 # ═══════════ Древо ═══════════
@@ -892,13 +1050,20 @@ def register_marriage(client):
             if error:
                 await say(event, f"🚫 {error} Усыновление отменено.")
                 return
-            create_adoption(db, chat, a, b, c)
+            bonus = create_adoption(db, chat, a, b, c)
             ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
-        await say(
-            event,
+        text = (
             f"👶 Семья {ma} и {mb} приняла {mc}.\n"
-            f"Теперь у {mc} есть родители! 🎉",
+            f"Теперь у {mc} есть родители! 🎉"
         )
+        if bonus and ADOPT_BONUS > 0:
+            paid = [give_reputation(chat, p, ADOPT_BONUS) for p in (a, b)]
+            if all(paid):
+                text += (
+                    f"\n🎁 Бонус за сироту: +{ADOPT_BONUS:g} к репутации "
+                    f"{ma} и {mb}."
+                )
+        await say(event, text)
 
     # ── /развод ──
 
@@ -917,17 +1082,18 @@ def register_marriage(client):
             if not info:
                 await say(event, "📄 Ты и так не состоишь в браке.")
                 return
-            partner = end_marriage(db, chat, sender.id)
+            orphans = []
+            partner = end_marriage(db, chat, sender.id, orphans)
             ma, mb = mention(db, chat, sender.id), mention(db, chat, partner)
-            has_kids = bool(invert(load_parents(db, chat)).get(sender.id))
+            kids_text = orphan_text(db, chat, orphans)
 
         for key in [k for k, p in _PENDING.items()
                     if p.chat_id == chat and sender.id in (p.proposer, p.spouse)]:
             drop(_PENDING[key])
 
         text = f"📄 {ma} и {mb} больше не пара."
-        if has_kids:
-            text += "\nУсыновлённые остаются в семье обоих."
+        if kids_text:
+            text += "\n" + kids_text
         await say(event, text)
 
     # ── /семья ──
@@ -991,6 +1157,16 @@ def register_marriage(client):
             return
         with session() as db:
             text = render_marriage_list(db, event.chat_id)
+        await say(event, text)
+
+    # ── /сироты ──
+
+    @client.on(events.NewMessage(pattern=r"^/сироты(?:@\w+)?\s*$"))
+    async def orphans_list(event):
+        if not event.is_group:
+            return
+        with session() as db:
+            text = render_orphans(db, event.chat_id)
         await say(event, text)
 
     # ── /мойбрак ──
@@ -1093,12 +1269,15 @@ def register_marriage(client):
                 return
             notes = []
             for uid in (a, b):
-                old = end_marriage(db, chat, uid)
+                orphans = []
+                old = end_marriage(db, chat, uid, orphans)
                 if old:
                     notes.append(
                         f"📄 Прежний брак {mention(db, chat, uid)} и "
                         f"{mention(db, chat, old)} расторгнут."
                     )
+                    if orphans:
+                        notes.append(orphan_text(db, chat, orphans))
             rel = relation(load_parents(db, chat), a, b)
             create_marriage(db, chat, a, b, incest=bool(rel))
             ma, mb = mention(db, chat, a), mention(db, chat, b)
@@ -1144,14 +1323,15 @@ def register_marriage(client):
                     "не состоят в браке друг с другом.",
                 )
                 return
-            partner = end_marriage(db, chat, a)
+            orphans = []
+            partner = end_marriage(db, chat, a, orphans)
             ma, mb = mention(db, chat, a), mention(db, chat, partner)
-            has_kids = bool(invert(load_parents(db, chat)).get(a))
+            kids_text = orphan_text(db, chat, orphans)
         drop_related(chat, {a, partner})
 
         text = f"👑 Указом создателя брак {ma} и {mb} расторгнут."
-        if has_kids:
-            text += "\nУсыновлённые остаются в семье обоих."
+        if kids_text:
+            text += "\n" + kids_text
         await say(event, text)
 
     log.info("Модуль браков загружен")
