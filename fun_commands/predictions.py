@@ -2,9 +2,9 @@ import random
 import html
 
 from telethon import events
-from внутренняя_кухня.members_cache import get_chat_members
-from внутренняя_кухня.randomizer import choice as no_repeat_choice, sample as randomizer_sample
-from администрирование.bot_logging import get_logger
+from internals.members_cache import get_chat_members
+from internals.randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from administration.bot_logging import get_logger
 
 log = get_logger("predictions")
 

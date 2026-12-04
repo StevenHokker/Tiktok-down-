@@ -37,7 +37,7 @@ SKIP_SUFFIX = (".pyc", ".pyo", ".log", ".jsonl", ".part", ".ytdl", ".temp", ".tm
 SQLITE_MAGIC = b"SQLite format 3\x00"
 
 try:
-    from администрирование.bot_logging import get_logger
+    from administration.bot_logging import get_logger
     log = get_logger("auto_backup")
 except ImportError:          # запуск отдельным скриптом
     log = logging.getLogger("auto_backup")

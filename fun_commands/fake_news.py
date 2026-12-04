@@ -1,6 +1,6 @@
 from telethon import events
-from внутренняя_кухня.randomizer import choice as randomizer_choice
-from администрирование.bot_logging import get_logger
+from internals.randomizer import choice as randomizer_choice
+from administration.bot_logging import get_logger
 
 log = get_logger("fakenews")
 

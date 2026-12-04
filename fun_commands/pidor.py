@@ -3,9 +3,9 @@ import html
 
 from telethon import events
 from telethon.utils import get_display_name
-from внутренняя_кухня.members_cache import get_chat_members
-from внутренняя_кухня.randomizer import choice as no_repeat_choice
-from администрирование.bot_logging import get_logger
+from internals.members_cache import get_chat_members
+from internals.randomizer import choice as no_repeat_choice
+from administration.bot_logging import get_logger
 
 log = get_logger("pidor")
 

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from telethon.tl.types import User
 
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("members")
 

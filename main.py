@@ -7,7 +7,7 @@ from pathlib import Path
 from types import MethodType
 
 # Логи настраиваются первыми, чтобы в них попали и ошибки запуска.
-from администрирование.bot_logging import (
+from administration.bot_logging import (
     LOG_DIR,
     get_logger,
     install_asyncio_hook,
@@ -19,11 +19,11 @@ log = get_logger("main")
 
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
-from администрирование.command_logging import finish_command, log_command
-from внутренняя_кухня.randomizer import choice as randomizer_choice
-from права_и_доступы.denial_module import send_denial
-from рабочие_команды.tiktok.downloader import download_video, download_photos
-from рабочие_команды.youtube import download_youtube
+from administration.command_logging import finish_command, log_command
+from internals.randomizer import choice as randomizer_choice
+from permissions.denial_module import send_denial
+from work_commands.tiktok.downloader import download_video, download_photos
+from work_commands.youtube import download_youtube
 
 OWNER_ID = None
 START_TIME = None
@@ -644,13 +644,13 @@ _original_add_event_handler(
 
 # ═══════════ РЕГИСТРАЦИЯ МОДУЛЕЙ ═══════════
 
-from развлекательные_команды.pidor import register_pidor
-from развлекательные_команды.predictions import register_predictions
-from развлекательные_команды.court import register_court
-from развлекательные_команды.warcrime import register_warcrime
-from развлекательные_команды.reputation import register_reputation
-from развлекательные_команды.treat import register_treat
-from развлекательные_команды.fake_news import register_fake_news
+from fun_commands.pidor import register_pidor
+from fun_commands.predictions import register_predictions
+from fun_commands.court import register_court
+from fun_commands.warcrime import register_warcrime
+from fun_commands.reputation import register_reputation
+from fun_commands.treat import register_treat
+from fun_commands.fake_news import register_fake_news
 
 register_pidor(client)
 register_predictions(client)
@@ -660,20 +660,20 @@ register_reputation(client)
 register_treat(client)
 register_fake_news(client)
 
-from рабочие_команды.tiktok.handler import install_tiktok_handler
-from рабочие_команды.youtube import install_youtube_handler
+from work_commands.tiktok.handler import install_tiktok_handler
+from work_commands.youtube import install_youtube_handler
 
 install_tiktok_handler(client, download_video, download_photos)
 install_youtube_handler(client, download_youtube)
 
 # Журналы: /cmdlog (команды) и /botlog (лог бота). Только владелец.
-from администрирование.command_logging import register_command_logging
-from администрирование.log_viewer import register_log_viewer
+from administration.command_logging import register_command_logging
+from administration.log_viewer import register_log_viewer
 
 register_command_logging(client, _original_add_event_handler, is_owner_event)
 register_log_viewer(client, _original_add_event_handler, is_owner_event)
 
-from внутренняя_кухня.human_behavior import install_human_behavior
+from internals.human_behavior import install_human_behavior
 install_human_behavior(client)
 
 
@@ -684,10 +684,10 @@ async def main():
     log.info("Запуск: подключаюсь к Telegram")
     await client.start()
 
-    from внутренняя_кухня.members_cache import start_members_refresher
+    from internals.members_cache import start_members_refresher
     start_members_refresher(client)
 
-    from вспомогательные_инструменты.auto_backup import start_auto_backup
+    from tools.auto_backup import start_auto_backup
     start_auto_backup()
 
     me = await client.get_me()
@@ -696,7 +696,7 @@ async def main():
 
     # Чистим права на команды, которых больше нет в коде.
     try:
-        from права_и_доступы.rights_cleanup import prune_stale_rights
+        from permissions.rights_cleanup import prune_stale_rights
         removed = prune_stale_rights(
             COMMAND_RIGHTS_DB,
             set(refresh_known_commands()) | set(KNOWN_COMMANDS),

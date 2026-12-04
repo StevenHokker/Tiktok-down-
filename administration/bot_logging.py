@@ -7,7 +7,7 @@
   консоль          то же самое, коротко (с цветом, если терминал умеет)
 
 Как пользоваться в модулях:
-  from администрирование.bot_logging import get_logger
+  from administration.bot_logging import get_logger
   log = get_logger("pidor")
   log.info("Готово: %s", name)
   log.exception("Ошибка /pidor")      # внутри except: запишет и трейсбек

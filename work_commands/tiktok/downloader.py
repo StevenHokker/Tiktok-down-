@@ -7,7 +7,7 @@ import urllib.parse
 import yt_dlp
 
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("tiktok")
 

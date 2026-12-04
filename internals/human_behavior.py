@@ -3,7 +3,7 @@ import math
 import random
 import time
 
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("human")
 

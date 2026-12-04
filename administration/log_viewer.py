@@ -13,7 +13,7 @@ from datetime import date
 
 from telethon import events
 
-from администрирование.bot_logging import (
+from administration.bot_logging import (
     ERROR_LOG,
     MAIN_LOG,
     chunk_text,

@@ -1,8 +1,8 @@
 import html
 from telethon import events
 from telethon.tl.types import User
-from внутренняя_кухня.randomizer import choice
-from администрирование.bot_logging import get_logger
+from internals.randomizer import choice
+from administration.bot_logging import get_logger
 
 log = get_logger("treat")
 

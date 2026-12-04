@@ -7,7 +7,7 @@ from pathlib import Path
 from telethon import events
 from telethon.tl.functions.messages import SendReactionRequest
 from telethon.tl.types import ReactionEmoji
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("rep")
 

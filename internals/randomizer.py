@@ -8,7 +8,7 @@ from pathlib import Path
 from functools import lru_cache
 from contextlib import contextmanager
 
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("randomizer")
 

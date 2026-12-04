@@ -4,8 +4,8 @@ from pathlib import Path
 
 from telethon import events
 from telethon.utils import get_display_name
-from внутренняя_кухня.randomizer import choice_grouped
-from администрирование.bot_logging import get_logger
+from internals.randomizer import choice_grouped
+from administration.bot_logging import get_logger
 
 log = get_logger("warcrime")
 

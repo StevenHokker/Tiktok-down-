@@ -7,7 +7,7 @@ import urllib.request
 import urllib.parse
 import urllib.error
 
-from администрирование.bot_logging import get_logger
+from administration.bot_logging import get_logger
 
 log = get_logger("tiktok")
 

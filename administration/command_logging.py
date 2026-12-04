@@ -29,7 +29,7 @@ from pathlib import Path
 
 from telethon import events
 
-from администрирование.bot_logging import chunk_text, get_logger
+from administration.bot_logging import chunk_text, get_logger
 
 log = get_logger("cmd")
 
