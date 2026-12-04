@@ -7,7 +7,7 @@
 
     pkg update && pkg install python nodejs ffmpeg
     pip install -r requirements.txt
-    cp config.example.py config.py
+    cp документация/config.example.py config.py
     nano config.py
 
 Нужны:
