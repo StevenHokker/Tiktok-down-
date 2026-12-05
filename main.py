@@ -94,13 +94,10 @@ _original_add_event_handler = client.add_event_handler
 
 # Команды, запрещённые обычным пользователям
 RESTRICTED_COMMANDS = {
-    "/форсбрак",
-    "/форсразвод",
     "/суд",
     "/апокалипсис",
 
     "/download",
-    "/cmdlog",
     "/fakenews",
     "/warcrime",
 }
@@ -352,6 +349,12 @@ async def _whitelist_dispatch(callback, event):
 
     command = parts[0].split("@")[0].lower() if parts else ""
 
+    # PATCH_VOTE_ONLY: обработчик оценок ловит все сообщения, но ему нужны
+    # только «+» и «-». Иначе он первым попадает в журнал команд
+    # вместо настоящего обработчика и искажает статус и время.
+    if callback_name == "reputation_vote" and text not in {"+", "-"}:
+        return
+
     # В журнал попадают только известные команды.
     loggable = command in KNOWN_COMMANDS and command not in UNLOGGED_COMMANDS
 
@@ -427,7 +430,10 @@ async def _whitelist_dispatch(callback, event):
         event.is_group and text in {"+", "-"}
     )
 
-    restricted = command_is_denied(event.chat_id, command)
+    restricted = (
+        (command.startswith("/") or is_reputation_vote)
+        and command_is_denied(event.chat_id, command)
+    )
 
     if (
         management or restricted or command in OWNER_ONLY_COMMANDS
@@ -923,6 +929,36 @@ _original_add_event_handler(
 )
 
 
+# PATCH_OWNER_GUARD: служебные команды зарегистрированы в обход
+# _whitelist_dispatch, поэтому отказ чужим отправляем здесь.
+async def owner_guard(event):
+    if getattr(event, "out", False) or is_owner_event(event):
+        return
+    private = getattr(event, "is_private", False)
+    if not private:
+        if not chat_allowed(event.chat_id):
+            return
+        if user_is_blocked(event.chat_id, getattr(event, "sender_id", None)):
+            return
+    try:
+        await send_denial(event, randomizer_choice, client=client)
+    except Exception:
+        log.warning("Не удалось отправить отказ", exc_info=True)
+
+
+_original_add_event_handler(
+    owner_guard,
+    events.NewMessage(
+        incoming=True,
+        pattern=(
+            r"^/(?:addchat|chats|removechat|cmdrights|cmdallow|cmddeny|"
+            r"cmdreset|cmdblock|cmdunblock|cmdblocked|antispam|cmdlog|botlog)"
+            r"(?:@\w+)?(?:\s+.*)?$"
+        ),
+    ),
+)
+
+
 # ═══════════ РЕГИСТРАЦИЯ МОДУЛЕЙ ═══════════
 
 from fun_commands.pidor import register_pidor
@@ -998,14 +1034,16 @@ async def main():
     log.info("Запуск: подключаюсь к Telegram")
     await client.start()
 
+    # PATCH_OWNER_FIRST: пока OWNER_ID пуст, свои команды владельца
+    # считались бы чужими и получали отказ.
+    me = await client.get_me()
+    OWNER_ID = me.id
+
     from internals.members_cache import start_members_refresher
     start_members_refresher(client)
 
     from tools.auto_backup import start_auto_backup
     start_auto_backup()
-
-    me = await client.get_me()
-    OWNER_ID = me.id
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
 
     # Чистим права на команды, которых больше нет в коде.

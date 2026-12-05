@@ -12,7 +12,7 @@ from administration.bot_logging import get_logger
 log = get_logger("tiktok")
 
 TIKTOK_REGEX = re.compile(
-    r'https?://(?:www\.|vm\.|vt\.)?tiktok\.com/[^\s<>"\']+',
+    r'https?://(?:[\w-]+\.)*tiktok\.com/[^\s<>"\']*[^\s<>"\'.,;:!?)\]}»…]',
     re.IGNORECASE
 )
 
