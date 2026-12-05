@@ -10,13 +10,17 @@
   /родословная       общее древо чата: все семьи на одной картинке
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
+  /пол [м|ж|сброс]   пол для подписей в древе (муж, жена, отец, дочь…)
+  /темадрева [тема]  светлая или тёмная тема картинок древа
   /сирота            добровольно стать сиротой и переехать в приют (нужно подтверждение)
   /несирота          выйти из приюта (нужно подтверждение)
   /приют [страница]  список приюта чата; сирот из приюта усыновляет любая пара без их согласия
 
 Родство считается только по записям бота (усыновления) и не зависит от брака:
 развод не рвёт родственные связи и не делает детей сиротами, а новый супруг
-родителя не становится родителем его детей. Все браки (в том числе расторгнутые)
+родителя не становится родителем его детей автоматически: новая пара может
+усыновить ребёнка прошлого брака, тогда новый супруг запишется приёмным
+родителем (отчим/мачеха), а прежние родители останутся. Все браки (в том числе расторгнутые)
 хранятся в истории: бывшего супруга усыновить нельзя.
 Если жених и невеста
 связаны близким родством, это «кровосмешение»: шанс регистрации брака
@@ -28,6 +32,7 @@ import asyncio
 import html
 import io
 import random
+import re
 import sqlite3
 import time
 from collections import namedtuple
@@ -38,6 +43,7 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
+from fun_commands.family_image import normalize_theme
 
 log = get_logger("marriage")
 
@@ -47,7 +53,11 @@ DB = Path(__file__).with_name("marriage.db")
 PROPOSAL_TTL = 300        # сек: сколько живёт предложение
 PROPOSAL_COOLDOWN = 60    # сек между предложениями одного человека
 INCEST_COOLDOWN = 3600    # сек до новой попытки после неудачного «кровосмешения»
-MAX_PARENTS = 2           # максимум родителей у участника
+MAX_PARENTS = 2           # максимум основных родителей (пара, усыновившая первой)
+MAX_STEP_PARENTS = 2      # максимум приёмных родителей (отчим/мачеха) сверх основных
+GUESS_GENDER_BY_NAME = True    # если пол не задан командой /пол, угадывать по имени (False — не угадывать)
+DEFAULT_TREE_THEME = "light"   # тема картинок древа по умолчанию: light или dark
+LABEL_DEPTH = 8           # на сколько поколений считать подписи родства
 # Базовый шанс (%) регистрации кровосмесительного брака при репутации 0.
 # Уровень родства: 3 — самое близкое, 1 — дальнее.
 INCEST_BASE = {3: 6, 2: 15, 1: 30}
@@ -143,6 +153,22 @@ def init_db():
             )
         """)
         db.execute("""
+            CREATE TABLE IF NOT EXISTS parent_kinds (
+                chat_id INTEGER NOT NULL,
+                child_id INTEGER NOT NULL,
+                parent_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                PRIMARY KEY (chat_id, child_id, parent_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS user_prefs (
+                user_id INTEGER PRIMARY KEY,
+                gender TEXT,
+                theme TEXT
+            )
+        """)
+        db.execute("""
             CREATE TABLE IF NOT EXISTS marriage_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 chat_id INTEGER NOT NULL,
@@ -230,6 +256,22 @@ def load_parents(db, chat_id):
     return result
 
 
+def load_parent_kinds(db, chat_id):
+    """{(ребёнок, родитель): "step"} для приёмных родителей (отчим/мачеха).
+
+    Остальные связи обычные. Записи без связи в parents (устаревшие) не считаются.
+    """
+    return {
+        (row["child_id"], row["parent_id"]): row["kind"]
+        for row in db.execute(
+            "SELECT k.child_id, k.parent_id, k.kind FROM parent_kinds k "
+            "JOIN parents p ON p.chat_id=k.chat_id AND p.child_id=k.child_id "
+            "AND p.parent_id=k.parent_id WHERE k.chat_id=?",
+            (chat_id,),
+        )
+    }
+
+
 def invert(parents):
     """{родитель: {дети}}."""
     children = {}
@@ -310,6 +352,116 @@ def couple_children(db, chat_id, a, b):
     """Дети этой пары (у которых оба родителя — a и b)."""
     children = invert(load_parents(db, chat_id))
     return children.get(a, set()) & children.get(b, set())
+
+
+# ═══════════ Настройки участника: пол и тема древа ═══════════
+
+GENDER_WORDS = {
+    "м": "m", "муж": "m", "мужской": "m", "мужчина": "m", "парень": "m", "m": "m", "male": "m",
+    "ж": "f", "жен": "f", "женский": "f", "женщина": "f", "девушка": "f", "f": "f", "female": "f",
+    "нет": "n", "нейтрально": "n", "нейтр": "n", "неважно": "n", "n": "n",
+    "сброс": "reset", "авто": "reset", "auto": "reset", "reset": "reset",
+}
+GENDER_TITLE = {"m": "мужской", "f": "женский", "n": "не указывать"}
+
+_MALE_A_NAMES = {
+    "никита", "илья", "данила", "савва", "фома", "кузьма", "лёва", "лева", "миша",
+    "вова", "коля", "толя", "петя", "ваня", "дима", "лёша", "леша", "гоша", "жора",
+    "витя", "сеня", "костя", "юра", "вася", "гриша", "паша", "рома", "стёпа", "степа",
+    "федя", "тёма", "тема", "андрюша", "серёжа", "сережа", "саня", "боря",
+}
+_AMBIGUOUS_NAMES = {"саша", "женя", "валя", "слава", "шура"}
+_CONSONANTS = "бвгджзклмнпрстфхцчшщй"
+
+
+def guess_gender(name):
+    """«m», «f» или None по первому слову имени (только кириллица, без гарантий)."""
+    text = str(name or "")
+    cyr = re.findall(r"[а-яё]+", text.lower())
+    if not cyr or len(re.findall(r"[a-z]", text.lower())) > len("".join(cyr)):
+        return None
+    word = cyr[0]
+    if word in _AMBIGUOUS_NAMES:
+        return None
+    if word in _MALE_A_NAMES:
+        return "m"
+    if word[-1] in "ая":
+        return "f"
+    if word[-1] in _CONSONANTS:
+        return "m"
+    return None
+
+
+def get_prefs(db, user_id):
+    """(пол, тема): пол m|f|n или None, тема light|dark или None."""
+    row = db.execute(
+        "SELECT gender, theme FROM user_prefs WHERE user_id=?", (user_id,)
+    ).fetchone()
+    return (row["gender"], row["theme"]) if row else (None, None)
+
+
+def set_pref(db, user_id, field_name, value):
+    if field_name not in ("gender", "theme"):
+        raise ValueError(field_name)
+    db.execute(
+        f"INSERT INTO user_prefs (user_id, {field_name}) VALUES (?, ?) "
+        f"ON CONFLICT(user_id) DO UPDATE SET {field_name}=excluded.{field_name}",
+        (user_id, value),
+    )
+
+
+def gender_of(db, chat_id, user_id):
+    """«m», «f» или None: заданный командой /пол, иначе догадка по имени (если включена)."""
+    stored, _theme = get_prefs(db, user_id)
+    if stored in ("m", "f"):
+        return stored
+    if stored == "n":
+        return None
+    if GUESS_GENDER_BY_NAME:
+        return guess_gender(name_of(db, chat_id, user_id))
+    return None
+
+
+def tree_theme(db, user_id, word=None):
+    """Тема картинки: слово из команды, иначе сохранённая у участника, иначе по умолчанию."""
+    from fun_commands.family_image import normalize_theme
+    return (normalize_theme(word)
+            or normalize_theme(get_prefs(db, user_id)[1])
+            or normalize_theme(DEFAULT_TREE_THEME) or "light")
+
+
+def year_of(ts):
+    return time.localtime(ts).tm_year
+
+
+def year_span(married_at, divorced_at):
+    """«2025» или «2024–2025»."""
+    first, last = year_of(married_at), year_of(divorced_at)
+    return str(first) if first == last else f"{first}–{last}"
+
+
+def load_exes(db, chat_id):
+    """Бывшие браки: [(a, b, married_at, divorced_at)], a < b.
+
+    По каждой паре берётся последний развод; пары, которые сейчас снова
+    в браке, не входят (они нарисуются как действующий брак).
+    """
+    current = {
+        (row["user_a"], row["user_b"])
+        for row in db.execute(
+            "SELECT user_a, user_b FROM marriages WHERE chat_id=?", (chat_id,))
+    }
+    last = {}
+    for row in db.execute(
+        "SELECT user_a, user_b, married_at, divorced_at FROM marriage_history "
+        "WHERE chat_id=? AND divorced_at IS NOT NULL ORDER BY divorced_at, id",
+        (chat_id,),
+    ):
+        pair = (min(row["user_a"], row["user_b"]), max(row["user_a"], row["user_b"]))
+        if pair in current:
+            continue
+        last[pair] = (pair[0], pair[1], row["married_at"], row["divorced_at"])
+    return sorted(last.values(), key=lambda e: (e[3], e[0], e[1]))
 
 
 def reputation_balance(chat_id, user_id):
@@ -408,8 +560,18 @@ def adopt_error(db, chat_id, p1, p2, child):
     if spouse_of(db, chat_id, child):
         return "Этот участник состоит в браке: у него уже своя семья."
     parents = load_parents(db, chat_id)
-    if len(parents.get(child, ())) + 2 > MAX_PARENTS:
-        return "У этого участника уже есть родители."
+    existing = parents.get(child, set())
+    if existing:
+        # Вариант «отчим/мачеха»: у ребёнка уже есть родитель из этой пары,
+        # второй из пары становится приёмным родителем.
+        present = existing & {p1, p2}
+        if len(present) != 1:
+            return "У этого участника уже есть родители."
+        kinds = load_parent_kinds(db, chat_id)
+        step_now = sum(1 for (c, _p), k in kinds.items() if c == child and k == "step")
+        main_now = len(existing) - step_now
+        if main_now > MAX_PARENTS or step_now + 1 > MAX_STEP_PARENTS:
+            return "У этого участника уже максимум родителей."
     if child in ancestors(parents, p1) or child in ancestors(parents, p2):
         return "Нельзя усыновить собственного предка."
     if ever_married(db, chat_id, p1, child) or ever_married(db, chat_id, p2, child):
@@ -417,13 +579,39 @@ def adopt_error(db, chat_id, p1, p2, child):
     return None
 
 
+def step_parent_of_pair(db, chat_id, p1, p2, child):
+    """Кто из пары станет приёмным родителем (отчимом/мачехой), или None, если усыновление обычное."""
+    existing = load_parents(db, chat_id).get(child, set())
+    present = existing & {p1, p2}
+    if existing and len(present) == 1:
+        return ({p1, p2} - present).pop()
+    return None
+
+
 def _insert_parents(db, chat_id, p1, p2, child, now):
+    has_parents = db.execute(
+        "SELECT 1 FROM parents WHERE chat_id=? AND child_id=? LIMIT 1",
+        (chat_id, child),
+    ).fetchone()
     for parent in (p1, p2):
-        db.execute(
+        added = db.execute(
             "INSERT OR IGNORE INTO parents (chat_id, child_id, parent_id, since) "
             "VALUES (?, ?, ?, ?)",
             (chat_id, child, parent, now),
-        )
+        ).rowcount
+        if not added:
+            continue                       # уже был родителем: связь не меняем
+        if has_parents:
+            db.execute(
+                "INSERT OR REPLACE INTO parent_kinds (chat_id, child_id, parent_id, kind) "
+                "VALUES (?, ?, ?, 'step')",
+                (chat_id, child, parent),
+            )
+        else:
+            db.execute(
+                "DELETE FROM parent_kinds WHERE chat_id=? AND child_id=? AND parent_id=?",
+                (chat_id, child, parent),
+            )
 
 
 def create_adoption(db, chat_id, p1, p2, child):
@@ -623,6 +811,16 @@ def render_tree(db, chat_id, user_id):
         lines.append(f"💍 Супруг(а): {plain(db, chat_id, spouse[0])}{mark}")
         lines.append("")
 
+    exes = [e for e in load_exes(db, chat_id) if user_id in e[:2]]
+    if exes:
+        empty = False
+        names = ", ".join(
+            f"{plain(db, chat_id, a if b == user_id else b)} ({year_span(m, d)})"
+            for a, b, m, d in exes
+        )
+        lines.append(f"💔 Бывшие: {names}")
+        lines.append("")
+
     if parents.get(user_id):
         empty = False
         lines.append("👪 Родители и предки:")
@@ -660,7 +858,123 @@ def render_tree(db, chat_id, user_id):
     return "\n".join(lines)
 
 
-def collect_family(db, chat_id, user_id):
+def _by_gender(gen, male, female, neutral):
+    return male if gen == "m" else female if gen == "f" else neutral
+
+
+def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None):
+    """{id: подпись роли относительно focus}: муж, жена, отец, сын, брат, внучка…
+
+    parents  {ребёнок: {родители}}; kinds {(ребёнок, родитель): "step"};
+    spouse   id супруга(и) focus или None; exes — id бывших супругов focus;
+    gender   функция id → "m" | "f" | None (None: нейтральная форма);
+    shown    кто есть на картинке; spouses {id: партнёр} для зятя/невестки.
+    """
+    labels = {}
+    children = invert(parents)
+
+    def put(pid, text):
+        if pid in shown and pid != focus and pid not in labels:
+            labels[pid] = text
+
+    if spouse is not None:
+        put(spouse, _by_gender(gender(spouse), "муж", "жена", "супруг(а)"))
+    for ex in sorted(exes):
+        put(ex, _by_gender(gender(ex), "бывший муж", "бывшая жена", "бывший(ая) супруг(а)"))
+
+    for anc, depth in sorted(ancestors(parents, focus, LABEL_DEPTH).items(),
+                             key=lambda kv: (kv[1], str(kv[0]))):
+        gen = gender(anc)
+        if depth == 1:
+            if kinds.get((focus, anc)) == "step":
+                text = _by_gender(gen, "отчим", "мачеха", "приёмный родитель")
+            else:
+                text = _by_gender(gen, "отец", "мать", "родитель")
+        elif depth == 2:
+            text = _by_gender(gen, "дедушка", "бабушка", "дедушка/бабушка")
+        elif depth == 3:
+            text = _by_gender(gen, "прадедушка", "прабабушка", "прадед/прабабушка")
+        else:
+            text = f"предок ({depth}-е колено)"
+        put(anc, text)
+
+    depth_of, frontier, depth = {}, [focus], 0
+    while frontier and depth < LABEL_DEPTH:
+        depth += 1
+        nxt = []
+        for person in frontier:
+            for kid in sorted(children.get(person, ()), key=str):
+                if kid != focus and kid not in depth_of:
+                    depth_of[kid] = depth
+                    nxt.append(kid)
+        frontier = nxt
+    for kid, depth in sorted(depth_of.items(), key=lambda kv: (kv[1], str(kv[0]))):
+        gen = gender(kid)
+        if depth == 1:
+            if kinds.get((kid, focus)) == "step":
+                text = _by_gender(gen, "пасынок", "падчерица", "приёмный ребёнок")
+            else:
+                text = _by_gender(gen, "сын", "дочь", "ребёнок")
+        elif depth == 2:
+            text = _by_gender(gen, "внук", "внучка", "внук/внучка")
+        elif depth == 3:
+            text = _by_gender(gen, "правнук", "правнучка", "правнук/правнучка")
+        else:
+            text = f"потомок ({depth}-е колено)"
+        put(kid, text)
+
+    mine = parents.get(focus, set())
+    main_mine = {x for x in mine if kinds.get((focus, x)) != "step"}
+    for other in sorted(shown, key=str):
+        theirs = parents.get(other, set())
+        if other == focus or not (mine & theirs):
+            continue
+        main_theirs = {x for x in theirs if kinds.get((other, x)) != "step"}
+        full = bool(main_mine) and main_mine == main_theirs
+        gen = gender(other)
+        if full:
+            text = _by_gender(gen, "брат", "сестра", "брат/сестра")
+        else:
+            text = _by_gender(gen, "сводный брат", "сводная сестра", "сводный брат/сестра")
+        put(other, text)
+
+    for kid in sorted(children.get(focus, ()), key=str):
+        for co in sorted(parents.get(kid, ()), key=str):
+            if co != focus:
+                put(co, _by_gender(gender(co), "отец ребёнка", "мать ребёнка", "второй родитель"))
+
+    for kid, depth in depth_of.items():
+        partner = (spouses or {}).get(kid)
+        if depth == 1 and partner is not None:
+            put(partner, _by_gender(gender(partner), "зять", "невестка", "супруг(а) ребёнка"))
+    return labels
+
+
+def normalize_tree_theme(word):
+    from fun_commands.family_image import normalize_theme
+    return normalize_theme(word) or "light"
+
+
+def tree_extras(db, chat_id, shown):
+    """Данные для пометок на картинке: приёмные связи, бывшие браки, годы действующих браков."""
+    kinds = {
+        pair: kind for pair, kind in load_parent_kinds(db, chat_id).items()
+        if pair[0] in shown and pair[1] in shown
+    }
+    exes = [
+        (a, b, year_span(married, divorced))
+        for a, b, married, divorced in load_exes(db, chat_id)
+        if a in shown and b in shown
+    ]
+    notes = {
+        (row["user_a"], row["user_b"]): f"с {year_of(row['since'])}"
+        for row in list_marriages(db, chat_id)
+        if row["user_a"] in shown and row["user_b"] in shown
+    }
+    return kinds, exes, notes
+
+
+def collect_family(db, chat_id, user_id, theme=None):
     """Данные для картинки древа или None, если у участника нет ни семьи, ни родни."""
     from fun_commands.family_image import clean_name
 
@@ -686,16 +1000,46 @@ def collect_family(db, chat_id, user_id):
         for kid in children.get(parent, ()):
             level.setdefault(kid, 0)
 
-    marriages = set()
     for pid in list(level):
         info = spouse_of(db, chat_id, pid)
         if info:
-            partner, incest = info
-            level.setdefault(partner, level[pid])
-            marriages.add((min(pid, partner), max(pid, partner), incest))
+            level.setdefault(info[0], level[pid])
+
+    # Бывшие супруги участника и второй родитель его детей: рядом с ним, в одном ряду
+    ex_ids = set()
+    for a, b, _married, _divorced in load_exes(db, chat_id):
+        if user_id in (a, b):
+            other = b if a == user_id else a
+            ex_ids.add(other)
+            level.setdefault(other, 0)
+    for kid in children.get(user_id, ()):
+        for co_parent in parents.get(kid, ()):
+            level.setdefault(co_parent, 0)
 
     if len(level) <= 1:
         return None
+
+    marriages, spouses = set(), {}
+    for pid in list(level):
+        info = spouse_of(db, chat_id, pid)
+        if info and info[0] in level:
+            partner, incest = info
+            marriages.add((min(pid, partner), max(pid, partner), incest))
+            spouses[pid] = partner
+
+    shown = set(level)
+    kinds, exes, notes = tree_extras(db, chat_id, shown)
+    kinds_all = load_parent_kinds(db, chat_id)
+    gender_cache = {}
+
+    def gender(pid):
+        if pid not in gender_cache:
+            gender_cache[pid] = gender_of(db, chat_id, pid)
+        return gender_cache[pid]
+
+    info = spouse_of(db, chat_id, user_id)
+    labels = role_labels(
+        user_id, parents, kinds_all, info[0] if info else None, ex_ids, gender, shown, spouses)
 
     return {
         "focus": user_id,
@@ -708,6 +1052,11 @@ def collect_family(db, chat_id, user_id):
             if c in level and any(p in level for p in plist)
         },
         "marriages": sorted(marriages),
+        "kinds": kinds,
+        "exes": exes,
+        "marriage_notes": notes,
+        "labels": labels,
+        "theme": theme or tree_theme(db, user_id),
     }
 
 
@@ -836,7 +1185,7 @@ def chat_family_levels(parents, marriages):
     return {p: level[unit[p]] - low for p in people}
 
 
-def collect_chat_family(db, chat_id):
+def collect_chat_family(db, chat_id, theme=None):
     """Данные для общего древа чата или None, если в чате нет ни браков, ни родни."""
     from fun_commands.family_image import clean_name
 
@@ -845,11 +1194,21 @@ def collect_chat_family(db, chat_id):
         (min(r["user_a"], r["user_b"]), max(r["user_a"], r["user_b"]), bool(r["incest"]))
         for r in list_marriages(db, chat_id)
     ]
-    level = chat_family_levels(parents, marriages)
+    # Бывшие браки: берём те, где хотя бы один уже есть в древе, и ставим в тот же ряд
+    in_tree = set(parents) | {x for plist in parents.values() for x in plist}
+    for a, b, _inc in marriages:
+        in_tree.update((a, b))
+    ex_links = [
+        (a, b, married, divorced)
+        for a, b, married, divorced in load_exes(db, chat_id)
+        if a in in_tree or b in in_tree
+    ]
+    level = chat_family_levels(
+        parents, marriages + [(a, b, False) for a, b, _m, _d in ex_links])
     if not level:
         return None
 
-    # Семьи: группы людей, связанных родством или браком
+    # Семьи: группы людей, связанных родством, браком или бывшим браком
     root = {p: p for p in level}
 
     def find(p):
@@ -862,6 +1221,8 @@ def collect_chat_family(db, chat_id):
         for parent in plist:
             root[find(child)] = find(parent)
     for a, b, _inc in marriages:
+        root[find(a)] = find(b)
+    for a, b, _married, _divorced in ex_links:
         root[find(a)] = find(b)
 
     families = {}
@@ -884,6 +1245,7 @@ def collect_chat_family(db, chat_id):
             group[p] = index
         shown.update(fam)
 
+    kinds, exes, notes = tree_extras(db, chat_id, shown)
     return {
         "focus": None,
         "title": "Общее древо чата",
@@ -896,6 +1258,10 @@ def collect_chat_family(db, chat_id):
             if c in shown
         },
         "marriages": [m for m in marriages if m[0] in shown and m[1] in shown],
+        "kinds": kinds,
+        "exes": exes,
+        "marriage_notes": notes,
+        "theme": theme or normalize_tree_theme(DEFAULT_TREE_THEME),
         "hidden": hidden,
         "max_side": CHAT_TREE_MAX_SIDE,
     }
@@ -918,12 +1284,21 @@ def render_chat_tree(graph):
     def name(p):
         return html.escape(people[p])
 
+    ex_of = {}
+    for a, b, span in graph.get("exes", ()):
+        if a in people and b in people:
+            ex_of.setdefault(a, []).append((b, span))
+            ex_of.setdefault(b, []).append((a, span))
+
     def label(p):
         info = spouse.get(p)
-        if not info:
-            return name(p)
-        mark = " ⚠️" if info[1] else ""
-        return f"{name(p)} 💍 {name(info[0])}{mark}"
+        text = name(p)
+        if info:
+            mark = " ⚠️" if info[1] else ""
+            text = f"{name(p)} 💍 {name(info[0])}{mark}"
+        for other, span in ex_of.get(p, ()):
+            text += f" 💔 {name(other)} ({span})"
+        return text
 
     seen = set()
     lines = ["🌳 ОБЩЕЕ ДРЕВО ЧАТА"]
@@ -1380,6 +1755,8 @@ def register_marriage(client):
             if error:
                 await say(event, f"🚫 {error}")
                 return
+            step_by = step_parent_of_pair(db, chat, a, b, c)
+            ms = mention(db, chat, step_by) if step_by else None
 
             wait = _LAST_PROPOSAL.get((chat, a), 0) + PROPOSAL_COOLDOWN - time.monotonic()
             if wait > 0:
@@ -1433,6 +1810,11 @@ def register_marriage(client):
         )
         register(prop, expire_text)
         text = f"👶 {ma} и {mb} хотят усыновить {mc}!\n\n"
+        if ms:
+            text += (
+                f"🧩 У {mc} уже есть родитель. {ms} станет приёмным родителем "
+                "(отчимом/мачехой), прежние родители остаются.\n\n"
+            )
         if chance is not None:
             text += (
                 f"🎲 У пары уже детей: {kids_n}. Усыновление решит бросок.\n"
@@ -1589,12 +1971,20 @@ def register_marriage(client):
                     )
                     return
                 roll_note = f"\n🎲 Бросок удался: выпало {roll:.0f} при шансе {prop.chance}%."
+            step_by = step_parent_of_pair(db, chat, a, b, c)
             bonus = create_adoption(db, chat, a, b, c)
             ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
-        text = (
-            f"👶 Семья {ma} и {mb} приняла {mc}.\n"
-            f"Теперь у {mc} есть родители! 🎉"
-        )
+            ms = mention(db, chat, step_by) if step_by else None
+        if ms:
+            text = (
+                f"🧩 {ms} стал(а) приёмным родителем {mc} (отчим/мачеха).\n"
+                f"Прежние родители остаются: семья {ma} и {mb} приняла {mc}. 🎉"
+            )
+        else:
+            text = (
+                f"👶 Семья {ma} и {mb} приняла {mc}.\n"
+                f"Теперь у {mc} есть родители! 🎉"
+            )
         text += roll_note
         if bonus and ADOPT_BONUS > 0:
             paid = [give_reputation(chat, p, ADOPT_BONUS) for p in (a, b)]
@@ -1786,10 +2176,15 @@ def register_marriage(client):
     # ── /семья ──
 
     @client.on(events.NewMessage(
-        pattern=r"^/семья(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+        pattern=r"^/семья(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+([A-Za-zА-Яа-яЁё]+))?\s*$"
     ))
     async def family_tree(event):
         if not event.is_group:
+            return
+
+        word = event.pattern_match.group(2)
+        if word and normalize_theme(word) is None:
+            await say(event, "❓ Тема древа: светлая или тёмная. Например: /семья тёмная")
             return
 
         reply = await event.get_reply_message()
@@ -1811,22 +2206,96 @@ def register_marriage(client):
         with session() as db:
             remember(db, event.chat_id, user.id, user_name(user))
             text = render_tree(db, event.chat_id, user.id)
-            graph = collect_family(db, event.chat_id, user.id)
+            graph = collect_family(
+                db, event.chat_id, user.id, theme=tree_theme(db, getattr(event, "sender_id", None), word))
 
         await send_tree(event, text, graph)
 
     # ── /родословная ──
 
-    @client.on(events.NewMessage(pattern=r"^/родословная(?:@\w+)?\s*$"))
+    @client.on(events.NewMessage(
+        pattern=r"^/родословная(?:@\w+)?(?:\s+([A-Za-zА-Яа-яЁё]+))?\s*$"
+    ))
     async def chat_family_tree(event):
         if not event.is_group:
             return
 
+        word = event.pattern_match.group(1)
+        if word and normalize_theme(word) is None:
+            await say(event, "❓ Тема древа: светлая или тёмная. Например: /родословная тёмная")
+            return
         with session() as db:
-            graph = collect_chat_family(db, event.chat_id)
+            graph = collect_chat_family(
+                db, event.chat_id, theme=tree_theme(db, getattr(event, "sender_id", None), word))
             text = render_chat_tree(graph)
 
         await send_tree(event, text, graph)
+
+    # ── /пол ──
+
+    @client.on(events.NewMessage(pattern=r"^/пол(?:@\w+)?(?:\s+(\S+))?\s*$"))
+    async def set_gender(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+
+        word = event.pattern_match.group(1)
+        with session() as db:
+            remember(db, event.chat_id, sender.id, user_name(sender))
+            if not word:
+                stored, _theme = get_prefs(db, sender.id)
+                if stored in GENDER_TITLE:
+                    now = f"👤 Твой пол в древе: {GENDER_TITLE[stored]}."
+                else:
+                    guess = gender_of(db, event.chat_id, sender.id)
+                    now = (
+                        f"👤 Пол не задан, по имени выходит: {GENDER_TITLE[guess]}."
+                        if guess else "👤 Пол не задан: подписи будут нейтральными."
+                    )
+                await say(event, now + "\nМеняется так: /пол м, /пол ж, /пол нет, /пол сброс")
+                return
+            value = GENDER_WORDS.get(word.lower())
+            if value is None:
+                await say(event, "❓ Напиши /пол м, /пол ж, /пол нет (без подписей по полу) или /пол сброс")
+                return
+            set_pref(db, sender.id, "gender", None if value == "reset" else value)
+            now = gender_of(db, event.chat_id, sender.id)
+        if value == "reset":
+            text = "🔄 Пол сброшен: " + (
+                f"по имени выходит {GENDER_TITLE[now]}." if now else "подписи будут нейтральными.")
+        elif value == "n":
+            text = "👤 Принято: подписи в древе будут нейтральными (супруг(а), родитель, ребёнок)."
+        else:
+            text = f"👤 Принято: {GENDER_TITLE[value]} пол. В древе подпишу соответственно."
+        await say(event, text)
+
+    # ── /темадрева ──
+
+    @client.on(events.NewMessage(pattern=r"^/темадрева(?:@\w+)?(?:\s+(\S+))?\s*$"))
+    async def set_tree_theme(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+
+        word = event.pattern_match.group(1)
+        with session() as db:
+            if word:
+                theme = normalize_theme(word)
+                if theme is None:
+                    await say(event, "❓ Напиши /темадрева тёмная или /темадрева светлая")
+                    return
+            else:
+                theme = "light" if tree_theme(db, sender.id) == "dark" else "dark"
+            set_pref(db, sender.id, "theme", theme)
+        if theme == "dark":
+            text = "🌙 Тёмная тема древа включена. Вернуть светлую: /темадрева светлая"
+        else:
+            text = "☀️ Светлая тема древа включена. Тёмная: /темадрева тёмная"
+        await say(event, text + "\nМожно и разово: /семья тёмная, /родословная светлая.")
 
     # ── /браки ──
 

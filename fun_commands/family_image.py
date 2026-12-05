@@ -7,12 +7,22 @@
   people    {id: имя}
   level     {id: поколение}: предки отрицательные, потомки положительные
   parents   {ребёнок: [родители]} (только среди показанных людей)
-  marriages [(a, b, кровосмесительный?)]
+  marriages [(a, b, кровосмесительный?)]  действующие браки
+Необязательно:
+  kinds          {(ребёнок, родитель): "step"}  приёмный родитель (отчим/мачеха);
+                 всё остальное считается обычным родителем
+  exes           [(a, b, "2024–2025")]  бывшие браки (рисуются серым, с разбитым сердцем)
+  marriage_notes {(a, b): "с 2026"}  подпись над сердцем действующего брака
+  labels         {id: "жена"}  подпись роли в коробке (для /семья)
+  theme          "light" | "dark"
 
 Для Termux: pkg install python-pillow
 Раскладка: поколения рядами, каждая связная семья считается отдельно и
 укладывается полками (картинка получается компактной, а не километровой),
-линии разных семей разного цвета и идут по разным «шинам».
+линии разных семей разного цвета и идут по разным «шинам». Супруги и бывшие
+супруги ставятся в цепочку: Бывший 💔 Я ❤ Нынешний. Линия от пары идёт из её
+сердечка; пунктир значит, что среди родителей есть приёмный.
+Рисуется в двойном разрешении и уменьшается: линии и текст получаются гладкими.
 Шрифт берётся из папки fonts/ рядом с main.py (любой .ttf с кириллицей),
 иначе из системных (на Android это Roboto).
 """
@@ -46,10 +56,12 @@ MARGIN = 40
 TITLE_H = 84
 BOX_H = 58             # высота коробки с именем в одну строку
 BOX_H2 = 84            # высота, если какое-то имя пришлось переносить на 2 строки
+LABEL_H = 24           # добавка к высоте коробки под подпись роли («жена», «сын»…)
 BOX_PAD = 22
 BOX_MIN_W = 130
 BOX_MAX_W = 250
-SPOUSE_GAP = 60
+SPOUSE_GAP = 60        # просвет между супругами (растёт, если подпись брака шире)
+EX_GAP = 100           # просвет между бывшими супругами: там годы брака
 UNIT_GAP = 44
 GAP_MIN = 84           # минимальный просвет между рядами
 GAP_PAD = 34           # отступ от рядов до первой линии-шины
@@ -59,31 +71,90 @@ PANEL_PAD = 30         # поля вокруг каждой семьи, когд
 PANEL_GAP = 36         # расстояние между семьями
 TARGET_RATIO = 1.7     # к какому соотношению ширина:высота стремится общая картинка
 MAX_SIDE = 2600
+SUPERSAMPLE = 2        # во сколько раз рисуем крупнее, а потом уменьшаем (сглаживание)
+SS_MAX_PIXELS = 24_000_000   # если картинка в двойном размере больше — рисуем как есть
+CORNER_R = 10          # скругление углов линий родства
+DASH = 12              # пунктир приёмного родителя: штрих и пробел
+DASH_GAP = 8
 
-BG = (251, 247, 239)
-PANEL_FILL = (246, 240, 226)
-PANEL_LINE = (226, 214, 190)
-BOX_FILL = (255, 255, 255)
-BOX_LINE = (201, 185, 154)
-FOCUS_FILL = (255, 243, 196)
-FOCUS_LINE = (224, 168, 0)
-TEXT = (43, 43, 43)
-MUTED = (122, 112, 94)
-EDGE = (138, 127, 106)
-HEART = (224, 66, 106)
-DANGER = (211, 47, 47)
+# Цвета по темам. Линии «родитель → ребёнок» у каждой семьи своего цвета: так видно, куда что идёт
+THEMES = {
+    "light": {
+        "bg": (251, 247, 239),
+        "panel_fill": (246, 240, 226),
+        "panel_line": (226, 214, 190),
+        "box_fill": (255, 255, 255),
+        "box_line": (201, 185, 154),
+        "focus_fill": (255, 243, 196),
+        "focus_line": (224, 168, 0),
+        "text": (43, 43, 43),
+        "muted": (122, 112, 94),
+        "edge": (138, 127, 106),
+        "heart": (224, 66, 106),
+        "danger": (211, 47, 47),
+        "ex": (150, 144, 134),
+        "edge_colors": [
+            (176, 104, 74),
+            (74, 117, 150),
+            (98, 145, 88),
+            (146, 96, 146),
+            (190, 146, 52),
+            (64, 138, 138),
+            (168, 92, 110),
+            (108, 108, 164),
+        ],
+    },
+    "dark": {
+        "bg": (22, 24, 30),
+        "panel_fill": (31, 34, 43),
+        "panel_line": (56, 61, 76),
+        "box_fill": (43, 47, 58),
+        "box_line": (88, 96, 116),
+        "focus_fill": (78, 64, 20),
+        "focus_line": (242, 190, 52),
+        "text": (236, 236, 242),
+        "muted": (150, 157, 172),
+        "edge": (140, 148, 166),
+        "heart": (255, 104, 144),
+        "danger": (255, 96, 96),
+        "ex": (128, 134, 150),
+        "edge_colors": [
+            (236, 142, 102),
+            (110, 172, 222),
+            (132, 200, 120),
+            (196, 142, 200),
+            (234, 190, 86),
+            (96, 198, 198),
+            (226, 132, 152),
+            (152, 152, 226),
+        ],
+    },
+}
+DEFAULT_THEME = "light"
 
-# Линии «родитель → ребёнок» у каждой семьи своего цвета: так видно, куда что идёт
-EDGE_COLORS = [
-    (176, 104, 74),
-    (74, 117, 150),
-    (98, 145, 88),
-    (146, 96, 146),
-    (190, 146, 52),
-    (64, 138, 138),
-    (168, 92, 110),
-    (108, 108, 164),
-]
+THEME_ALIASES = {
+    "light": "light", "светлая": "light", "светлую": "light", "светлое": "light",
+    "свет": "light", "белая": "light", "день": "light", "дневная": "light",
+    "dark": "dark", "тёмная": "dark", "темная": "dark", "тёмную": "dark",
+    "темную": "dark", "тёмное": "dark", "темное": "dark", "тьма": "dark",
+    "ночь": "dark", "ночная": "dark", "чёрная": "dark", "черная": "dark",
+}
+
+
+def normalize_theme(value):
+    """«тёмная», «dark»… → "dark"; «светлая», «light»… → "light"; непонятное → None."""
+    if value is None:
+        return None
+    return THEME_ALIASES.get(str(value).strip().lower())
+
+
+# Для совместимости: прежние имена цветов (светлая тема)
+BG = THEMES["light"]["bg"]
+TEXT = THEMES["light"]["text"]
+MUTED = THEMES["light"]["muted"]
+HEART = THEMES["light"]["heart"]
+DANGER = THEMES["light"]["danger"]
+EDGE_COLORS = THEMES["light"]["edge_colors"]
 
 _font_path = None
 _font_cache = {}
@@ -137,6 +208,37 @@ def fit_text(draw, text, font, max_width):
     return text + "…"
 
 
+class Canvas:
+    """Обёртка над ImageDraw: рисуем в обычных координатах, а на картинке всё в scale раз крупнее."""
+
+    def __init__(self, img, scale):
+        from PIL import ImageDraw
+        self.d = ImageDraw.Draw(img)
+        self.s = scale
+
+    def _p(self, pts):
+        s = self.s
+        return [(x * s, y * s) for x, y in pts]
+
+    def line(self, pts, fill, width=1, joint=None):
+        kw = {"fill": fill, "width": max(1, int(round(width * self.s)))}
+        if joint:
+            kw["joint"] = joint
+        self.d.line(self._p(pts), **kw)
+
+    def polygon(self, pts, fill):
+        self.d.polygon(self._p(pts), fill=fill)
+
+    def rounded_rectangle(self, box, radius, fill=None, outline=None, width=1):
+        s = self.s
+        self.d.rounded_rectangle(
+            [v * s for v in box], radius=radius * s, fill=fill, outline=outline,
+            width=max(1, int(round(width * s))))
+
+    def text(self, xy, text, fill, font, anchor="mm"):
+        self.d.text((xy[0] * self.s, xy[1] * self.s), text, fill=fill, font=font, anchor=anchor)
+
+
 def heart_points(cx, cy, size):
     pts = []
     for i in range(48):
@@ -148,30 +250,79 @@ def heart_points(cx, cy, size):
     return pts
 
 
-def draw_dashed(draw, p1, p2, color, width=3, dash=10, gap=7):
-    x1, y1 = p1
-    x2, y2 = p2
-    length = math.hypot(x2 - x1, y2 - y1)
-    if length == 0:
-        return
-    dx, dy = (x2 - x1) / length, (y2 - y1) / length
-    pos = 0
-    while pos < length:
-        end = min(pos + dash, length)
-        draw.line(
-            [(x1 + dx * pos, y1 + dy * pos), (x1 + dx * end, y1 + dy * end)],
-            fill=color, width=width,
-        )
-        pos += dash + gap
+def draw_heart(cv, cx, cy, size, color):
+    cv.polygon(heart_points(cx, cy, size), fill=color)
 
 
-def draw_warning(draw, cx, cy, size, font):
+def draw_broken_heart(cv, cx, cy, size, color, bg):
+    """Разбитое сердце: сердце с «трещиной» цвета фона."""
+    cv.polygon(heart_points(cx, cy, size), fill=color)
+    k = size / 26.0
+    crack = [(cx + 1 * k, cy - 11 * k), (cx - 4 * k, cy - 3 * k),
+             (cx + 4 * k, cy + 2 * k), (cx - 1 * k, cy + 11 * k)]
+    cv.line(crack, fill=bg, width=max(2.0, 2.4 * k), joint="curve")
+
+
+def draw_dashed_path(cv, pts, color, width=3, dash=DASH, gap=DASH_GAP):
+    """Пунктир вдоль ломаной: узор не рвётся на углах."""
+    drawing, remaining = True, dash
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        seg = math.hypot(x2 - x1, y2 - y1)
+        if seg == 0:
+            continue
+        ux, uy = (x2 - x1) / seg, (y2 - y1) / seg
+        t = 0.0
+        while t < seg - 1e-9:
+            step = min(remaining, seg - t)
+            if drawing:
+                cv.line([(x1 + ux * t, y1 + uy * t),
+                         (x1 + ux * (t + step), y1 + uy * (t + step))],
+                        fill=color, width=width)
+            t += step
+            remaining -= step
+            if remaining <= 1e-9:
+                drawing = not drawing
+                remaining = dash if drawing else gap
+
+
+def draw_dashed(cv, p1, p2, color, width=3, dash=10, gap=7):
+    draw_dashed_path(cv, [p1, p2], color, width, dash, gap)
+
+
+def round_corners(pts, radius=CORNER_R, steps=7):
+    """Скругляет углы ломаной (квадратичная кривая в каждом изломе)."""
+    if len(pts) < 3:
+        return list(pts)
+    out = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        p0, p1, p2 = pts[i - 1], pts[i], pts[i + 1]
+        v1 = (p0[0] - p1[0], p0[1] - p1[1])
+        v2 = (p2[0] - p1[0], p2[1] - p1[1])
+        l1, l2 = math.hypot(*v1), math.hypot(*v2)
+        if l1 < 1e-6 or l2 < 1e-6:
+            continue
+        cross = v1[0] * v2[1] - v1[1] * v2[0]
+        if abs(cross) < 1e-6 * l1 * l2:          # почти прямая: угла нет
+            out.append(p1)
+            continue
+        r = min(radius, l1 / 2, l2 / 2)
+        a = (p1[0] + v1[0] / l1 * r, p1[1] + v1[1] / l1 * r)
+        b = (p1[0] + v2[0] / l2 * r, p1[1] + v2[1] / l2 * r)
+        for k in range(steps + 1):
+            t = k / steps
+            out.append(((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * p1[0] + t ** 2 * b[0],
+                        (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * p1[1] + t ** 2 * b[1]))
+    out.append(pts[-1])
+    return out
+
+
+def draw_warning(cv, cx, cy, size, font, color):
     h = size
-    draw.polygon(
+    cv.polygon(
         [(cx, cy - h * 0.55), (cx + h * 0.55, cy + h * 0.4), (cx - h * 0.55, cy + h * 0.4)],
-        fill=DANGER,
+        fill=color,
     )
-    draw.text((cx, cy + h * 0.1), "!", fill=(255, 255, 255), font=font, anchor="mm")
+    cv.text((cx, cy + h * 0.1), "!", fill=(255, 255, 255), font=font, anchor="mm")
 
 
 def wrap_name(draw, text, font, max_width):
@@ -216,7 +367,7 @@ def _pav(z, w):
 
 
 def split_families(graph):
-    """Списки id: каждая связная семья (родство + браки) отдельно, крупные первыми."""
+    """Списки id: каждая связная семья (родство, браки и бывшие браки) отдельно, крупные первыми."""
     people = graph["people"]
     root = {p: p for p in people}
 
@@ -230,7 +381,7 @@ def split_families(graph):
         for parent in plist:
             if child in root and parent in root:
                 root[find(child)] = find(parent)
-    for a, b, _inc in graph["marriages"]:
+    for a, b, *_rest in list(graph["marriages"]) + list(graph.get("exes", ())):
         if a in root and b in root:
             root[find(a)] = find(b)
 
@@ -243,10 +394,48 @@ def split_families(graph):
     )
 
 
-def layout_block(graph, ids, box_w, bh):
-    """Раскладка одной семьи. Координаты локальные: (0, 0) — левый верхний угол."""
+def _build_units(ids, links):
+    """Цепочки людей, стоящих вплотную: Бывший 💔 Я ❤ Нынешний.
+
+    Человек в середине цепочки уже занят с двух сторон; остальные его связи
+    рисуются пунктиром поверх. Возвращает (units, unit_of).
+    """
+    chain_of = {}
+    for a, b, _kind in links:
+        ca = chain_of.setdefault(a, [a])
+        cb = chain_of.setdefault(b, [b])
+        if ca is cb:
+            continue
+        if a not in (ca[0], ca[-1]) or b not in (cb[0], cb[-1]):
+            continue
+        if ca[-1] != a:
+            ca.reverse()
+        if cb[0] != b:
+            cb.reverse()
+        merged = ca + cb
+        for p in merged:
+            chain_of[p] = merged
+    units, unit_of, done = [], {}, set()
+    for p in ids:
+        chain = chain_of.get(p) or [p]
+        if id(chain) in done:
+            continue
+        done.add(id(chain))
+        for q in chain:
+            unit_of[q] = len(units)
+        units.append(chain)
+    return units, unit_of
+
+
+def layout_block(graph, ids, box_w, bh, gaps=None):
+    """Раскладка одной семьи. Координаты локальные: (0, 0) — левый верхний угол.
+
+    gaps — {(a, b): просвет между соседями-супругами}, по умолчанию SPOUSE_GAP.
+    """
     people = graph["people"]
     parents = graph["parents"]
+    kinds = graph.get("kinds", {})
+    gaps = gaps or {}
     ids = sorted(ids, key=lambda p: (str(people[p]).lower(), str(p)))
     idset = set(ids)
 
@@ -254,20 +443,25 @@ def layout_block(graph, ids, box_w, bh):
     lvl = {p: levels.index(graph["level"][p]) for p in ids}
     nrows = len(levels)
 
-    # Блоки: пара на одном уровне рисуется вместе
-    unit_of, units = {}, []
-    for a, b, _inc in graph["marriages"]:
-        if a in idset and b in idset and lvl[a] == lvl[b] \
-                and a not in unit_of and b not in unit_of:
-            unit_of[a] = unit_of[b] = len(units)
-            units.append([a, b])
-    for p in ids:
-        if p not in unit_of:
-            unit_of[p] = len(units)
-            units.append([p])
+    # Блоки: пара (и бывшие супруги) на одном уровне рисуются вместе, цепочкой
+    links = []
+    for a, b, *_rest in graph["marriages"]:
+        if a in idset and b in idset and lvl[a] == lvl[b]:
+            links.append((a, b, "m"))
+    for a, b, *_rest in graph.get("exes", ()):
+        if a in idset and b in idset and lvl[a] == lvl[b]:
+            links.append((a, b, "x"))
+    units, unit_of = _build_units(ids, links)
     n = len(units)
     urow = [lvl[u[0]] for u in units]
-    width = [sum(box_w[p] for p in u) + SPOUSE_GAP * (len(u) - 1) for u in units]
+
+    def gap_between(a, b):
+        return gaps.get((min(a, b), max(a, b)), SPOUSE_GAP)
+
+    width = [
+        sum(box_w[p] for p in u) + sum(gap_between(u[k], u[k + 1]) for k in range(len(u) - 1))
+        for u in units
+    ]
 
     up = [set() for _ in range(n)]
     down = [set() for _ in range(n)]
@@ -279,7 +473,7 @@ def layout_block(graph, ids, box_w, bh):
             if parent in idset and unit_of[parent] != unit_of[child]:
                 up[unit_of[child]].add(unit_of[parent])
                 down[unit_of[parent]].add(unit_of[child])
-    for a, b, _inc in graph["marriages"]:
+    for a, b, *_rest in list(graph["marriages"]) + list(graph.get("exes", ())):
         if a in idset and b in idset and unit_of[a] != unit_of[b]:
             side[unit_of[a]].add(unit_of[b])
             side[unit_of[b]].add(unit_of[a])
@@ -322,10 +516,10 @@ def layout_block(graph, ids, box_w, bh):
         for k, i in enumerate(row):
             ux[i] = y[k] + off[k]
 
-    def sweep(r, kinds):
+    def sweep(r, kinds_):
         desired, weight = {}, {}
         for i in rows[r]:
-            nb = [ux[j] for kind in kinds for j in kind[i]]
+            nb = [ux[j] for kind in kinds_ for j in kind[i]]
             if nb:
                 desired[i] = sum(nb) / len(nb)
                 weight[i] = len(nb)
@@ -361,9 +555,9 @@ def layout_block(graph, ids, box_w, bh):
             best = (score, [list(r) for r in rows], dict(ux))
     _score, rows, ux = best
 
-    # Порядок супругов внутри пары: тот, чьи родители левее, стоит левее
+    # Порядок в цепочке: чьи родители левее, тот стоит левее (смотрим на крайних)
     for i, unit in enumerate(units):
-        if len(unit) != 2:
+        if len(unit) < 2:
             continue
 
         def pkey(p):
@@ -371,7 +565,7 @@ def layout_block(graph, ids, box_w, bh):
                   if q in idset and unit_of[q] != i]
             return sum(ux[j] for j in ps) / len(ps) if ps else None
 
-        ka, kb = pkey(unit[0]), pkey(unit[1])
+        ka, kb = pkey(unit[0]), pkey(unit[-1])
         swap = False
         if ka is not None and kb is not None:
             swap = ka > kb
@@ -390,37 +584,49 @@ def layout_block(graph, ids, box_w, bh):
     box = {}          # id -> (cx, row)
     for i, unit in enumerate(units):
         cur = ux[i] - width[i] / 2 - left
-        for p in unit:
+        for k, p in enumerate(unit):
             box[p] = (cur + box_w[p] / 2, urow[i])
-            cur += box_w[p] + SPOUSE_GAP
+            cur += box_w[p]
+            if k + 1 < len(unit):
+                cur += gap_between(p, unit[k + 1])
 
     row_spans = [
         [(ux[i] - left - width[i] / 2, ux[i] - left + width[i] / 2) for i in rows[r]]
         for r in range(nrows)
     ]
 
-    # ── Источники линий: пара (из сердечка) или отдельный родитель ──
-    srcs, incoming = {}, {}
+    # ── Источники линий: пара соседей-родителей (из сердечка) или отдельный родитель ──
+    srcs, incoming, dash_of = {}, {}, {}
     for child in ids:
         shown = [p for p in parents.get(child, ()) if p in idset]
-        if (len(shown) == 2 and unit_of[shown[0]] == unit_of[shown[1]]
-                and len(units[unit_of[shown[0]]]) == 2):
-            keys = [("u", unit_of[shown[0]])]
-        else:
-            keys = [("p", p) for p in shown]
+        shown_set = set(shown)
+        covered, keys = set(), []
+        for ui in sorted({unit_of[p] for p in shown}):
+            u = units[ui]
+            for k in range(len(u) - 1):
+                if u[k] in shown_set and u[k + 1] in shown_set:
+                    keys.append(("u", ui, k))
+                    covered.update((u[k], u[k + 1]))
+        for p in shown:
+            if p not in covered:
+                keys.append(("p", p))
         for key in keys:
             if key[0] == "u":
-                a, b = units[key[1]]
+                a, b = units[key[1]][key[2]], units[key[1]][key[2] + 1]
                 row = urow[key[1]]
                 ax = (box[a][0] + box_w[a] / 2 + box[b][0] - box_w[b] / 2) / 2
+                members = (a, b)
             else:
                 row = lvl[key[1]]
                 ax = box[key[1]][0]
+                members = (key[1],)
             if row >= lvl[child]:
                 continue                      # родитель не выше ребёнка: линию не рисуем
             src = srcs.setdefault(key, {"key": key, "ax": ax, "row": row, "kids": []})
             src["kids"].append(child)
             incoming.setdefault(child, []).append(key)
+            dash_of[(key, child)] = any(
+                kinds.get((child, q)) == "step" for q in members)
 
     # Точки входа в коробку ребёнка: несколько линий не сливаются в одну
     attach = {}
@@ -446,7 +652,7 @@ def layout_block(graph, ids, box_w, bh):
 
     segs = [[] for _ in range(max(nrows - 1, 0))]
     plans = []
-    for src in sorted(srcs.values(), key=lambda s: (s["row"], s["ax"])):
+    for src in sorted(srcs.values(), key=lambda s: (s["row"], s["ax"], str(s["key"]))):
         near = [c for c in src["kids"] if lvl[c] == src["row"] + 1]
         far = [c for c in src["kids"] if lvl[c] > src["row"] + 1]
         if near:
@@ -498,21 +704,21 @@ def layout_block(graph, ids, box_w, bh):
         start = row_top[g] + bh + (gap_h[g] - (gap_lanes[g] - 1) * LANE_STEP) / 2
         return start + lane * LANE_STEP
 
-    # Цвет один на семью: все дети пары (и линии от любого из супругов) одного цвета
+    # Цвет один на пару-источник: все дети пары одного цвета, у одиночки свой
     def family_of(key):
-        return key[1] if key[0] == "u" else unit_of[key[1]]
+        return key if key[0] == "u" else ("p", unit_of[key[1]])
 
     fam_x = {}
     for s in srcs.values():
         fam_x.setdefault(family_of(s["key"]), []).append(s["ax"])
-    fam_order = sorted(fam_x, key=lambda f: (sum(fam_x[f]) / len(fam_x[f]), f))
-    fam_color = {f: EDGE_COLORS[k % len(EDGE_COLORS)] for k, f in enumerate(fam_order)}
-    color_of = {s["key"]: fam_color[family_of(s["key"])] for s in srcs.values()}
+    fam_order = sorted(fam_x, key=lambda f: (sum(fam_x[f]) / len(fam_x[f]), str(f)))
+    fam_index = {f: k for k, f in enumerate(fam_order)}
+    color_idx = {s["key"]: fam_index[family_of(s["key"])] for s in srcs.values()}
 
-    paths = []
+    paths = []        # (номер цвета, ломаная, пунктир?)
     for plan in plans:
         src = plan[1]
-        color = color_of[src["key"]]
+        cidx = color_idx[src["key"]]
         if src["key"][0] == "u":
             sy = row_top[src["row"]] + bh / 2 + 18
         else:
@@ -528,7 +734,7 @@ def layout_block(graph, ids, box_w, bh):
                 else:
                     ly = lane_y(src["row"], seg["lane"])
                     pts = [(src["ax"], sy), (src["ax"], ly), (tx, ly), (tx, ctop)]
-                paths.append((color, pts))
+                paths.append((cidx, pts, dash_of[(src["key"], c)]))
         else:
             _kind, _src, c, hs = plan
             pts = [(src["ax"], sy)]
@@ -538,7 +744,7 @@ def layout_block(graph, ids, box_w, bh):
                 if g + 1 < lvl[c]:
                     pts += [(x_next, row_top[g + 1]), (x_next, row_top[g + 1] + bh)]
             pts.append((attach[(src["key"], c)], row_top[lvl[c]]))
-            paths.append((color, pts))
+            paths.append((cidx, pts, dash_of[(src["key"], c)]))
 
     boxes = {p: (cx, row_top[row]) for p, (cx, row) in box.items()}
     return {
@@ -586,6 +792,24 @@ def pack_blocks(sizes, gap):
     return out, (used_w, total_h)
 
 
+def _adjacent(blocks, a, b):
+    """True, если a и b нарисованы рядом в одной цепочке (связь идёт прямо между коробками)."""
+    for block in blocks:
+        unit_of = block["unit_of"]
+        if a in unit_of and b in unit_of:
+            if unit_of[a] != unit_of[b]:
+                return False
+            unit = block["units"][unit_of[a]]
+            return abs(unit.index(a) - unit.index(b)) == 1
+    return False
+
+
+_same_unit = _adjacent      # прежнее имя
+
+
+LEGEND_ICON_W = {"heart": 26, "broken": 26, "warn": 26, "solid": 46, "dashed": 46}
+
+
 def build_png(graph, max_side=None):
     """PNG-байты с древом. Бросает исключение, если нельзя нарисовать."""
     from PIL import Image, ImageDraw
@@ -595,21 +819,44 @@ def build_png(graph, max_side=None):
             "нет шрифта с кириллицей: положи любой .ttf в папку fonts/"
         )
 
+    th = THEMES[normalize_theme(graph.get("theme")) or DEFAULT_THEME]
+    edge_colors = th["edge_colors"]
+
     names = {pid: clean_name(n) for pid, n in graph["people"].items()}
     graph = dict(graph, people=names)
-    font = get_font(24)
-    small = get_font(18)
-    big = get_font(34)
+    marriages = list(graph["marriages"])
+    exes = list(graph.get("exes", ()))
+    kinds = graph.get("kinds", {})
+    notes = graph.get("marriage_notes", {})
+    font, small, big, tiny = get_font(24), get_font(18), get_font(34), get_font(15)
 
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    labels = {}
+    for pid, text in (graph.get("labels") or {}).items():
+        if pid in names and text:
+            labels[pid] = fit_text(probe, clean_name(text), small, BOX_MAX_W - 2 * BOX_PAD)
     box_w, lines = {}, {}
     for pid, name in names.items():
         lines[pid] = wrap_name(probe, name, font, BOX_MAX_W - 2 * BOX_PAD)
-        longest = max(int(probe.textlength(t, font=font)) for t in lines[pid])
-        box_w[pid] = max(BOX_MIN_W, longest + 2 * BOX_PAD)
+        need = max(int(probe.textlength(t, font=font)) for t in lines[pid])
+        if pid in labels:
+            need = max(need, int(probe.textlength(labels[pid], font=small)))
+        box_w[pid] = max(BOX_MIN_W, need + 2 * BOX_PAD)
     bh = BOX_H2 if any(len(v) > 1 for v in lines.values()) else BOX_H
+    if labels:
+        bh += LABEL_H
 
-    blocks = [layout_block(graph, ids, box_w, bh) for ids in split_families(graph)]
+    gaps = {}
+    for a, b, *_rest in marriages:
+        key = (min(a, b), max(a, b))
+        note = notes.get(key, "")
+        need = int(probe.textlength(note, font=tiny)) + 22 if note else 0
+        gaps[key] = max(SPOUSE_GAP, need)
+    for a, b, span in exes:
+        key = (min(a, b), max(a, b))
+        gaps[key] = max(EX_GAP, int(probe.textlength(span or "", font=tiny)) + 24)
+
+    blocks = [layout_block(graph, ids, box_w, bh, gaps) for ids in split_families(graph)]
     multi = len(blocks) > 1
     pad = PANEL_PAD if multi else 0
     positions, (packed_w, packed_h) = pack_blocks(
@@ -618,107 +865,167 @@ def build_png(graph, max_side=None):
     title = graph.get("title") or "Семейное древо"
     title_w = int(probe.textlength(title, font=big))
     content_w = max(packed_w, title_w, 520)
+
+    # Легенда: показываем только то, что есть на картинке; длинная переносится
+    shown = set(names)
+    parents = graph["parents"]
+    legend = []
+    if any(a in shown and b in shown for a, b, *_r in marriages):
+        legend.append(("heart", "брак"))
+    if any(a in shown and b in shown for a, b, *_r in exes):
+        legend.append(("broken", "развод"))
+    if any(len(m) > 2 and m[2] for m in marriages):
+        legend.append(("warn", "кровосмесительный брак"))
+    edges = [(c, p) for c, plist in parents.items() if c in shown
+             for p in plist if p in shown]
+    if edges:
+        legend.append(("solid", "родитель"))
+    if any(kinds.get(e) == "step" for e in edges):
+        legend.append(("dashed", "приёмный родитель (отчим / мачеха)"))
+    legend_rows, x = [[]], 0
+    for kind, text in legend:
+        w = LEGEND_ICON_W[kind] + 8 + int(probe.textlength(text, font=small)) + 34
+        if x and x + w - 34 > content_w:
+            legend_rows.append([])
+            x = 0
+        legend_rows[-1].append((kind, text))
+        x += w
+    legend_h = max(50, len(legend_rows) * 34 + 16) if legend else 50
+
     img_w = int(content_w + 2 * MARGIN)
-    img_h = int(TITLE_H + packed_h + MARGIN + 50)
+    img_h = int(TITLE_H + packed_h + MARGIN + legend_h)
     origin_x = MARGIN + (content_w - packed_w) / 2
     origin_y = TITLE_H
 
-    img = Image.new("RGB", (img_w, img_h), BG)
-    draw = ImageDraw.Draw(img)
-    draw.text((img_w / 2, TITLE_H / 2 + 6), title, fill=TEXT, font=big, anchor="mm")
-
-    marriage_of = {}
-    for a, b, inc in graph["marriages"]:
-        marriage_of[a] = (b, inc)
-        marriage_of[b] = (a, inc)
-    has_marriage = bool(graph["marriages"])
-    has_incest = any(inc for _a, _b, inc in graph["marriages"])
+    ss = SUPERSAMPLE if img_w * img_h * SUPERSAMPLE ** 2 <= SS_MAX_PIXELS else 1
+    img = Image.new("RGB", (img_w * ss, img_h * ss), th["bg"])
+    cv = Canvas(img, ss)
+    f_name, f_small, f_big = get_font(24 * ss), get_font(18 * ss), get_font(34 * ss)
+    f_tiny, f_warn = get_font(15 * ss), get_font(14 * ss)
+    cv.text((img_w / 2, TITLE_H / 2 + 6), title, fill=th["text"], font=f_big)
+    under = th["panel_fill"] if multi else th["bg"]      # фон под сердечками (для «трещины»)
 
     all_box = {}
     for block, (px, py) in zip(blocks, positions):
         ox, oy = origin_x + px + pad, origin_y + py + pad
         if multi:
-            draw.rounded_rectangle(
+            cv.rounded_rectangle(
                 [ox - pad, oy - pad, ox + block["w"] + pad, oy + block["h"] + pad],
-                radius=26, fill=PANEL_FILL, outline=PANEL_LINE, width=2)
-        for color, pts in block["paths"]:
-            draw.line([(x + ox, y + oy) for x, y in pts], fill=color, width=3, joint="curve")
+                radius=26, fill=th["panel_fill"], outline=th["panel_line"], width=2)
+        for cidx, pts, dashed in sorted(block["paths"], key=lambda p: p[2]):
+            color = edge_colors[cidx % len(edge_colors)]
+            line = round_corners([(x + ox, y + oy) for x, y in pts])
+            if dashed:
+                draw_dashed_path(cv, line, color, width=3)
+            else:
+                cv.line(line, fill=color, width=3, joint="curve")
         for pid, (cx, top) in block["boxes"].items():
             all_box[pid] = (cx + ox, top + oy)
 
-    # Браки между людьми из разных рядов: пунктир между коробками
-    for a, b, inc in graph["marriages"]:
-        if a in all_box and b in all_box and \
-                not _same_unit(blocks, a, b):
-            (ax, at), (bx, bt) = all_box[a], all_box[b]
-            p1 = (ax, at + bh / 2)
-            p2 = (bx, bt + bh / 2)
-            draw_dashed(draw, p1, p2, DANGER if inc else HEART, width=3)
+    def link_color(kind, inc):
+        if kind == "x":
+            return th["ex"]
+        return th["danger"] if inc else th["heart"]
+
+    all_links = [(a, b, "m", bool(m[0]) if (m := rest) else False, notes.get((min(a, b), max(a, b)), ""))
+                 for a, b, *rest in marriages]
+    all_links += [(a, b, "x", False, span or "") for a, b, span in exes]
+
+    # Связи между людьми не из одной цепочки: пунктир. В одном ряду — дугой над коробками
+    # (чтобы не резать чужие коробки), в разных рядах — напрямую.
+    side_geo, arcs = {}, {}
+    for a, b, kind, inc, _note in all_links:
+        if a not in all_box or b not in all_box or _adjacent(blocks, a, b):
+            continue
+        (ax, at), (bx, bt) = all_box[a], all_box[b]
+        if abs(at - bt) < 1:
+            k = arcs.get(at, 0)
+            arcs[at] = k + 1
+            h = 20 + 6 * (k % 3)
+            sign = 1 if bx > ax else -1
+            sa = ax + sign * min(box_w[a] / 2 - 16, 34)
+            sb = bx - sign * min(box_w[b] / 2 - 16, 34)
+            path = [(sa, at), (sa, at - h), (sb, at - h), (sb, at)]
+            side_geo[(a, b, kind)] = (path, ((sa + sb) / 2, at - h))
+        else:
+            path = [(ax, at + bh / 2), (bx, bt + bh / 2)]
+            side_geo[(a, b, kind)] = (path, ((ax + bx) / 2, (at + bt) / 2 + bh / 2))
+        draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
 
     # Коробки
     for pid, (cx, top) in all_box.items():
         w = box_w[pid]
-        focus = pid == graph["focus"]
-        draw.rounded_rectangle(
+        focus = pid == graph.get("focus")
+        cv.rounded_rectangle(
             [cx - w / 2, top, cx + w / 2, top + bh], radius=14,
-            fill=FOCUS_FILL if focus else BOX_FILL,
-            outline=FOCUS_LINE if focus else BOX_LINE,
+            fill=th["focus_fill"] if focus else th["box_fill"],
+            outline=th["focus_line"] if focus else th["box_line"],
             width=4 if focus else 2,
         )
         text_lines = lines[pid]
+        label = labels.get(pid)
         step = 28
-        y0 = top + bh / 2 - (len(text_lines) - 1) * step / 2
+        stack = step * len(text_lines) + (LABEL_H - 2 if label else 0)
+        y0 = top + (bh - stack) / 2 + step / 2
         for k, t in enumerate(text_lines):
-            draw.text((cx, y0 + k * step), t, fill=TEXT, font=font, anchor="mm")
+            cv.text((cx, y0 + k * step), t, fill=th["text"], font=f_name)
+        if label:
+            cv.text((cx, y0 + step * (len(text_lines) - 1) + step / 2 + (LABEL_H - 2) / 2 + 1),
+                    label, fill=th["muted"], font=f_small)
 
-    # Сердечки между супругами и над пунктирными браками
-    for a, b, inc in graph["marriages"]:
+    # Сердечки (целые и разбитые), годы и предупреждения
+    for a, b, kind, inc, note in all_links:
         if a not in all_box or b not in all_box:
             continue
-        color = DANGER if inc else HEART
-        if _same_unit(blocks, a, b):
+        color = link_color(kind, inc)
+        if _adjacent(blocks, a, b):
             left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
             x1 = all_box[left_id][0] + box_w[left_id] / 2
             x2 = all_box[right_id][0] - box_w[right_id] / 2
             y = all_box[left_id][1] + bh / 2
-            draw.line([(x1, y), (x2, y)], fill=color, width=3)
-            draw.polygon(heart_points((x1 + x2) / 2, y - 1, 26), fill=color)
-            if inc:
-                draw_warning(draw, (x1 + x2) / 2, y - 34, 22, small)
+            mx, my = (x1 + x2) / 2, y - 1
+            if kind == "x":
+                draw_dashed(cv, (x1, y), (x2, y), color, width=3)
+            else:
+                cv.line([(x1, y), (x2, y)], fill=color, width=3)
         else:
-            mx = (all_box[a][0] + all_box[b][0]) / 2
-            my = (all_box[a][1] + all_box[b][1]) / 2 + bh / 2
-            draw.polygon(heart_points(mx, my, 24), fill=color)
-            if inc:
-                draw_warning(draw, mx, my - 30, 22, small)
+            mx, my = side_geo[(a, b, kind)][1]
+        if kind == "x":
+            draw_broken_heart(cv, mx, my, 26, color, under)
+        else:
+            draw_heart(cv, mx, my, 26, color)
+        if note:
+            cv.text((mx, my - 24), note, fill=th["muted"], font=f_tiny)
+        if inc:
+            draw_warning(cv, mx, my - (50 if note else 34), 22, f_warn, th["danger"])
 
     # Легенда
-    ly = img_h - 30
-    lx = MARGIN
-    if has_marriage:
-        draw.polygon(heart_points(lx + 10, ly, 20), fill=HEART)
-        draw.text((lx + 28, ly), "брак", fill=MUTED, font=small, anchor="lm")
-        lx += 110
-    if has_incest:
-        draw_warning(draw, lx + 10, ly, 18, get_font(14))
-        draw.text((lx + 28, ly), "кровосмесительный брак", fill=MUTED, font=small, anchor="lm")
+    top_y = img_h - legend_h + 18
+    for r, row in enumerate(legend_rows):
+        cy = top_y + r * 34
+        lx = MARGIN
+        for kind, text in row:
+            icon_w = LEGEND_ICON_W[kind]
+            if kind == "heart":
+                draw_heart(cv, lx + 13, cy, 20, th["heart"])
+            elif kind == "broken":
+                draw_broken_heart(cv, lx + 13, cy, 20, th["ex"], th["bg"])
+            elif kind == "warn":
+                draw_warning(cv, lx + 13, cy, 18, f_warn, th["danger"])
+            elif kind == "solid":
+                cv.line([(lx, cy), (lx + 40, cy)], fill=th["edge"], width=3)
+            else:
+                draw_dashed_path(cv, [(lx, cy), (lx + 40, cy)], th["edge"], width=3)
+            cv.text((lx + icon_w + 8, cy), text, fill=th["muted"], font=f_small, anchor="lm")
+            lx += icon_w + 8 + int(probe.textlength(text, font=small)) + 34
 
-    longest = max(img.size)
+    longest = max(img_w, img_h)
     limit = max_side or MAX_SIDE
-    if longest > limit:
-        ratio = limit / longest
-        img = img.resize((int(img.width * ratio), int(img.height * ratio)),
-                         Image.LANCZOS)
+    ratio = limit / longest if longest > limit else 1.0
+    final = (max(1, int(img_w * ratio)), max(1, int(img_h * ratio)))
+    if img.size != final:
+        img = img.resize(final, Image.LANCZOS)
 
     out = io.BytesIO()
     img.save(out, "PNG", optimize=True)
     return out.getvalue()
-
-
-def _same_unit(blocks, a, b):
-    """True, если супруги нарисованы рядом в одном блоке (с сердечком между ними)."""
-    for block in blocks:
-        unit_of = block["unit_of"]
-        if a in unit_of and b in unit_of:
-            return unit_of[a] == unit_of[b]
-    return False

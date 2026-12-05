@@ -161,23 +161,20 @@ class MarriageTests(unittest.TestCase):
             self.assertEqual(par[30], {1, 9})
 
     def test_step_parent_adoption_after_divorce(self):
-        # сценарий 5: новый супруг может усыновить ребёнка от прошлого брака,
-        # только если у ребёнка есть свободное место среди родителей
+        # сценарий 5 (вариант А): новая пара усыновляет ребёнка прошлого брака,
+        # новый супруг записывается приёмным родителем, прежние родители остаются
         with m.session() as db:
             self.family(db)
             m.end_marriage(db, CHAT, 1)
             m.create_marriage(db, CHAT, 1, 9, False)
-            # при MAX_PARENTS=2 у Г уже двое родителей — места нет
             self.assertEqual(m.MAX_PARENTS, 2)
-            self.assertIsNotNone(m.adopt_error(db, CHAT, 1, 9, 3))
-            old = m.MAX_PARENTS
-            m.MAX_PARENTS = 4
-            try:
-                self.assertIsNone(m.adopt_error(db, CHAT, 1, 9, 3))
-                m.create_adoption(db, CHAT, 1, 9, 3)
-            finally:
-                m.MAX_PARENTS = old
+            self.assertIsNone(m.adopt_error(db, CHAT, 1, 9, 3))
+            self.assertEqual(m.step_parent_of_pair(db, CHAT, 1, 9, 3), 9)
+            m.create_adoption(db, CHAT, 1, 9, 3)
             self.assertEqual(m.load_parents(db, CHAT)[3], {1, 2, 9})
+            self.assertEqual(m.load_parent_kinds(db, CHAT), {(3, 9): "step"})
+            # теперь 1 и 9 уже оба родители Г: повторно усыновить нельзя
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 1, 9, 3))
 
     def test_marriage_history_lifecycle(self):
         with m.session() as db:
