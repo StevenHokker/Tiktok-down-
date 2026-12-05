@@ -21,7 +21,7 @@ FX_CSS = r"""
 #bg,#dust,#shade{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #bg{z-index:0;background:#0a0507}#wrap{z-index:1}#dust{z-index:2;width:100%;height:100%}#shade{z-index:2}
 #wrap #tree>rect:first-of-type,#wrap #art{visibility:hidden}
-.plx{position:absolute;inset:-9%;transition:transform .25s ease-out}
+.plx{position:absolute;inset:-9%}
 .art,.art svg{position:absolute;inset:0;width:100%;height:100%}
 .breathe{animation:inhale 11s ease-in-out infinite}
 .fog{position:absolute;width:150%;height:70%;left:-25%;background:radial-gradient(ellipse 34% 40% at 30% 50%,#6a4a6030,transparent 70%),radial-gradient(ellipse 30% 34% at 72% 55%,#4a5a782c,transparent 70%)}
@@ -43,28 +43,22 @@ FX_CSS = r"""
 @keyframes flash{0%,70%,100%{opacity:0}72%{opacity:.8}74%{opacity:.15}76%{opacity:.55}82%{opacity:0}}
 /* карточки */
 svg .p>.skin,svg .p>.inner,svg .p>.vein,svg .p>.aura{transform-box:fill-box;transform-origin:center}
-svg .p{transform-box:fill-box;transform-origin:center;transition:opacity .6s,transform .35s cubic-bezier(.3,1.6,.5,1),filter .35s}
-svg .e,svg .m,svg .pp{transition:opacity .8s}
+svg .p{transition:opacity .35s}
+svg .e,svg .m,svg .pp{transition:opacity .35s}
 svg .inner{opacity:0;pointer-events:none}svg .aura{opacity:.0;fill:#9fd6dc;pointer-events:none}
-svg .p.live{animation:cardpulse 7s ease-in-out infinite;animation-delay:var(--d)}
-svg .p.live>.skin{animation:cardbreath 5.5s ease-in-out infinite,rim 4s ease-in-out infinite;animation-delay:var(--d)}
-svg .p.live>.inner{animation:inner 6s ease-in-out infinite;animation-delay:var(--d)}
-svg .p.live>.vein{stroke-dasharray:14 4;animation:flow 7s linear infinite}
-svg .p.live>.aura{animation:flick 8s linear infinite;animation-delay:var(--d)}
-@media (hover:hover){svg .p:hover{transform:scale(1.04)}svg .p:hover>.skin{filter:brightness(1.55)}}
-svg .p.sel,svg .p.sel.live{animation:none;transform:translateY(-7px) scale(1.05);filter:drop-shadow(0 9px 7px #000c)}
-@keyframes cardpulse{0%,86%,100%{transform:scale(1)}90%{transform:scale(1.025)}94%{transform:scale(.995)}}
-@keyframes cardbreath{50%{transform:scale(1.025,1.035) skewX(1.4deg)}}
-@keyframes rim{50%{stroke-opacity:.5}}
+svg .p.sel>.inner{animation:inner 4s ease-in-out infinite}
+svg .p.sel>.vein{stroke-dasharray:14 4;animation:flow 7s linear infinite}
+svg .p.sel>.aura{animation:flick 6s linear infinite}
+svg .p.sel>.skin{animation:rim 3s ease-in-out infinite}
+@media (hover:hover){svg .p:hover>.skin{stroke:#e6a3ae}}
+@keyframes rim{50%{stroke-opacity:.55}}
 @keyframes inner{0%,100%{opacity:0}50%{opacity:.75}}
 @keyframes flick{0%,60%,100%{opacity:0}63%{opacity:.17}65%{opacity:.03}68%{opacity:.13}78%{opacity:0}}
 .ring{fill:none;stroke:#bfe4ea;stroke-width:2;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:ring 2.4s ease-out infinite;vector-effect:non-scaling-stroke}
 @keyframes ring{from{transform:scale(.8);opacity:.85}to{transform:scale(1.7);opacity:0}}
 /* связи */
-svg .e.live>polyline.glow{animation:vessel 5s ease-in-out infinite;animation-delay:var(--d)}
-svg .e.live>polyline.core{animation:beatline 4.5s ease-in-out infinite;animation-delay:var(--d)}
-@keyframes vessel{50%{stroke-width:15px;stroke-opacity:.3}}
-@keyframes beatline{0%,70%,100%{filter:none}80%{filter:brightness(1.6)}}
+svg.dim .e.hl>polyline.glow{animation:vessel 4s ease-in-out infinite}
+@keyframes vessel{50%{stroke-opacity:.45}}
 svg .spark{fill:none;stroke:#ffd9de;stroke-width:4;stroke-linecap:round;stroke-dasharray:7 200;stroke-dashoffset:7;pointer-events:none;animation:spark 2.6s linear infinite;animation-delay:var(--d)}
 @keyframes spark{0%{stroke-dashoffset:7}70%,100%{stroke-dashoffset:-100}}
 svg.dim .br{opacity:1!important}svg.dim .e.br>polyline.glow{stroke-opacity:.55}
@@ -88,22 +82,12 @@ body.still #ctl #bAnim{border-radius:30% 70% 70% 30%!important;background:#170a0
 @keyframes shake{20%{translate:-5px 0}40%{translate:4px 1px}60%{translate:-3px -1px}80%{translate:2px 0}}
 #res .it,.chip.on{animation:appear .45s ease-out}
 /* появление и растворение элементов и окон */
-body.bio #pan,body.bio #bn,body.bio #hint,body.bio .sheet{opacity:0;transition:opacity .35s,transform .4s,filter .35s,display .4s allow-discrete}
-body.bio #pan[style*="block"],body.bio #bn[style*="block"],body.bio #hint:not([style*="none"]),body.bio .sheet.open{opacity:1}
-body.bio #pan[style*="none"],body.bio #bn[style*="none"],body.bio #hint[style*="none"]{transform:scale(.55);filter:blur(7px)}
-@starting-style{body.bio #pan[style*="block"],body.bio #bn[style*="block"],body.bio #hint,body.bio .sheet.open{opacity:0;transform:scale(.55);filter:blur(7px)}}
-body.bio .sheet .box{animation:stretch .55s ease-out}
-body.bio #pan{animation:stretch .55s ease-out,frame 4.5s ease-in-out .6s infinite}
-@keyframes stretch{0%{scale:.6 .3}55%{scale:1.03 1.07}78%{scale:.99 .97}100%{scale:1 1}}
-@keyframes frame{50%{border-color:#d4677a;box-shadow:0 0 24px #b3263f88,inset 0 0 16px #6d172955}}
-body.bio #pan>*:not(.x){animation:fogin .6s ease-out both}
-body.bio #pan.swap>*:not(.x){animation:page .5s ease-out both}
-body.bio #pan>*:nth-child(3){animation-delay:.05s!important}body.bio #pan>*:nth-child(4){animation-delay:.1s!important}body.bio #pan>*:nth-child(5){animation-delay:.15s!important}body.bio #pan>*:nth-child(6){animation-delay:.2s!important}body.bio #pan>*:nth-child(n+7){animation-delay:.26s!important}
-@keyframes fogin{from{opacity:0;filter:blur(8px);transform:translateY(8px)}to{opacity:1;filter:blur(0);transform:none}}
-@keyframes page{from{opacity:0;filter:blur(6px);transform:translateX(34px) skewX(-5deg)}to{opacity:1;filter:blur(0);transform:none}}
-@keyframes appear{from{opacity:0;filter:blur(6px)}}
+body.bio #pan,body.bio #bn,body.bio .sheet .box{animation:fogin .28s ease-out}
+body.bio #pan.swap>*:not(.x){animation:page .25s ease-out}
+@keyframes fogin{from{opacity:0;transform:translateY(14px)}}
+@keyframes page{from{opacity:0;transform:translateX(14px)}}
+@keyframes appear{from{opacity:0}}
 .ov{animation:appear .5s}
-.type span{animation:appear .3s both}
 body.still #dust,body.still .flash,body.still .spark,body.still .ring,body.still .twig,body.still .wave,body.still .print{display:none}
 body.still .plx{transform:none!important}
 """
@@ -151,12 +135,7 @@ all('.p').forEach(function(p,n){var rc=p.querySelector('rect.bx'),sk=p.querySele
 all('.e,.m').forEach(function(e,n){var l=[].slice.call(e.querySelectorAll('polyline'));if(!l.length)return;
   e.style.setProperty('--d',(-(n%9)*.5).toFixed(2)+'s');if(e.classList.contains('e')){l[0].classList.add('glow');l[l.length-1].classList.add('core');}});
 
-/* «живые» только видимые на экране */
-function live(){all('.live').forEach(function(e){e.classList.remove('live');});if(off())return;
-  function seen(e){var b=e.getBoundingClientRect();return b.width>6&&b.bottom>0&&b.top<innerHeight&&b.right>0&&b.left<innerWidth;}
-  var n=0;all('.p').some(function(p){if(seen(p)&&p.getBoundingClientRect().width>34){p.classList.add('live');n++;}return n>=18;});
-  n=0;all('.e').some(function(e){if(seen(e)){e.classList.add('live');n++;}return n>=24;});}
-
+function live(){}
 /* линии: прорастание, разветвление, импульсы */
 function sparks(g,delay){var l=g.querySelectorAll('polyline:not(.spark)');if(!l.length||off())return;
   var c=l[l.length-1].cloneNode(false);c.setAttribute('class','spark fxs');c.setAttribute('pathLength',100);
@@ -187,7 +166,7 @@ function selected(){
   var rc=sel.querySelector('rect.bx'),x=+rc.getAttribute('x')+rc.getAttribute('width')/2,y=+rc.getAttribute('y')+rc.getAttribute('height')/2;
   for(var k=0;k<3;k++){var c=mk('ellipse',{'class':'ring fxs',cx:x,cy:y,rx:rc.getAttribute('width')*.56,ry:rc.getAttribute('height')*.62});c.style.animationDelay=(k*.8)+'s';c.style.opacity=0;c.style.animationFillMode='backwards';svg.appendChild(c);}
   grow(E.filter(function(e){return e.el.classList.contains('hl');}).map(function(e){return e.el;}),130,true);
-  n=0;all('.p:not(.hl):not(.br)').some(function(p){var b=p.getBoundingClientRect();if(b.width>30&&b.bottom>0&&b.top<innerHeight){burst(p,false);n++;}return n>=8;});
+  n=0;all('.p:not(.hl):not(.br)').some(function(p){var b=p.getBoundingClientRect();if(b.width>30&&b.bottom>0&&b.top<innerHeight){burst(p,false);n++;}return n>=3;});
 }
 /* слияние: две нити от супругов сходятся в одну точку */
 function merge(g){var l=g.querySelector('polyline:not(.spark)');if(!l||off()||!l.getTotalLength)return;var n=l.getTotalLength(),m=l.getPointAtLength(n/2);
@@ -202,8 +181,6 @@ function route(){var steps=pan.querySelectorAll('.row.step').length,key=steps?pa
 var pan=$('pan'),shown='';
 new MutationObserver(function(){var t=pan.querySelector('.pn');if(!t)return;
   var changed=shown&&shown!==t.textContent;shown=t.textContent;pan.classList.toggle('swap',!!changed);
-  /* текст проступает по буквам */
-  if(!off()){var s=t.textContent;t.textContent='';t.classList.add('type');s.split('').forEach(function(ch,i){var e=el('span',null,ch);e.style.animationDelay=Math.min(i*28,700)+'ms';t.appendChild(e);});}
   setTimeout(route,0);}).observe(pan,{childList:true});
 new MutationObserver(function(){if(pan.style.display==='none')shown='';}).observe(pan,{attributes:true,attributeFilter:['style']});
 new MutationObserver(selected).observe(svg,{attributes:true,attributeFilter:['class']});
@@ -219,9 +196,11 @@ new MutationObserver(moved).observe(svg,{attributes:true,attributeFilter:['viewB
 /* касания: волна, отпечаток, удержание, дрожь */
 var hold=0,held=null;
 function drop(c,x,y){var e=el('div',c);e.style.left=x+'px';e.style.top=y+'px';document.body.appendChild(e);setTimeout(function(){document.body.removeChild(e);},750);}
-function release(){clearTimeout(hold);if(held){held.classList.remove('held');held=null;}}
-document.addEventListener('pointerdown',function(e){if(off())return;drop('wave',e.clientX,e.clientY);
-  var b=e.target.closest&&e.target.closest('button,.chip,.p,#res .it');if(!b)return;drop('print',e.clientX,e.clientY);
+var at=null;
+function release(){clearTimeout(hold);if(held){held.classList.remove('held');var k=held.querySelector('.held');if(k)k.classList.remove('held');held=null;}}
+document.addEventListener('pointermove',function(e){if(at&&Math.abs(e.clientX-at[0])+Math.abs(e.clientY-at[1])>8)release();},true);
+document.addEventListener('pointerdown',function(e){release();at=[e.clientX,e.clientY];if(off())return;
+  var b=e.target.closest&&e.target.closest('button,.chip,#res .it');if(!b)return;drop('wave',e.clientX,e.clientY);drop('print',e.clientX,e.clientY);
   release();hold=setTimeout(function(){held=b;b.classList.add('held');if(b.classList.contains('p'))b.querySelector('.skin').classList.add('held');},420);},true);
 ['pointerup','pointercancel'].forEach(function(n){document.addEventListener(n,release,true);});
 function shake(e){if(off())return;e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake');}
@@ -244,7 +223,7 @@ document.addEventListener('visibilitychange',loop);window.addEventListener('resi
 size();loop();live();
 return{enter:function(){live();if(off())return;var n=0;all('.p').forEach(function(p){if(n<40&&p.animate){
   var b=p.getBoundingClientRect();if(b.bottom<0||b.top>innerHeight)return;if(n<20)burst(p,true);
-  p.animate([{opacity:0,filter:'blur(5px)'},{opacity:0,offset:.3},{opacity:1,filter:'blur(0)'}],{duration:1300,delay:n*55,fill:'backwards'});n++;}});
+  p.animate([{opacity:0},{opacity:1}],{duration:600,delay:n*35,fill:'backwards'});n++;}});
   grow(E.map(function(e){return e.el;}),70,true);}};
 })();
 """

@@ -58,7 +58,7 @@ body.bio #pan .vic{background:#8f1624;border-radius:40% 60% 45% 55%/60% 40% 60% 
 body.bio #pan .k1{border-color:#d58b7c}body.bio #pan .k2{border-color:#86a9c4}
 body.bio #bn{background:#6e1a29;color:#fbe9e5;border:1px solid #e6a3ae;border-radius:28px 14px 26px 16px;box-shadow:0 0 20px #b3263f88}
 body.bio .sheet{background:#050204cc}
-body.bio .sheet .box{border:1px solid #7e2f3c;border-radius:48px 28px 0 0/32px 46px 0 0;animation:rise .35s ease-out}
+body.bio .sheet .box{border:1px solid #7e2f3c;border-radius:48px 28px 0 0/32px 46px 0 0}
 body.bio .ov{background:#070305f5}body.bio .ov img{background:#0a0507}body.bio .ovb{background:#210c13}
 body.bio svg .p>rect.bx{fill-opacity:0;stroke-opacity:0}
 body.bio svg .p.sel>.skin{stroke:#bfe4ea;stroke-width:4}
