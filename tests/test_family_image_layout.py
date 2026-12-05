@@ -26,6 +26,26 @@ def sample_graph():
 
 
 @unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class CleanOverlayMarks(unittest.TestCase):
+    def test_strikethrough_marks_are_dropped(self):
+        self.assertEqual(fi.clean_name("В\u0336н\u0336у\u0336ч\u0336к\u0336а\u0336"), "Внучка")
+        self.assertEqual(fi.clean_name("a\u0338b\u20e0"), "ab")
+
+    def test_title_default(self):
+        self.assertEqual(fi.clean_name("", "Семейное древо"), "Семейное древо")
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class SmallImageIsEnlarged(unittest.TestCase):
+    def test_small_tree_gets_zoomed_but_respects_max_side(self):
+        from PIL import Image
+        small = Image.open(io.BytesIO(fi.build_png(sample_graph()))).size
+        self.assertGreaterEqual(max(small), min(fi.MIN_LONG_SIDE, 2 * 1))
+        capped = Image.open(io.BytesIO(fi.build_png(sample_graph(), 500))).size
+        self.assertLessEqual(max(capped), 500)
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
 class FitText(unittest.TestCase):
     def setUp(self):
         from PIL import Image, ImageDraw

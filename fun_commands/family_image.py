@@ -66,28 +66,28 @@ FONT_PATTERNS = [
 
 # Внешний вид
 MARGIN = 40
-TITLE_H = 84
-BOX_H = 64             # высота карточки: имя вписывается само (до 3 строк на мелком кегле)
+TITLE_H = 100
+BOX_H = 76             # высота карточки: имя вписывается само (до 3 строк на мелком кегле)
 BOX_H2 = BOX_H         # прежнее имя: высота теперь одна для всех
-LABEL_H = 24           # добавка к высоте карточки под подпись роли («жена», «сын»…)
+LABEL_H = 28           # добавка к высоте карточки под подпись роли («жена», «сын»…)
 BOX_PAD = 12           # внутренний отступ текста от края карточки по бокам
 TEXT_VPAD = 7          # внутренний отступ текста сверху и снизу
-BOX_MIN_W = 120
-BOX_MAX_W = 230
-NAME_FONT_MAX = 18     # кегль имени: от большого к малому, пока не влезет
+BOX_MIN_W = 136
+BOX_MAX_W = 280
+NAME_FONT_MAX = 22     # кегль имени: от большого к малому, пока не влезет
 NAME_FONT_MIN = 10
-LABEL_FONT = 14
+LABEL_FONT = 17
 LINE_K = 1.22          # межстрочный интервал (в кеглях)
 SPOUSE_GAP = 24        # просвет между супругами: пара читается одним блоком
 EX_GAP = 32            # просвет между бывшими супругами
 UNIT_GAP = 70          # просвет между братьями/сёстрами и соседними семьями
 PAIR_PAD = 9           # подложка пары выступает за карточки по бокам…
 PAIR_VPAD = 7          # …и сверху/снизу
-HEART_SIZE = 18
-TOP_EXTRA = 44         # место над верхним рядом: годы брака и предупреждения
+HEART_SIZE = 22
+TOP_EXTRA = 72         # место над верхним рядом: годы брака и предупреждения
 MAX_UNIQUE_LANES = 14  # столько шин в просвете у каждой свой bus_y; больше — шины переиспользуются
 PARENT_W = 4           # вес центровки пары над детьми (ребёнок под парой весит 1)
-GAP_MIN = 84           # минимальный просвет между рядами
+GAP_MIN = 96           # минимальный просвет между рядами
 GAP_PAD = 34           # отступ от рядов до первой линии-шины
 LANE_STEP = 16         # расстояние между шинами разных семей в одном просвете
 SRC_STEP = 18          # разнос точек входа в коробку, если у ребёнка несколько линий
@@ -95,6 +95,12 @@ PANEL_PAD = 26         # поля вокруг каждой семьи, когд
 PANEL_GAP = 32         # расстояние между семьями (ячейки сетки)
 TARGET_RATIO = 1.7     # к какому соотношению ширина:высота стремится общая картинка
 MAX_SIDE = 2600
+TITLE_FONT = 40        # кегли заголовка, легенды и подписей над парами (в px раскладки)
+LEGEND_FONT = 20
+NOTE_FONT = 18
+WARN_FONT = 16
+MIN_LONG_SIDE = 2000   # маленькую картинку увеличиваем, чтобы текст читался (во сколько раз — ниже)
+MAX_ZOOM = 2.0
 SUPERSAMPLE = 2        # во сколько раз рисуем крупнее, а потом уменьшаем (сглаживание)
 SS_MAX_PIXELS = 24_000_000   # если картинка в двойном размере больше — рисуем как есть
 CORNER_R = 10          # скругление углов линий родства
@@ -260,7 +266,14 @@ def font_has_glyph(ch):
     return ok
 
 
-def clean_name(name):
+def _is_overlay_mark(cp):
+    """Комбинирующие «наложения» (зачёркивание, подчёркивание, кружки): шрифт рисует их поверх
+    букв со сдвигом и получается каша, поэтому такие знаки выкидываем."""
+    return (0x0334 <= cp <= 0x0338 or 0x0488 <= cp <= 0x0489 or 0x20D0 <= cp <= 0x20FF
+            or 0x1AB0 <= cp <= 0x1AFF or 0x1DC0 <= cp <= 0x1DFF or 0xFE20 <= cp <= 0xFE2F)
+
+
+def clean_name(name, default="Участник"):
     """Оставляет то, что шрифт реально нарисует: буквы, цифры, знаки и декоративные символы.
 
     Цветные эмодзи, «зальго» (стопки диакритики) и символы без глифа в шрифте убираются:
@@ -276,6 +289,8 @@ def clean_name(name):
             out.append(" ")
             base_ok, marks = False, 0
         elif cat[0] == "M":
+            if _is_overlay_mark(cp) or cat == "Me":
+                continue
             if base_ok and marks < 1:                 # одна диакритика на букву, не стопка
                 out.append(ch)
                 marks += 1
@@ -284,7 +299,7 @@ def clean_name(name):
             if base_ok:
                 out.append(ch)
     text = " ".join("".join(out).split())
-    return text or "Участник"
+    return text or default
 
 
 def fit_text(draw, text, font, max_width):
@@ -1062,7 +1077,7 @@ def _adjacent(blocks, a, b):
 _same_unit = _adjacent      # прежнее имя
 
 
-LEGEND_ICON_W = {"heart": 26, "broken": 26, "warn": 26, "solid": 46, "dashed": 46}
+LEGEND_ICON_W = {"heart": 30, "broken": 30, "warn": 30, "solid": 46, "dashed": 46}
 
 
 def build_png(graph, max_side=None):
@@ -1126,8 +1141,8 @@ def build_png(graph, max_side=None):
         color_base.append(base)
         base += b["n_colors"]
 
-    title = graph.get("title") or "Семейное древо"
-    title_w = int(width_of(title, 34))
+    title = clean_name(graph.get("title") or "", "Семейное древо")
+    title_w = int(width_of(title, TITLE_FONT))
     content_w = max(packed_w, title_w, 520)
 
     # Легенда: показываем только то, что есть на картинке; длинная переносится
@@ -1148,13 +1163,13 @@ def build_png(graph, max_side=None):
         legend.append(("dashed", "приёмный родитель (отчим / мачеха)"))
     legend_rows, x = [[]], 0
     for kind, text in legend:
-        w = LEGEND_ICON_W[kind] + 8 + int(width_of(text, 16)) + 34
+        w = LEGEND_ICON_W[kind] + 8 + int(width_of(text, LEGEND_FONT)) + 34
         if x and x + w - 34 > content_w:
             legend_rows.append([])
             x = 0
         legend_rows[-1].append((kind, text))
         x += w
-    legend_h = max(50, len(legend_rows) * 34 + 16) if legend else 50
+    legend_h = max(56, len(legend_rows) * 40 + 18) if legend else 56
 
     img_w = int(content_w + 2 * MARGIN)
     img_h = int(TITLE_H + packed_h + MARGIN + legend_h)
@@ -1163,11 +1178,21 @@ def build_png(graph, max_side=None):
 
     # 2x суперсэмплинг: всё (координаты, линии, радиусы, шрифты) в scale раз крупнее,
     # в конце уменьшаем до целевого размера
-    ss = S if img_w * img_h * S ** 2 <= SS_MAX_PIXELS else 1
-    img = Image.new("RGB", (img_w * ss, img_h * ss), th["bg"])
-    cv = Canvas(img, ss)
-    f_big, f_small = get_font(34 * ss), get_font(16 * ss)
-    f_label, f_tiny, f_warn = get_font(LABEL_FONT * ss), get_font(15 * ss), get_font(14 * ss)
+    # Итоговый размер: маленькую картинку увеличиваем (чтобы текст читался), слишком большую
+    # ужимаем до max_side. Рисуем в zoom·ss раз крупнее итога и уменьшаем (LANCZOS).
+    longest = max(img_w, img_h)
+    limit = max_side or MAX_SIDE
+    target = min(limit, max(longest, min(longest * MAX_ZOOM, MIN_LONG_SIDE)))
+    zoom = target / longest
+    ss = S
+    if img_w * img_h * (zoom * ss) ** 2 > SS_MAX_PIXELS:
+        ss = 1
+    rs = zoom * ss                                   # масштаб рисования
+    img = Image.new("RGB", (int(round(img_w * rs)), int(round(img_h * rs))), th["bg"])
+    cv = Canvas(img, rs)
+    f_big, f_small = get_font(int(round(TITLE_FONT * rs))), get_font(int(round(LEGEND_FONT * rs)))
+    f_label, f_tiny = get_font(int(round(LABEL_FONT * rs))), get_font(int(round(NOTE_FONT * rs)))
+    f_warn = get_font(int(round(WARN_FONT * rs)))
     cv.text((img_w / 2, TITLE_H / 2 + 6), title, fill=th["text"], font=f_big)
     under = th["panel_fill"] if multi else th["bg"]      # фон под сердечками (для «трещины»)
 
@@ -1274,25 +1299,103 @@ def build_png(graph, max_side=None):
             color = edge_color(color_base[bi] + cidx, theme_name)
             stroke(round_corners(shift(pts)), color, dashed)
 
-    # Связи между людьми не из одной цепочки: пунктир. В одном ряду — дугой над коробками
-    # (чтобы не резать чужие коробки), в разных рядах — напрямую.
-    side_geo, arcs = {}, {}
-    for a, b, kind, inc, _note in all_links:
+    # Связи между людьми не из одной цепочки: пунктир. В одном ряду — дугой над коробками,
+    # в разных рядах — ломаной, которая идёт только по просветам между рядами и по свободным
+    # проходам между карточками (коробки она не режет). Сердечко и подпись ставятся на
+    # свободное место: ни на карточки, ни на чужие подписи не налезают.
+    def hit(r1, r2):
+        return not (r1[2] <= r2[0] or r2[2] <= r1[0] or r1[3] <= r2[1] or r2[3] <= r1[1])
+
+    occupied = [(cx - box_w[pid] / 2 - 5, top - 5, cx + box_w[pid] / 2 + 5, top + bh + 5)
+                for pid, (cx, top) in all_box.items()]
+    for block, (ox_, oy_) in zip(blocks, offsets):         # цветные линии родства
+        for _cidx, pts_, _dashed in block["paths"]:
+            for (x1_, y1_), (x2_, y2_) in zip(pts_, pts_[1:]):
+                occupied.append((min(x1_, x2_) + ox_ - 7, min(y1_, y2_) + oy_ - 7,
+                                 max(x1_, x2_) + ox_ + 7, max(y1_, y2_) + oy_ + 7))
+    for a_, b_, kind_, inc_, note_ in all_links:           # подписи над соседними парами
+        if a_ in all_box and b_ in all_box and _adjacent(blocks, a_, b_):
+            l_id, r_id = sorted((a_, b_), key=lambda p: all_box[p][0])
+            mx_ = (all_box[l_id][0] + box_w[l_id] / 2 + all_box[r_id][0] - box_w[r_id] / 2) / 2
+            ny_ = all_box[l_id][1] - PAIR_VPAD - 12
+            tw_ = (width_of(note_, NOTE_FONT) if note_ else 0) + (26 if inc_ else 0)
+            if tw_:
+                occupied.append((mx_ - tw_ / 2 - 3, ny_ - 12, mx_ + tw_ / 2 + 3, ny_ + 12))
+
+    def label_spot(path, total_w):
+        """Точка на ломаной и место подписи (над или под сердечком) без наложений."""
+        pts, length = [], 0.0
+        for (x1, y1), (x2, y2) in zip(path, path[1:]):
+            seg = math.hypot(x2 - x1, y2 - y1)
+            n = max(1, int(seg // 4))
+            for k in range(n + 1):
+                pts.append((length + seg * k / n,
+                            x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n))
+            length += seg
+        pts.sort(key=lambda t: abs(t[0] - length / 2))
+        hs = HEART_SIZE / 2 + 3
+        for _s, x, y in pts:
+            rect_h = (x - hs, y - hs, x + hs, y + hs)
+            if any(hit(rect_h, r) for r in occupied):
+                continue
+            for side in (-1, 1):
+                ny = y + side * (HEART_SIZE / 2 + 15)
+                if not total_w:
+                    return x, y, ny
+                rect_n = (x - total_w / 2 - 3, ny - 12, x + total_w / 2 + 3, ny + 12)
+                if not any(hit(rect_n, r) for r in occupied):
+                    return x, y, ny
+        _s, x, y = pts[0] if pts else (0, 0, 0)
+        return x, y, y - HEART_SIZE / 2 - 15
+
+    side_geo, arcs, used_cx = {}, {}, {}
+    for a, b, kind, inc, note in all_links:
         if a not in all_box or b not in all_box or _adjacent(blocks, a, b):
             continue
+        if all_box[a][1] > all_box[b][1] + 1:               # a — верхний
+            a, b = b, a
         (ax, at), (bx, bt) = all_box[a], all_box[b]
         if abs(at - bt) < 1:
             k = arcs.get(at, 0)
             arcs[at] = k + 1
-            h = 20 + 6 * (k % 3)
+            h = 24 + 9 * (k % 3)
             sign = 1 if bx > ax else -1
             sa = ax + sign * min(box_w[a] / 2 - 16, 34)
             sb = bx - sign * min(box_w[b] / 2 - 16, 34)
             path = [(sa, at), (sa, at - h), (sb, at - h), (sb, at)]
-            side_geo[(a, b, kind)] = (path, ((sa + sb) / 2, at - h))
         else:
-            path = [(ax, at + bh / 2), (bx, bt + bh / 2)]
-            side_geo[(a, b, kind)] = (path, ((ax + bx) / 2, (at + bt) / 2 + bh / 2))
+            k = arcs.get((at, bt), 0)
+            arcs[(at, bt)] = k + 1
+            a_bot, b_top = at + bh, bt
+            l1 = a_bot + 16 + 8 * k
+            mids = [pid for pid, (_cx, top) in all_box.items()
+                    if block_of[pid] == block_of[a] and at + 1 < top < bt - 1]
+            if not mids:
+                path = [(ax, a_bot), (ax, l1), (bx, l1), (bx, b_top)]
+            else:
+                l2 = b_top - 16 - 8 * k
+                blocked = sorted((all_box[p][0] - box_w[p] / 2 - PAIR_PAD - 10,
+                                  all_box[p][0] + box_w[p] / 2 + PAIR_PAD + 10) for p in mids)
+                merged = []
+                for lo, hi in blocked:
+                    if merged and lo <= merged[-1][1]:
+                        merged[-1][1] = max(merged[-1][1], hi)
+                    else:
+                        merged.append([lo, hi])
+                cands = [merged[0][0] - 6, merged[-1][1] + 6]
+                cands += [(merged[i][1] + merged[i + 1][0]) / 2 for i in range(len(merged) - 1)]
+                cands += [v for v in (ax, bx) if not any(lo <= v <= hi for lo, hi in merged)]
+                cx_ = min(cands, key=lambda v: abs(v - ax) + abs(v - bx)
+                          + 40 * used_cx.get(round(v), 0))
+                used_cx[round(cx_)] = used_cx.get(round(cx_), 0) + 1
+                path = [(ax, a_bot), (ax, l1), (cx_, l1), (cx_, l2), (bx, l2), (bx, b_top)]
+        total_w = (width_of(note, NOTE_FONT) if note else 0) + (26 if inc else 0)
+        mx, my, ny = label_spot(path, total_w)
+        occupied.append((mx - HEART_SIZE / 2 - 3, my - HEART_SIZE / 2 - 3,
+                         mx + HEART_SIZE / 2 + 3, my + HEART_SIZE / 2 + 3))
+        if total_w:
+            occupied.append((mx - total_w / 2 - 3, ny - 12, mx + total_w / 2 + 3, ny + 12))
+        side_geo[(min(a, b), max(a, b), kind)] = (path, (mx, my), ny)
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
 
     # Карточки: текст вписан в карточку и стоит строго по её центру
@@ -1330,18 +1433,17 @@ def build_png(graph, max_side=None):
                 cv.line([(x1, y), (x2, y)], fill=color, width=3)
             note_y = top - PAIR_VPAD - 12
         else:
-            mx, my = side_geo[(a, b, kind)][1]
-            note_y = my - 20
+            _path, (mx, my), note_y = side_geo[(min(a, b), max(a, b), kind)]
         if kind == "x":
             draw_broken_heart(cv, mx, my, HEART_SIZE, color, under)
         else:
             draw_heart(cv, mx, my, HEART_SIZE, color)
-        note_w = width_of(note, 15) if note else 0
-        warn_w = 22 if inc else 0
+        note_w = width_of(note, NOTE_FONT) if note else 0
+        warn_w = 26 if inc else 0
         total = note_w + warn_w + (6 if note and inc else 0)
         sx = mx - total / 2
         if inc:
-            draw_warning(cv, sx + 11, note_y, 22, f_warn, th["danger"])
+            draw_warning(cv, sx + 13, note_y, 26, f_warn, th["danger"])
         if note:
             cv.text((sx + warn_w + (6 if inc else 0) + note_w / 2, note_y), note,
                     fill=th["muted"], font=f_tiny)
@@ -1349,27 +1451,24 @@ def build_png(graph, max_side=None):
     # Легенда
     top_y = img_h - legend_h + 18
     for r, row in enumerate(legend_rows):
-        cy = top_y + r * 34
+        cy = top_y + r * 40
         lx = MARGIN
         for kind, text in row:
             icon_w = LEGEND_ICON_W[kind]
             if kind == "heart":
-                draw_heart(cv, lx + 13, cy, 20, th["heart"])
+                draw_heart(cv, lx + 13, cy, 24, th["heart"])
             elif kind == "broken":
-                draw_broken_heart(cv, lx + 13, cy, 20, th["ex"], th["bg"])
+                draw_broken_heart(cv, lx + 13, cy, 24, th["ex"], th["bg"])
             elif kind == "warn":
-                draw_warning(cv, lx + 13, cy, 18, f_warn, th["danger"])
+                draw_warning(cv, lx + 13, cy, 22, f_warn, th["danger"])
             elif kind == "solid":
                 cv.line([(lx, cy), (lx + 40, cy)], fill=th["edge"], width=3)
             else:
                 draw_dashed_path(cv, [(lx, cy), (lx + 40, cy)], th["edge"], width=3)
             cv.text((lx + icon_w + 8, cy), text, fill=th["muted"], font=f_small, anchor="lm")
-            lx += icon_w + 8 + int(width_of(text, 16)) + 34
+            lx += icon_w + 8 + int(width_of(text, LEGEND_FONT)) + 34
 
-    longest = max(img_w, img_h)
-    limit = max_side or MAX_SIDE
-    ratio = limit / longest if longest > limit else 1.0
-    final = (max(1, int(img_w * ratio)), max(1, int(img_h * ratio)))
+    final = (max(1, int(round(img_w * zoom))), max(1, int(round(img_h * zoom))))
     if img.size != final:
         img = img.resize(final, Image.Resampling.LANCZOS)
 
