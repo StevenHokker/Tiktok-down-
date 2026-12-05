@@ -389,10 +389,18 @@ def draw_fitted_lines(cv, size, lines, center, fill, anchor="mm"):
 class Canvas:
     """Обёртка над ImageDraw: рисуем в обычных координатах, а на картинке всё в scale раз крупнее."""
 
+    is_svg = False
+
     def __init__(self, img, scale):
         from PIL import ImageDraw
         self.d = ImageDraw.Draw(img)
         self.s = scale
+
+    def begin(self, cls="", **data):         # группы нужны только SVG
+        pass
+
+    def end(self):
+        pass
 
     def _p(self, pts):
         s = self.s
@@ -415,6 +423,173 @@ class Canvas:
 
     def text(self, xy, text, fill, font, anchor="mm"):
         self.d.text((xy[0] * self.s, xy[1] * self.s), text, fill=fill, font=font, anchor=anchor)
+
+
+SVG_FONT_STACK = "'DejaVu Sans', 'Noto Sans', Roboto, 'Segoe UI', Arial, sans-serif"
+
+SVG_CSS = """
+svg{touch-action:none;user-select:none;-webkit-user-select:none}
+.p{cursor:pointer}
+.p,.e,.m,.pp{transition:opacity .15s}
+.e.long{opacity:.5}
+svg.dim .p,svg.dim .e,svg.dim .m,svg.dim .pp{opacity:.13}
+svg.dim .hl{opacity:1 !important}
+.p.sel>rect{stroke:#e0a800;stroke-width:4}
+"""
+
+SVG_JS = """
+(function(){
+var svg=document.getElementById('tree');
+var vb=svg.getAttribute('viewBox').split(/[ ,]+/).map(Number), home=vb.slice();
+function setVB(){svg.setAttribute('viewBox',vb.join(' '));}
+function q(sel){return Array.prototype.slice.call(svg.querySelectorAll(sel));}
+function words(v){return (v||'').split(' ').filter(Boolean);}
+var cur=null;
+function clear(){cur=null;svg.classList.remove('dim');q('.hl,.sel').forEach(function(e){e.classList.remove('hl');e.classList.remove('sel');});}
+function pick(id){
+  if(id===null||id===cur){clear();return;}
+  clear();cur=id;
+  var S={};S[id]=1;
+  var edges=q('.e'), ms=q('.m');
+  edges.forEach(function(e){var c=e.getAttribute('data-c'),p=words(e.getAttribute('data-p'));
+    if(c===id){p.forEach(function(x){S[x]=1;});e.classList.add('hl');}
+    else if(p.indexOf(id)>=0){S[c]=1;e.classList.add('hl');}});
+  ms.forEach(function(m){var a=m.getAttribute('data-a'),b=m.getAttribute('data-b');
+    if(a===id){S[b]=1;m.classList.add('hl');}else if(b===id){S[a]=1;m.classList.add('hl');}});
+  q('.p').forEach(function(e){var i=e.getAttribute('data-id');if(S[i]){e.classList.add('hl');}if(i===id){e.classList.add('sel');}});
+  q('.pp').forEach(function(e){if(S[e.getAttribute('data-a')]||S[e.getAttribute('data-b')]){e.classList.add('hl');}});
+  svg.classList.add('dim');
+}
+function toSvg(x,y){var pt=svg.createSVGPoint();pt.x=x;pt.y=y;return pt.matrixTransform(svg.getScreenCTM().inverse());}
+function zoomAt(cx,cy,f){
+  var nw=Math.min(Math.max(vb[2]*f,home[2]/12),home[2]*1.2);f=nw/vb[2];
+  var p=toSvg(cx,cy);
+  vb[0]=p.x-(p.x-vb[0])*f;vb[1]=p.y-(p.y-vb[1])*f;vb[2]*=f;vb[3]*=f;setVB();
+}
+var ptrs={},moved=0,down=null,pinch=0;
+svg.addEventListener('wheel',function(e){e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY>0?1.15:1/1.15);},{passive:false});
+svg.addEventListener('pointerdown',function(e){
+  ptrs[e.pointerId]={x:e.clientX,y:e.clientY};
+  if(Object.keys(ptrs).length===1){moved=0;down=e.target;}else{moved=99;}
+  pinch=0;
+});
+svg.addEventListener('pointermove',function(e){
+  var o=ptrs[e.pointerId];if(!o)return;
+  var ids=Object.keys(ptrs);
+  if(ids.length===1){
+    var dx=e.clientX-o.x,dy=e.clientY-o.y;moved+=Math.abs(dx)+Math.abs(dy);
+    if(moved>6){var r=svg.getBoundingClientRect();var k=Math.max(vb[2]/r.width,vb[3]/r.height);
+      vb[0]-=dx*k;vb[1]-=dy*k;setVB();}
+    o.x=e.clientX;o.y=e.clientY;
+  }else if(ids.length===2){
+    o.x=e.clientX;o.y=e.clientY;
+    var a=ptrs[ids[0]],b=ptrs[ids[1]];
+    var d=Math.hypot(a.x-b.x,a.y-b.y);
+    if(pinch){zoomAt((a.x+b.x)/2,(a.y+b.y)/2,pinch/d);}
+    pinch=d;
+  }
+});
+function up(e){
+  var was=ptrs[e.pointerId];delete ptrs[e.pointerId];pinch=0;
+  if(was&&moved<=6&&Object.keys(ptrs).length===0){
+    var n=down;while(n&&n!==svg&&!(n.classList&&n.classList.contains('p'))){n=n.parentNode;}
+    pick(n&&n!==svg?n.getAttribute('data-id'):null);
+  }
+}
+svg.addEventListener('pointerup',up);
+svg.addEventListener('pointercancel',function(e){delete ptrs[e.pointerId];pinch=0;});
+svg.addEventListener('dblclick',function(){vb=home.slice();setVB();clear();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){clear();}});
+})();
+"""
+
+
+def _hex(color):
+    return "#%02x%02x%02x" % tuple(int(c) for c in color[:3])
+
+
+def _xml(text):
+    from xml.sax.saxutils import escape
+    return escape(str(text))
+
+
+def _attr(value):
+    from xml.sax.saxutils import quoteattr
+    return quoteattr(str(value))
+
+
+class SvgCanvas:
+    """Тот же набор рисующих методов, что у Canvas, но на выходе — SVG-разметка.
+
+    begin(cls, **data) / end() открывают и закрывают группу <g class=... data-...>: по ним
+    скрипт в SVG подсвечивает родственников выбранного человека.
+    """
+    is_svg = True
+    s = 1
+
+    def __init__(self, width, height, bg):
+        self.w, self.h, self.bg = width, height, bg
+        self.parts = []
+        self.depth = 0
+
+    @staticmethod
+    def _pts(pts):
+        return " ".join("%.1f,%.1f" % (x, y) for x, y in pts)
+
+    def begin(self, cls="", **data):
+        attrs = "".join(" data-%s=%s" % (k, _attr(v)) for k, v in data.items())
+        self.parts.append("<g%s%s>" % (' class="%s"' % cls if cls else "", attrs))
+        self.depth += 1
+
+    def end(self):
+        if self.depth:
+            self.depth -= 1
+            self.parts.append("</g>")
+
+    def line(self, pts, fill, width=1, joint=None):
+        self.parts.append(
+            '<polyline points="%s" fill="none" stroke="%s" stroke-width="%s" '
+            'stroke-linecap="round" stroke-linejoin="round"/>' % (self._pts(pts), _hex(fill), width))
+
+    def dashed_path(self, pts, color, width=3, dash=DASH, gap=DASH_GAP):
+        self.parts.append(
+            '<polyline points="%s" fill="none" stroke="%s" stroke-width="%s" '
+            'stroke-dasharray="%s %s" stroke-linecap="butt" stroke-linejoin="round"/>'
+            % (self._pts(pts), _hex(color), width, dash, gap))
+
+    def polygon(self, pts, fill):
+        self.parts.append('<polygon points="%s" fill="%s"/>' % (self._pts(pts), _hex(fill)))
+
+    def circle(self, cx, cy, r, fill, outline=None):
+        self.parts.append('<circle cx="%.1f" cy="%.1f" r="%s" fill="%s"%s/>' % (
+            cx, cy, r, _hex(fill), ' stroke="%s" stroke-width="1.5"' % _hex(outline) if outline else ""))
+
+    def rounded_rectangle(self, box, radius, fill=None, outline=None, width=1):
+        x1, y1, x2, y2 = box
+        self.parts.append(
+            '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%s" fill="%s" stroke="%s" '
+            'stroke-width="%s"/>' % (x1, y1, x2 - x1, y2 - y1, radius,
+                                     _hex(fill) if fill else "none",
+                                     _hex(outline) if outline else "none", width))
+
+    def text(self, xy, text, fill, font, anchor="mm"):
+        size = getattr(font, "size", 16)
+        horiz = {"l": "start", "m": "middle", "r": "end"}.get(anchor[0], "middle")
+        self.parts.append(
+            '<text x="%.1f" y="%.1f" font-size="%s" fill="%s" text-anchor="%s">%s</text>'
+            % (xy[0], xy[1] + size * 0.35, size, _hex(fill), horiz, _xml(text)))
+
+    def to_svg(self, title=""):
+        head = (
+            '<svg xmlns="http://www.w3.org/2000/svg" id="tree" viewBox="0 0 %d %d" '
+            'width="100%%" height="100%%" preserveAspectRatio="xMidYMid meet" '
+            'font-family=%s>' % (self.w, self.h, _attr(SVG_FONT_STACK)))
+        body = "".join(self.parts) + "</g>" * self.depth
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n' + head
+            + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
+            + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg)
+            + body + "<script><![CDATA[" + SVG_JS + "]]></script></svg>\n")
 
 
 def heart_points(cx, cy, size):
@@ -443,6 +618,9 @@ def draw_broken_heart(cv, cx, cy, size, color, bg):
 
 def draw_dashed_path(cv, pts, color, width=3, dash=DASH, gap=DASH_GAP):
     """Пунктир вдоль ломаной: узор не рвётся на углах."""
+    if getattr(cv, "is_svg", False):
+        cv.dashed_path(pts, color, width, dash, gap)
+        return
     drawing, remaining = True, dash
     for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
         seg = math.hypot(x2 - x1, y2 - y1)
@@ -965,7 +1143,12 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
     fam_index = {f: k for k, f in enumerate(fam_order)}
     color_idx = {s["key"]: fam_index[family_of(s["key"])] for s in srcs.values()}
 
-    paths = []        # (номер цвета, ломаная, пунктир?)
+    def members_of(key):
+        if key[0] == "u":
+            return (units[key[1]][key[2]], units[key[1]][key[2] + 1])
+        return (key[1],)
+
+    paths, path_meta = [], []        # (номер цвета, ломаная, пунктир?) и (ребёнок, родители, дальняя?)
     for plan in plans:
         src = plan[1]
         cidx = color_idx[src["key"]]
@@ -985,6 +1168,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
                     ly = lane_y(src["row"], seg["lane"])
                     pts = [(src["ax"], sy), (src["ax"], ly), (tx, ly), (tx, ctop)]
                 paths.append((cidx, pts, dash_of[(src["key"], c)]))
+                path_meta.append((c, members_of(src["key"]), False))
         else:
             _kind, _src, c, hs = plan
             pts = [(src["ax"], sy)]
@@ -995,6 +1179,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
                     pts += [(x_next, row_top[g + 1]), (x_next, row_top[g + 1] + bh)]
             pts.append((attach[(src["key"], c)], row_top[lvl[c]]))
             paths.append((cidx, pts, dash_of[(src["key"], c)]))
+            path_meta.append((c, members_of(src["key"]), True))
 
     pair_color = {}
     for s_ in srcs.values():
@@ -1005,7 +1190,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
 
     boxes = {p: (cx, row_top[row]) for p, (cx, row) in box.items()}
     return {
-        "boxes": boxes, "w": block_w, "h": block_h, "paths": paths,
+        "boxes": boxes, "w": block_w, "h": block_h, "paths": paths, "path_meta": path_meta,
         "units": units, "unit_of": unit_of,
         "pair_color": pair_color, "n_colors": len(fam_order),
     }
@@ -1082,7 +1267,18 @@ LEGEND_ICON_W = {"heart": 30, "broken": 30, "warn": 30, "solid": 46, "dashed": 4
 
 def build_png(graph, max_side=None):
     """PNG-байты с древом. Бросает исключение, если нельзя нарисовать."""
+    return _render(graph, max_side, "png")
+
+
+def build_svg(graph):
+    """SVG-текст с древом: читается при любом увеличении; нажатие на человека подсвечивает
+    его родителей, детей и супругов, остальное бледнеет. Нужен Pillow (только для замера шрифта)."""
+    return _render(graph, None, "svg")
+
+
+def _render(graph, max_side, fmt):
     from PIL import Image, ImageDraw
+    svg = fmt == "svg"
 
     if not find_font_path():
         raise RuntimeError(
@@ -1188,8 +1384,13 @@ def build_png(graph, max_side=None):
     if img_w * img_h * (zoom * ss) ** 2 > SS_MAX_PIXELS:
         ss = 1
     rs = zoom * ss                                   # масштаб рисования
-    img = Image.new("RGB", (int(round(img_w * rs)), int(round(img_h * rs))), th["bg"])
-    cv = Canvas(img, rs)
+    if svg:                                          # вектор: масштаб 1, зум делает зритель
+        rs = 1
+        img = None
+        cv = SvgCanvas(img_w, img_h, th["bg"])
+    else:
+        img = Image.new("RGB", (int(round(img_w * rs)), int(round(img_h * rs))), th["bg"])
+        cv = Canvas(img, rs)
     f_big, f_small = get_font(int(round(TITLE_FONT * rs))), get_font(int(round(LEGEND_FONT * rs)))
     f_label, f_tiny = get_font(int(round(LABEL_FONT * rs))), get_font(int(round(NOTE_FONT * rs)))
     f_warn = get_font(int(round(WARN_FONT * rs)))
@@ -1233,12 +1434,15 @@ def build_png(graph, max_side=None):
         else:
             col = edge_color(color_base[bi] + cidx, theme_name)
             fill, line = mix_color(col, under, 0.84), mix_color(col, under, 0.55)
+        cv.begin("pp", a=a, b=b)
         cv.rounded_rectangle(
             [all_box[left_id][0] - box_w[left_id] / 2 - PAIR_PAD, top - PAIR_VPAD,
              all_box[right_id][0] + box_w[right_id] / 2 + PAIR_PAD, top + bh + PAIR_VPAD],
             radius=18, fill=fill, outline=line, width=2)
+        cv.end()
 
     # Линии «родитель → ребёнок»: цвет пары через colorsys, пунктир у приёмных
+    child_colors = {}
     for bi, (block, (ox, oy)) in enumerate(zip(blocks, offsets)):
         def trunk_key(pts):
             """Общий «ствол» от сердечка пары до шины: у веера детей он один на всех."""
@@ -1255,6 +1459,19 @@ def build_png(graph, max_side=None):
 
         def shift(pts):
             return [(x + ox, y + oy) for x, y in pts]
+
+        if svg:
+            # SVG: каждая линия отдельно и со своими метками «ребёнок / родители»:
+            # так по нажатию подсвечивается ровно нужное; дальние линии чуть бледнее
+            for (cidx, pts, dashed), (child, members, is_long) in zip(block["paths"], block["path_meta"]):
+                color = edge_color(color_base[bi] + cidx, theme_name)
+                child_colors.setdefault(child, [])
+                if color not in child_colors[child]:
+                    child_colors[child].append(color)
+                cv.begin("e long" if is_long else "e", c=child, p=" ".join(str(m) for m in members))
+                stroke(round_corners(shift(pts)), color, dashed)
+                cv.end()
+            continue
 
         fans = {}
         for item in block["paths"]:
@@ -1396,12 +1613,15 @@ def build_png(graph, max_side=None):
         if total_w:
             occupied.append((mx - total_w / 2 - 3, ny - 12, mx + total_w / 2 + 3, ny + 12))
         side_geo[(min(a, b), max(a, b), kind)] = (path, (mx, my), ny)
+        cv.begin("m", a=a, b=b)
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
+        cv.end()
 
     # Карточки: текст вписан в карточку и стоит строго по её центру
     for pid, (cx, top) in all_box.items():
         w = box_w[pid]
         focus = pid == graph.get("focus")
+        cv.begin("p", id=pid)
         cv.rounded_rectangle(
             [cx - w / 2, top, cx + w / 2, top + bh], radius=14,
             fill=th["focus_fill"] if focus else th["box_fill"],
@@ -1414,12 +1634,17 @@ def build_png(graph, max_side=None):
         if pid in labels:
             cv.text((cx, top + BOX_H + LABEL_H / 2 - 4), labels[pid],
                     fill=th["muted"], font=f_label, anchor="mm")
+        if svg:                                    # цветные точки: от какой пары ребёнок
+            for k, col in enumerate(child_colors.get(pid, ())):
+                cv.circle(cx - w / 2 + 13 + k * 15, top + 13, 6, col, th["box_fill"])
+        cv.end()
 
     # Сердечки (целые и разбитые) на линии между супругами, годы и предупреждения над парой
     for a, b, kind, inc, note in all_links:
         if a not in all_box or b not in all_box:
             continue
         color = link_color(kind, inc)
+        cv.begin("m", a=a, b=b)
         if _adjacent(blocks, a, b):
             left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
             x1 = all_box[left_id][0] + box_w[left_id] / 2
@@ -1447,6 +1672,7 @@ def build_png(graph, max_side=None):
         if note:
             cv.text((sx + warn_w + (6 if inc else 0) + note_w / 2, note_y), note,
                     fill=th["muted"], font=f_tiny)
+        cv.end()
 
     # Легенда
     top_y = img_h - legend_h + 18
@@ -1468,6 +1694,8 @@ def build_png(graph, max_side=None):
             cv.text((lx + icon_w + 8, cy), text, fill=th["muted"], font=f_small, anchor="lm")
             lx += icon_w + 8 + int(width_of(text, LEGEND_FONT)) + 34
 
+    if svg:
+        return cv.to_svg(title)
     final = (max(1, int(round(img_w * zoom))), max(1, int(round(img_h * zoom))))
     if img.size != final:
         img = img.resize(final, Image.Resampling.LANCZOS)

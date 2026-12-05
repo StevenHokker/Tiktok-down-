@@ -70,6 +70,7 @@ TREE_MAX_LINES = 40
 CHAT_TREE_MAX_PEOPLE = 0   # сколько людей рисовать в /родословная (0 = всех)
 CHAT_TREE_MAX_SIDE = 12000  # предел длинной стороны картинки /родословная, px
 TREE_DOCUMENT_SIDE = 1600  # картинка крупнее этого (или тяжелее 5 МБ) уходит файлом, а не фото
+SEND_SVG_TREE = True       # слать SVG-файл вместе с PNG
 CHAT_TREE_MAX_LINES = 0    # длина текстового древа /родословная (0 = без обрезки)
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
@@ -2137,6 +2138,22 @@ def register_marriage(client):
 
         await say(event, f"📄 {ma} и {mb} больше не пара.")
 
+    async def send_tree_svg(event, graph):
+        """SVG-версия древа документом (открывать в браузере). Ошибка здесь не мешает PNG."""
+        try:
+            from fun_commands.family_image import build_svg
+            svg = await asyncio.get_running_loop().run_in_executor(None, build_svg, graph)
+            bio = io.BytesIO(svg.encode("utf-8"))
+            bio.name = "family_tree.svg"
+            await event.client.send_file(
+                event.chat_id, bio, reply_to=event.id, force_document=True,
+                caption="🔍 Интерактивное древо: открой файл в браузере. Щипок — масштаб, "
+                        "нажми на человека — подсветятся родители, дети и супруг, "
+                        "двойное нажатие — сброс.",
+            )
+        except Exception:
+            log.warning("SVG древа не отправлен", exc_info=True)
+
     async def send_tree(event, text, graph):
         """Картинка древа (большую шлём файлом, чтобы не сжалась), иначе текст."""
         png = None
@@ -2159,6 +2176,8 @@ def register_marriage(client):
                     event.chat_id, bio, reply_to=event.id, caption=caption,
                     force_document=tree_needs_file(png),
                 )
+                if SEND_SVG_TREE:
+                    await send_tree_svg(event, graph)
                 return
             except Exception:
                 log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)

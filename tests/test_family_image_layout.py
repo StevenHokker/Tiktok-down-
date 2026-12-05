@@ -46,6 +46,28 @@ class SmallImageIsEnlarged(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class SvgOutput(unittest.TestCase):
+    def test_svg_is_valid_xml_with_people_and_edges(self):
+        import xml.dom.minidom as minidom
+        svg = fi.build_svg(sample_graph())
+        doc = minidom.parseString(svg.encode("utf-8"))
+        ids = {g.getAttribute("data-id") for g in doc.getElementsByTagName("g")
+               if g.getAttribute("class") == "p"}
+        self.assertEqual(ids, {str(i) for i in sample_graph()["people"]})
+        edges = [g for g in doc.getElementsByTagName("g") if g.getAttribute("class").startswith("e")]
+        self.assertTrue(edges)
+        self.assertTrue(all(g.getAttribute("data-c") and g.getAttribute("data-p") for g in edges))
+
+    def test_svg_escapes_names(self):
+        g = sample_graph()
+        g["people"][1] = "A<b>&\"x\""
+        svg = fi.build_svg(g)
+        self.assertNotIn("<b>", svg)
+        import xml.dom.minidom as minidom
+        minidom.parseString(svg.encode("utf-8"))
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
 class FitText(unittest.TestCase):
     def setUp(self):
         from PIL import Image, ImageDraw
