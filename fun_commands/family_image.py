@@ -1334,6 +1334,15 @@ def _render(graph, max_side, fmt):
     for m in marriages:
         if len(m) > 2 and m[2]:
             victims.update(p for p in (m[0], m[1]) if p in names)
+    kin = graph.get("kin") or {}
+    kin_lines, kin_data = {}, {}                     # подпись «кем приходится супругу»
+    for (a, b), (a_role, b_role) in kin.items():
+        kin_data[(a, b)] = (a_role, b_role)
+        for me, mate, role in ((a, b, a_role), (b, a, b_role)):
+            if me in victims and mate in names:
+                g = (graph.get("genders") or {}).get(mate)
+                to = "мужу" if g == "m" else "жене" if g == "f" else "супругу(е)"
+                kin_lines[me] = f"{to} — {role}"
     box_w, fitted = {}, {}
     for pid, name in names.items():
         need = width_of(name, NAME_FONT_MAX)
@@ -1341,8 +1350,10 @@ def _render(graph, max_side, fmt):
             need = max(need, width_of(labels[pid], LABEL_FONT))
         if pid in victims:
             need = max(need, width_of(VICTIM_LABEL, LABEL_FONT))
+        if pid in kin_lines:
+            need = max(need, width_of(kin_lines[pid], LABEL_FONT))
         box_w[pid] = int(max(BOX_MIN_W, min(BOX_MAX_W, need + 2 * BOX_PAD + 2)))
-    bh = BOX_H + LABEL_H * ((1 if labels else 0) + (1 if victims else 0))
+    bh = BOX_H + LABEL_H * ((1 if labels else 0) + (1 if victims else 0) + (1 if kin_lines else 0))
     name_h = BOX_H - 2 * TEXT_VPAD
     for pid, name in names.items():
         fitted[pid] = fit_text_block(probe, name, box_w[pid] - 2 * BOX_PAD - 2, name_h, S)
@@ -1672,6 +1683,16 @@ def _render(graph, max_side, fmt):
             cv.text((cx, top + BOX_H + LABEL_H * (1 if labels else 0) + LABEL_H / 2 - 4), VICTIM_LABEL,
                     fill=th["danger"], font=f_label, anchor="mm")
             cv.end()
+        if pid in kin_lines:
+            size_k = LABEL_FONT
+            while size_k > 10 and width_of(kin_lines[pid], size_k) > w - 2 * BOX_PAD:
+                size_k -= 1
+            f_kin = get_font(int(round(size_k * rs)))
+            cv.begin("kn")
+            cv.text((cx, top + BOX_H + LABEL_H * ((1 if labels else 0) + 1) + LABEL_H / 2 - 4),
+                    ellipsize(probe, kin_lines[pid], get_font(int(round(size_k * S))), w - 2 * BOX_PAD, S),
+                    fill=th["text"], font=f_kin, anchor="mm")
+            cv.end()
         if svg:                                    # цветные точки: от какой пары ребёнок
             for k, col in enumerate(child_colors.get(pid, ())):
                 cv.circle(cx - w / 2 + 13 + k * 15, top + 13, 6, col, th["box_fill"])
@@ -1682,7 +1703,12 @@ def _render(graph, max_side, fmt):
         if a not in all_box or b not in all_box:
             continue
         color = link_color(kind, inc)
-        cv.begin("m", a=a, b=b, k=kind, i="1" if inc else "")
+        roles_ab = kin_data.get((min(a, b), max(a, b))) if inc else None
+        extra = {}
+        if roles_ab:
+            first, second = roles_ab if a < b else roles_ab[::-1]
+            extra = {"ra": first, "rb": second}      # кем a приходится b и наоборот
+        cv.begin("m", a=a, b=b, k=kind, i="1" if inc else "", **extra)
         if _adjacent(blocks, a, b):
             left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
             x1 = all_box[left_id][0] + box_w[left_id] / 2

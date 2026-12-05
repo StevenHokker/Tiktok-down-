@@ -1045,6 +1045,19 @@ def tree_extras(db, chat_id, shown):
     return kinds, exes, notes
 
 
+def incest_kin(db, chat_id, shown):
+    """{(a, b): (кем a приходится b, кем b приходится a)} для кровосмесительных браков."""
+    from fun_commands.kinship import pair_kin
+
+    parents, kinds = load_parents(db, chat_id), load_parent_kinds(db, chat_id)
+    result = {}
+    for row in list_marriages(db, chat_id):
+        a, b = sorted((row["user_a"], row["user_b"]))
+        if row["incest"] and a in shown and b in shown:
+            result[(a, b)] = pair_kin(parents, kinds, a, b, lambda p: gender_of(db, chat_id, p))
+    return result
+
+
 def collect_family(db, chat_id, user_id, theme=None):
     """Данные для картинки древа или None, если у участника нет ни семьи, ни родни."""
     from fun_commands.family_image import clean_name
@@ -1160,6 +1173,7 @@ def collect_family(db, chat_id, user_id, theme=None):
         "kinds": kinds,
         "exes": exes,
         "marriage_notes": notes,
+        "kin": incest_kin(db, chat_id, shown),
         "labels": labels,
         "genders": {pid: gender(pid) for pid in level},
         "theme": theme or tree_theme(db, user_id),
@@ -1367,6 +1381,7 @@ def collect_chat_family(db, chat_id, theme=None):
         "kinds": kinds,
         "exes": exes,
         "marriage_notes": notes,
+        "kin": incest_kin(db, chat_id, shown),
         "genders": {p: gender_of(db, chat_id, p) for p in shown},
         "theme": theme or normalize_tree_theme(DEFAULT_TREE_THEME),
         "hidden": hidden,
@@ -2256,6 +2271,13 @@ def register_marriage(client):
                 caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
             caption += ("\n🔍 Открой файл в браузере: щипок или кнопки — масштаб, "
                         "нажми на человека — подсветятся родители, дети и супруг.")
+            from fun_commands import tree_pages
+            if tree_pages.enabled():
+                key = "%s:%s" % (event.chat_id, graph.get("focus") or "all")
+                url = await asyncio.get_running_loop().run_in_executor(
+                    None, tree_pages.publish, page, key)
+                if url:
+                    caption += f"\n\n🌐 Онлайн (обновится за 1–2 минуты): {url}"
             await event.client.send_file(
                 event.chat_id, bio, reply_to=event.id, caption=caption, force_document=True)
             return True

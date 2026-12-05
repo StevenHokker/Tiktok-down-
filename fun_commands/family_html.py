@@ -2,12 +2,14 @@
 """HTML-страница семейного древа: интерфейс, стили оформления и скрипты.
 
 Страница одна, без внешних файлов и сети. Внутри: поиск, панель кнопок (стиль, картинка,
-помощь), карточка человека, поиск связи между людьми, 8 стилей оформления (светлая, тёмная и
+помощь), карточка человека, поиск связи между людьми, 9 стилей оформления («Бездна» по умолчанию, светлая, тёмная и
 тематические с рисунками, нарисованными прямо в SVG). Участники кровосмесительного брака
 получают красный ник и подпись «ЖЕРТВА ИНЦЕСТА» (рисуется в family_image.py).
 """
 
 import json
+
+from fun_commands.family_bio import BIO_CSS, BIO_JS, BIO_UI
 
 PAGE_CSS = r"""
 :root{--bg:#fbf7ef;--card:#fff;--tx:#2b2b2b;--mu:#7a705e;--bd:#c9b99a;--ac:#e0a800;--chip:#efe6d2;--dg:#d32f2f;--hot:#a85f00}
@@ -84,7 +86,7 @@ PAGE_UI = r"""<div id="top">
 """
 
 PAGE_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8">
+<html lang="ru"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>__TITLE__</title>
 <style>__CSS__</style></head><body>
@@ -98,7 +100,7 @@ __UI__
 PAGE_JS = r"""(function(){
 var svg=document.getElementById('tree'),api=window.treeApi,NS='http://www.w3.org/2000/svg',HV=svg.getAttribute('viewBox');
 var THEMES=__THEMES__;
-var P={},NM={},RL={},VIC={},par={},kid={},step={},sp={},ex={},inc={},E=[],M=[],hasFocus=false,GO={};
+var P={},NM={},RL={},VIC={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,GO={};
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;}
 try{GO=JSON.parse(ls('ftg')||'{}')||{};}catch(e){GO={};}
 function W(v){return(v||'').split(' ').filter(Boolean);}
@@ -112,7 +114,7 @@ function isStep(c,p){return !!(step[c]&&step[c][p]);}
 svg.querySelectorAll('.p').forEach(function(g){
   var id=g.getAttribute('data-id'),role='',nm=[];
   [].slice.call(g.querySelectorAll('text')).forEach(function(t){
-    if(t.closest('.rt'))role=t.textContent;else if(!t.closest('.v'))nm.push(t.textContent);});
+    if(t.closest('.rt'))role=t.textContent;else if(!t.closest('.v')&&!t.closest('.kn'))nm.push(t.textContent);});
   P[id]=g.getAttribute('data-g')||'';NM[id]=nm.join(' ');RL[id]=role;VIC[id]=g.getAttribute('data-v')==='1';
   if(g.getAttribute('data-f')==='1')hasFocus=true;});
 svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');E.push({el:e,c:c,ps:W(e.getAttribute('data-p'))});
@@ -120,7 +122,8 @@ svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');E.
   W(e.getAttribute('data-s')).forEach(function(p){add(step,c,p);});});
 svg.querySelectorAll('.m').forEach(function(m){var a=m.getAttribute('data-a'),b=m.getAttribute('data-b');
   if(!(a in P&&b in P))return;var x=m.getAttribute('data-k')==='x';M.push({el:m,a:a,b:b});
-  if(m.getAttribute('data-i')==='1'){add(inc,a,b);add(inc,b,a);}
+  if(m.getAttribute('data-i')==='1'){add(inc,a,b);add(inc,b,a);
+    if(m.getAttribute('data-ra')){KIN[a+'|'+b]=m.getAttribute('data-ra');KIN[b+'|'+a]=m.getAttribute('data-rb');}}
   if(x){add(ex,a,b);add(ex,b,a);}else{add(sp,a,b);add(sp,b,a);}});
 svg.querySelectorAll('.pp').forEach(function(m){var a=m.getAttribute('data-a'),b=m.getAttribute('data-b');if(a in P&&b in P)M.push({el:m,a:a,b:b});});
 function walk(F,rel){var out={},seen={},fr=[F],d=0;seen[F]=1;
@@ -232,6 +235,10 @@ function show(id){
   head(NM[id],RL[id]?'Роль в древе: '+RL[id]:'',VIC[id]);
   row('Родители',K(par,id));row('Супруг(а)',K(sp,id));row('Бывшие супруги',K(ex,id));row('Дети',K(kid,id));row('Братья и сёстры',sibsOf(id));
   row('Кровосмесительный брак с',K(inc,id));
+  K(inc,id).forEach(function(o){if(!KIN[id+'|'+o])return;var bx=el('div','kin');
+    bx.appendChild(el('b',null,'Кем супруги приходятся друг другу'));
+    bx.appendChild(el('div',null,NM[id]+' — '+KIN[id+'|'+o]+' участника «'+NM[o]+'»'));
+    bx.appendChild(el('div',null,NM[o]+' — '+KIN[o+'|'+id]+' участника «'+NM[id]+'»'));pan.appendChild(bx);});
   pan.appendChild(el('div','row mu','Предков: '+Object.keys(walk(id,par)).length+' · потомков: '+Object.keys(walk(id,kid)).length));
   var gr=el('div','row');gr.appendChild(el('b',null,'Пол для подписей: '));
   [['m','мужской'],['f','женский'],['n','нейтральный']].forEach(function(o){
@@ -250,20 +257,32 @@ function path(a,b,useEx){
   while(q.length){var u=q.shift();if(u===b)break;nbr(u).forEach(function(x){if(!(x[0] in prev)){prev[x[0]]=[u,x[1]];q.push(x[0]);}});}
   if(!(b in prev))return null;var s=[],v=b;while(prev[v]){s.unshift([prev[v][0],v,prev[v][1]]);v=prev[v][0];}return s;
 }
-var LBL={c:'ребёнок',p:'родитель',s:'супруг(а)',x:'бывший(ая) супруг(а)'};
+/* кем v приходится u на переходе типа t */
+function stepRole(u,v,t){var g=gen(v);
+  if(t==='p')return isStep(u,v)?G(g,'отчим','мачеха','приёмный родитель'):G(g,'отец','мать','родитель');
+  if(t==='c')return isStep(v,u)?G(g,'пасынок','падчерица','приёмный ребёнок'):G(g,'сын','дочь','ребёнок');
+  if(t==='s')return G(g,'муж','жена','супруг(а)');
+  return G(g,'бывший муж','бывшая жена','бывший(ая) супруг(а)');}
+var WAY={p:'⬆ на поколение вверх: к родителю',c:'⬇ на поколение вниз: к ребёнку',s:'❤ в сторону: через брак',x:'💔 в сторону: через бывший брак'};
 function showPath(a,b){
   var s=path(a,b,false),viaEx=false;if(!s){s=path(a,b,true);viaEx=!!s;}
   head(NM[a]+' → '+NM[b]);
   if(!s){pan.appendChild(el('div','row','Связи в этом древе нет'));return;}
-  var who=roles(a).L[b];
-  pan.appendChild(el('div','pr',(who?NM[b]+' — '+who+' для '+NM[a]+'. ':'')+'Шагов: '+s.length+(viaEx?' (через бывший брак)':'')));
+  var who=KIN[b+'|'+a]?G(gen(b),'муж','жена','супруг(а)')+' и одновременно '+KIN[b+'|'+a]:roles(a).L[b];
+  if(who)pan.appendChild(el('div','sum','Итог: '+NM[b]+' — '+who+' участника «'+NM[a]+'»'));
+  pan.appendChild(el('div','pr','Всего шагов: '+s.length+(viaEx?' (через бывший брак)':'')+'. Начинаем с «'+NM[a]+'»:'));
+  pan.appendChild(el('div','chain',s.map(function(st){return stepRole(st[0],st[1],st[2]);}).join(' → ')));
   svg.querySelectorAll('.hl').forEach(function(e){e.classList.remove('hl');});
   s.forEach(function(st,i){
     var u=st[0],v=st[1],t=st[2];
     svg.querySelector('.p[data-id="'+u+'"]').classList.add('hl');svg.querySelector('.p[data-id="'+v+'"]').classList.add('hl');
     if(t==='s'||t==='x')M.forEach(function(m){if((m.a===u&&m.b===v)||(m.a===v&&m.b===u))m.el.classList.add('hl');});
     else E.forEach(function(e){if((e.c===v&&e.ps.indexOf(u)>=0)||(e.c===u&&e.ps.indexOf(v)>=0))e.el.classList.add('hl');});
-    var r=el('div','row',(i+1)+'. '+NM[u]+' — '+LBL[t]+' → ');var c=el('span','chip',NM[v]);c.onclick=function(){api.focus(v);};r.appendChild(c);pan.appendChild(r);});
+    var r=el('div','row step');r.appendChild(el('div','mu','Шаг '+(i+1)+' из '+s.length+' · '+WAY[t]));
+    var line=el('div');var c=el('span','chip'+(VIC[v]?' bad':''),NM[v]);c.onclick=function(){api.focus(v);};line.appendChild(c);
+    line.appendChild(document.createTextNode(' — '+stepRole(u,v,t)+' участника «'+NM[u]+'»'));r.appendChild(line);
+    if(KIN[v+'|'+u])r.appendChild(el('div','bad','⚠ Кровосмесительный брак: '+NM[v]+' ещё и '+KIN[v+'|'+u]+' участника «'+NM[u]+'»'));
+    pan.appendChild(r);});
   draw(a);
 }
 function onSel(){
@@ -355,6 +374,8 @@ neon:function(){var r=rng(3),s='<defs><linearGradient id="a1" x1="0" y1="0" x2="
  return s+'</g>';}
 };
 var STYLES=[
+{id:'abyss',name:'Бездна',ico:'🫀',dark:true,eL:.55,eS:.4,art:'abyss',bio:true,font:"Georgia,'Noto Serif','DejaVu Serif',serif",
+ c:{bg:'#0a0507',panel_fill:'#15090e',panel_line:'#3d1a25',box_fill:'#210d14',box_line:'#7e2733',focus_fill:'#3c1420',focus_line:'#e6a3ae',text:'#f2e1dc',muted:'#b0949c',edge:'#8e4a52',heart:'#d4455c',danger:'#ff5763',ex:'#6c768c',pair_fill:'#2b131c',pair_line:'#5d2a37'}},
 {id:'light',name:'Светлая',ico:'☀️',dark:false,eL:.42,eS:.45,art:'none',c:THEMES.light},
 {id:'dark',name:'Тёмная',ico:'🌙',dark:true,eL:.7,eS:.5,art:'none',c:THEMES.dark},
 {id:'parchment',name:'Пергамент',ico:'📜',dark:false,eL:.36,eS:.42,art:'parchment',font:"Georgia,'DejaVu Serif','Times New Roman',serif",
@@ -378,13 +399,14 @@ function syncArt(){
 function applyStyle(id){
   var S=STYLES.filter(function(x){return x.id===id;})[0]||STYLES[BASE==='dark'?1:0];curStyle=S;
   svg.querySelectorAll('rect,text,polyline,polygon,circle').forEach(function(e){
-    if(e.closest('#art')||e.classList.contains('rl'))return;
+    if(e.closest('#art')||e.closest('defs')||e.classList.contains('rl')||e.classList.contains('bx'))return;
     ['fill','stroke'].forEach(function(a){
       var k='data-o'+a;
       if(!e.hasAttribute(k)){var v=e.getAttribute(a);if(!v||v.charAt(0)!=='#')return;e.setAttribute(k,v.toLowerCase());}
       var o=e.getAttribute(k),r=ROLEMAP[o],n;
       if(e.tagName==='text'&&o==='#ffffff')return;
       if(r){n=S.c[r];if(r==='panel_fill'&&a==='fill')e.setAttribute('fill-opacity',S.art==='none'?'1':'.7');}
+      else if(S.bio){var h=hex2hsl(o);n=(e.tagName==='rect'&&a==='fill')?'#251019':BIOPAL[Math.floor(h[0]*BIOPAL.length)%BIOPAL.length];}
       else{var h=hex2hsl(o);n=(e.tagName==='rect'&&a==='fill')?hsl2hex(h[0],.3,S.dark?.24:.88):hsl2hex(h[0],S.eS,S.eL);}
       e.setAttribute(a,n);});});
   art.innerHTML=(SC[S.art]||SC.none)();
@@ -394,6 +416,7 @@ function applyStyle(id){
   st.setProperty('--bd',c.box_line);st.setProperty('--ac',c.focus_line);st.setProperty('--chip',c.pair_fill);st.setProperty('--dg',c.danger);
   st.setProperty('--hot',S.dark?'#ffd54a':'#a85f00');
   document.body.style.background=c.bg;
+  dress(S);
   syncArt();if(tagFor)draw(tagFor);buildSty();
 }
 var sty=$('sty'),hlp=$('help');
@@ -432,15 +455,16 @@ $('png').onclick=function(){
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));
 };
 window.addEventListener('resize',syncArt);
-var saved=ls('ftstyle');applyStyle(saved||BASE);
-if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
+__BIO__
+var saved=ls('ftstyle');applyStyle(saved||'abyss');
+intro(function(){if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}});
 })();
 """
 
 
 def build_page(title, svg_markup, svg_js, themes):
     """Собирает страницу. themes: {"light": {роль: "#hex"}, "dark": {...}} из family_image.THEMES."""
-    js = PAGE_JS.replace("__THEMES__", json.dumps(themes))
-    return (PAGE_TEMPLATE.replace("__TITLE__", title).replace("__CSS__", PAGE_CSS)
-            .replace("__SVG__", svg_markup).replace("__UI__", PAGE_UI)
+    js = PAGE_JS.replace("__BIO__", BIO_JS).replace("__THEMES__", json.dumps(themes))
+    return (PAGE_TEMPLATE.replace("__TITLE__", title).replace("__CSS__", PAGE_CSS + BIO_CSS)
+            .replace("__SVG__", svg_markup).replace("__UI__", PAGE_UI + BIO_UI)
             .replace("__SVGJS__", svg_js).replace("__JS__", js))
