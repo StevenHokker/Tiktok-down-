@@ -77,7 +77,7 @@ class MarriageTests(unittest.TestCase):
             self.assertIsNone(m.adopt_error(db, CHAT, 20, 21, 30))
             self.assertIsNotNone(m.adopt_error(db, CHAT, 20, 21, 20))   # себя
             self.assertIsNotNone(m.adopt_error(db, CHAT, 20, 21, 3))    # уже есть родители
-            self.assertIsNotNone(m.adopt_error(db, CHAT, 20, 21, 5))    # женат
+            self.assertIsNone(m.adopt_error(db, CHAT, 20, 21, 5))       # женат, но без родителей: можно
             # нельзя усыновить собственного предка
             self.assertIsNotNone(m.adopt_error(db, CHAT, 3, 99, 1))
 

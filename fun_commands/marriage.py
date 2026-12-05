@@ -558,10 +558,11 @@ def adopt_error(db, chat_id, p1, p2, child):
     """Почему усыновление невозможно (текст) или None, если можно."""
     if child in (p1, p2):
         return "Усыновить самого себя или супруга нельзя."
-    if spouse_of(db, chat_id, child):
-        return "Этот участник состоит в браке: у него уже своя семья."
     parents = load_parents(db, chat_id)
     existing = parents.get(child, set())
+    spouse = spouse_of(db, chat_id, child)
+    if spouse and existing:
+        return "Этот участник состоит в браке, и у него уже есть родители."
     if existing:
         # Вариант «отчим/мачеха»: у ребёнка уже есть родитель из этой пары,
         # второй из пары становится приёмным родителем.
@@ -577,6 +578,13 @@ def adopt_error(db, chat_id, p1, p2, child):
         return "Нельзя усыновить собственного предка."
     if ever_married(db, chat_id, p1, child) or ever_married(db, chat_id, p2, child):
         return "Нельзя усыновить бывшего супруга или супругу."
+    if spouse:
+        # Женатого/замужнюю без родителей усыновить можно, но брак не должен
+        # внезапно стать кровосмесительным (например, усыновили сестру/брата супруга).
+        after = {k: set(v) for k, v in parents.items()}
+        after[child] = {p1, p2}
+        if relation(after, child, spouse[0]) and not relation(parents, child, spouse[0]):
+            return "После усыновления супруги оказались бы близкими родственниками."
     return None
 
 
