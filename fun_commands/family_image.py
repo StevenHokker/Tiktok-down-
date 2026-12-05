@@ -22,11 +22,22 @@
 линии разных семей разного цвета и идут по разным «шинам». Супруги и бывшие
 супруги ставятся в цепочку: Бывший 💔 Я ❤ Нынешний. Линия от пары идёт из её
 сердечка; пунктир значит, что среди родителей есть приёмный.
-Рисуется в двойном разрешении и уменьшается: линии и текст получаются гладкими.
+Супруги — один логический блок: тесно друг к другу (SPOUSE_GAP), под парой общая
+скруглённая подложка, на линии между ними сердечко; дети стоят строго по центру под
+парой. Между братьями/сёстрами и соседними семьями просвет заметно больше (UNIT_GAP).
+Каждая горизонтальная «шина» в просвете между рядами получает свою высоту (bus_y),
+порядок шин подбирается так, чтобы вертикали разных семей их не пересекали.
+Цвет линий каждой родительской пары считается через colorsys.hsv_to_rgb
+(фиксированные насыщенность и яркость, оттенок по золотому сечению).
+Несвязанные семьи складываются в ровную сетку: блоки в ряду одной высоты.
+Текст в карточке вписывается сам: перенос только по словам, кегль 18 → 10 px,
+центр строго по центру карточки (anchor="mm").
+Рисуется в двойном разрешении и уменьшается (LANCZOS): линии и текст гладкие.
 Шрифт берётся из папки fonts/ рядом с main.py (любой .ttf с кириллицей),
-иначе из системных (на Android это Roboto).
+иначе DejaVuSans / NotoSans, иначе другие системные (на Android Roboto).
 """
 
+import colorsys
 import glob
 import io
 import math
@@ -39,36 +50,49 @@ ROOT = Path(__file__).resolve().parents[1]
 FONT_PATTERNS = [
     str(ROOT / "fonts" / "*.ttf"),
     str(ROOT / "fonts" / "*.otf"),
-    "/system/fonts/Roboto-Regular.ttf",
-    "/system/fonts/Roboto*Regular*.ttf",
-    "/system/fonts/NotoSans-Regular.ttf",
-    "/system/fonts/NotoSans*Regular*.ttf",
-    "/system/fonts/DroidSans.ttf",
-    "/system/fonts/Roboto*.ttf",
     os.path.expandvars("$PREFIX/share/fonts/**/DejaVuSans.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/**/DejaVuSans.ttf",
+    os.path.expandvars("$PREFIX/share/fonts/**/NotoSans-Regular.ttf"),
+    "/system/fonts/NotoSans-Regular.ttf",
+    "/system/fonts/NotoSans*Regular*.ttf",
+    "/usr/share/fonts/**/NotoSans-Regular.ttf",
+    "/system/fonts/Roboto-Regular.ttf",
+    "/system/fonts/Roboto*Regular*.ttf",
+    "/system/fonts/DroidSans.ttf",
+    "/system/fonts/Roboto*.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ]
 
 # Внешний вид
 MARGIN = 40
 TITLE_H = 84
-BOX_H = 58             # высота коробки с именем в одну строку
-BOX_H2 = 84            # высота, если какое-то имя пришлось переносить на 2 строки
-LABEL_H = 24           # добавка к высоте коробки под подпись роли («жена», «сын»…)
-BOX_PAD = 22
-BOX_MIN_W = 130
-BOX_MAX_W = 250
-SPOUSE_GAP = 60        # просвет между супругами (растёт, если подпись брака шире)
-EX_GAP = 100           # просвет между бывшими супругами: там годы брака
-UNIT_GAP = 44
+BOX_H = 64             # высота карточки: имя вписывается само (до 3 строк на мелком кегле)
+BOX_H2 = BOX_H         # прежнее имя: высота теперь одна для всех
+LABEL_H = 24           # добавка к высоте карточки под подпись роли («жена», «сын»…)
+BOX_PAD = 12           # внутренний отступ текста от края карточки по бокам
+TEXT_VPAD = 7          # внутренний отступ текста сверху и снизу
+BOX_MIN_W = 120
+BOX_MAX_W = 230
+NAME_FONT_MAX = 18     # кегль имени: от большого к малому, пока не влезет
+NAME_FONT_MIN = 10
+LABEL_FONT = 14
+LINE_K = 1.22          # межстрочный интервал (в кеглях)
+SPOUSE_GAP = 24        # просвет между супругами: пара читается одним блоком
+EX_GAP = 32            # просвет между бывшими супругами
+UNIT_GAP = 70          # просвет между братьями/сёстрами и соседними семьями
+PAIR_PAD = 9           # подложка пары выступает за карточки по бокам…
+PAIR_VPAD = 7          # …и сверху/снизу
+HEART_SIZE = 18
+TOP_EXTRA = 44         # место над верхним рядом: годы брака и предупреждения
+MAX_UNIQUE_LANES = 14  # столько шин в просвете у каждой свой bus_y; больше — шины переиспользуются
+PARENT_W = 4           # вес центровки пары над детьми (ребёнок под парой весит 1)
 GAP_MIN = 84           # минимальный просвет между рядами
 GAP_PAD = 34           # отступ от рядов до первой линии-шины
 LANE_STEP = 16         # расстояние между шинами разных семей в одном просвете
 SRC_STEP = 18          # разнос точек входа в коробку, если у ребёнка несколько линий
-PANEL_PAD = 30         # поля вокруг каждой семьи, когда семей несколько
-PANEL_GAP = 36         # расстояние между семьями
+PANEL_PAD = 26         # поля вокруг каждой семьи, когда семей несколько
+PANEL_GAP = 32         # расстояние между семьями (ячейки сетки)
 TARGET_RATIO = 1.7     # к какому соотношению ширина:высота стремится общая картинка
 MAX_SIDE = 2600
 SUPERSAMPLE = 2        # во сколько раз рисуем крупнее, а потом уменьшаем (сглаживание)
@@ -93,6 +117,10 @@ THEMES = {
         "heart": (224, 66, 106),
         "danger": (211, 47, 47),
         "ex": (150, 144, 134),
+        "pair_fill": (240, 231, 211),
+        "pair_line": (214, 199, 168),
+        "edge_sat": 0.62,
+        "edge_val": 0.68,
         "edge_colors": [
             (176, 104, 74),
             (74, 117, 150),
@@ -118,6 +146,10 @@ THEMES = {
         "heart": (255, 104, 144),
         "danger": (255, 96, 96),
         "ex": (128, 134, 150),
+        "pair_fill": (52, 57, 72),
+        "pair_line": (84, 92, 112),
+        "edge_sat": 0.50,
+        "edge_val": 0.95,
         "edge_colors": [
             (236, 142, 102),
             (110, 172, 222),
@@ -156,8 +188,22 @@ HEART = THEMES["light"]["heart"]
 DANGER = THEMES["light"]["danger"]
 EDGE_COLORS = THEMES["light"]["edge_colors"]
 
+def edge_color(idx, theme=None):
+    """Уникальный цвет линий пары по номеру: hsv_to_rgb с фиксированными S и V."""
+    th = THEMES[normalize_theme(theme) or DEFAULT_THEME]
+    hue = (0.07 + idx * 0.61803398875) % 1.0          # золотое сечение: соседи не похожи
+    r, g, b = colorsys.hsv_to_rgb(hue, th["edge_sat"], th["edge_val"])
+    return (int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5))
+
+
+def mix_color(color, base, k):
+    """k — доля base: 0 даёт color, 1 даёт base."""
+    return tuple(int(round(c * (1 - k) + b * k)) for c, b in zip(color, base))
+
+
 _font_path = None
 _font_cache = {}
+_glyph_cache = {}
 
 
 def _has_cyrillic(path):
@@ -189,13 +235,54 @@ def get_font(size):
     return font
 
 
+def _glyph_signature(ch):
+    from PIL import Image, ImageDraw
+    im = Image.new("L", (64, 64), 0)
+    ImageDraw.Draw(im).text((6, 6), ch, font=get_font(32), fill=255)
+    return im.tobytes()
+
+
+def font_has_glyph(ch):
+    """True, если шрифт умеет рисовать символ (а не «квадратик» .notdef)."""
+    if not find_font_path():
+        return True
+    ok = _glyph_cache.get(ch)
+    if ok is None:
+        try:
+            if "missing" not in _glyph_cache:
+                _glyph_cache["missing"] = _glyph_signature("\uffff")
+                _glyph_cache["blank"] = _glyph_signature(" ")
+            sig = _glyph_signature(ch)
+            ok = sig != _glyph_cache["missing"] and sig != _glyph_cache["blank"]
+        except Exception:
+            ok = True
+        _glyph_cache[ch] = ok
+    return ok
+
+
 def clean_name(name):
-    """Оставляет буквы, цифры и знаки: эмодзи и «зальго» шрифт не нарисует."""
-    out = []
-    for ch in str(name or ""):
-        cat = unicodedata.category(ch)
-        if cat[0] in "LNP" or cat == "Zs":
-            out.append(ch)
+    """Оставляет то, что шрифт реально нарисует: буквы, цифры, знаки и декоративные символы.
+
+    Цветные эмодзи, «зальго» (стопки диакритики) и символы без глифа в шрифте убираются:
+    вместо них получились бы квадраты □□.
+    """
+    text = unicodedata.normalize("NFC", str(name or ""))
+    out, base_ok, marks = [], False, 0
+    for ch in text:
+        cp, cat = ord(ch), unicodedata.category(ch)
+        if cp >= 0x1F000 or 0xFE00 <= cp <= 0xFE0F or cp == 0x200D:
+            continue                                  # цветные эмодзи, флаги, селекторы
+        if cat == "Zs":
+            out.append(" ")
+            base_ok, marks = False, 0
+        elif cat[0] == "M":
+            if base_ok and marks < 1:                 # одна диакритика на букву, не стопка
+                out.append(ch)
+                marks += 1
+        elif cat[0] in "LNPS":
+            base_ok, marks = font_has_glyph(ch), 0
+            if base_ok:
+                out.append(ch)
     text = " ".join("".join(out).split())
     return text or "Участник"
 
@@ -206,6 +293,82 @@ def fit_text(draw, text, font, max_width):
     while len(text) > 1 and draw.textlength(text + "…", font=font) > max_width:
         text = text[:-1]
     return text + "…"
+
+
+def text_size(draw, text, font):
+    """Ширина и высота надписи по draw.textbbox()."""
+    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    return right - left, bottom - top
+
+
+def wrap_words(draw, text, font, max_w, scale=1):
+    """Перенос только по словам: слово никогда не рвётся на две строки."""
+    lines, cur = [], ""
+    for word in text.split():
+        trial = (cur + " " + word) if cur else word
+        if text_size(draw, trial, font)[0] / scale <= max_w:
+            cur = trial
+            continue
+        if cur:
+            lines.append(cur)
+        cur = word
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def ellipsize(draw, text, font, max_w, scale=1):
+    if text_size(draw, text, font)[0] / scale <= max_w:
+        return text
+    while len(text) > 1 and text_size(draw, text + "…", font)[0] / scale > max_w:
+        text = text[:-1]
+    return text + "…"
+
+
+def fit_text_block(draw, text, max_w, max_h, scale=1,
+                   max_size=NAME_FONT_MAX, min_size=NAME_FONT_MIN):
+    """Подбирает кегль: от max_size вниз до min_size, пока текст не влезет по ширине и высоте.
+
+    Возвращает (кегль, [строки]). Строки переносятся только по словам. Если даже на
+    минимальном кегле влезть нельзя (одно очень длинное слово), последняя строка обрезается «…».
+    """
+    text = " ".join(str(text).split()) or "?"
+    for size in range(max_size, min_size - 1, -1):
+        font = get_font(int(round(size * scale)))
+        lines = wrap_words(draw, text, font, max_w, scale)
+        if not lines:
+            continue
+        if any(text_size(draw, ln, font)[0] / scale > max_w for ln in lines):
+            continue                                   # слово шире карточки: пробуем мельче
+        if size * LINE_K * len(lines) <= max_h + 1e-6:
+            return size, lines
+    font = get_font(int(round(min_size * scale)))
+    lines = wrap_words(draw, text, font, max_w, scale)
+    room = max(1, int(max_h // (min_size * LINE_K)))
+    if len(lines) > room:
+        lines = lines[:room - 1] + [" ".join(lines[room - 1:])]
+    return min_size, [ellipsize(draw, ln, font, max_w, scale) for ln in lines]
+
+
+def draw_text_fit(cv, probe, text, box, fill, scale=None, anchor="mm",
+                  max_size=NAME_FONT_MAX, min_size=NAME_FONT_MIN, pad=BOX_PAD):
+    """Рисует текст внутри карточки box=(x1, y1, x2, y2): сам подбирает кегль и строки.
+
+    Строки центрируются по центру карточки (anchor="mm").
+    """
+    x1, y1, x2, y2 = box
+    size, lines = fit_text_block(
+        probe, text, (x2 - x1) - 2 * pad, (y2 - y1) - 2 * TEXT_VPAD, scale or cv.s, max_size, min_size)
+    draw_fitted_lines(cv, size, lines, ((x1 + x2) / 2, (y1 + y2) / 2), fill, anchor)
+    return size, lines
+
+
+def draw_fitted_lines(cv, size, lines, center, fill, anchor="mm"):
+    font = get_font(int(round(size * cv.s)))
+    step = size * LINE_K
+    cx, cy = center
+    for k, line in enumerate(lines):
+        cv.text((cx, cy + (k - (len(lines) - 1) / 2) * step), line, fill=fill, font=font, anchor=anchor)
 
 
 class Canvas:
@@ -325,28 +488,6 @@ def draw_warning(cv, cx, cy, size, font, color):
     cv.text((cx, cy + h * 0.1), "!", fill=(255, 255, 255), font=font, anchor="mm")
 
 
-def wrap_name(draw, text, font, max_width):
-    """Имя в 1–2 строки: длинное переносится по словам, остаток обрезается «…»."""
-    if draw.textlength(text, font=font) <= max_width:
-        return [text]
-    words = text.split()
-    first = ""
-    for k, word in enumerate(words):
-        trial = (first + " " + word).strip()
-        if draw.textlength(trial, font=font) <= max_width:
-            first = trial
-            continue
-        if first:
-            rest = " ".join(words[k:])
-            return [first, fit_text(draw, rest, font, max_width)]
-        break
-    # первое слово не влезло целиком: режем по буквам
-    cut = text
-    while len(cut) > 1 and draw.textlength(cut, font=font) > max_width:
-        cut = cut[:-1]
-    return [cut, fit_text(draw, text[len(cut):].strip() or "…", font, max_width)]
-
-
 # ═══════════ Раскладка ═══════════
 
 def _pav(z, w):
@@ -425,6 +566,37 @@ def _build_units(ids, links):
             unit_of[q] = len(units)
         units.append(chain)
     return units, unit_of
+
+
+def _lane_cost(a, b):
+    """Сколько пересечений даст шина a, проведённая выше шины b.
+
+    Вертикали идут сверху вниз: «вниз от a» (bot) проходит через b, если лежит в её размахе;
+    «сверху к b» (top) проходит через a — тоже.
+    """
+    cost = 0
+    for x in a["bot"]:
+        if b["x1"] - 1 <= x <= b["x2"] + 1:
+            cost += 1
+    for x in b["top"]:
+        if a["x1"] - 1 <= x <= a["x2"] + 1:
+            cost += 1
+    return cost
+
+
+def _order_lanes(seglist):
+    """Порядок шин сверху вниз: у каждой свой bus_y, вертикали чужих семей режут шины реже всего."""
+    order = sorted(seglist, key=lambda sg: ((sg["x1"] + sg["x2"]) / 2, sg["x1"]))
+    for _ in range(len(order) ** 2 + 1):
+        swapped = False
+        for k in range(len(order) - 1):
+            a, b = order[k], order[k + 1]
+            if _lane_cost(b, a) < _lane_cost(a, b):
+                order[k], order[k + 1] = b, a
+                swapped = True
+        if not swapped:
+            break
+    return order
 
 
 def layout_block(graph, ids, box_w, bh, gaps=None):
@@ -576,6 +748,72 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
         if swap:
             unit.reverse()
 
+    # ── Центровка: пара строго над своими детьми, ребёнок строго под парой ──
+    moff = {}                                   # центр карточки относительно центра блока
+    for i, unit in enumerate(units):
+        cur = -width[i] / 2
+        for k, p in enumerate(unit):
+            moff[p] = cur + box_w[p] / 2
+            cur += box_w[p]
+            if k + 1 < len(unit):
+                cur += gap_between(p, unit[k + 1])
+
+    def keys_of(child):
+        """Источники линий ребёнка: пара соседей-родителей (из сердечка) или одиночный родитель."""
+        shown = [p for p in parents.get(child, ()) if p in idset]
+        shown_set = set(shown)
+        covered, keys = set(), []
+        for ui in sorted({unit_of[p] for p in shown}):
+            u = units[ui]
+            for k in range(len(u) - 1):
+                if u[k] in shown_set and u[k + 1] in shown_set:
+                    keys.append(("u", ui, k))
+                    covered.update((u[k], u[k + 1]))
+        for p in shown:
+            if p not in covered:
+                keys.append(("p", p))
+        return keys
+
+    def key_anchor(key):
+        if key[0] == "u":
+            a, b = units[key[1]][key[2]], units[key[1]][key[2] + 1]
+            return key[1], (moff[a] + box_w[a] / 2 + moff[b] - box_w[b] / 2) / 2
+        return unit_of[key[1]], moff[key[1]]
+
+    as_child = [[] for _ in range(n)]
+    as_parent = [{} for _ in range(n)]
+    for child in ids:
+        for key in keys_of(child):
+            pu, po = key_anchor(key)
+            if urow[pu] >= lvl[child]:
+                continue
+            as_child[unit_of[child]].append((pu, po, moff[child]))
+            as_parent[pu].setdefault((key, po), []).append((unit_of[child], moff[child]))
+
+    def refine(r, child_w=1.0):
+        desired, weight = {}, {}
+        for i in rows[r]:
+            total = count = 0.0
+            for pu, po, co in as_child[i]:                  # мой ребёнок-блок под сердечком пары
+                total += ((ux[pu] + po) - (ux[i] + co)) * child_w
+                count += child_w
+            for (_key, po), kids in as_parent[i].items():   # пара над серединой детей
+                xs = [ux[cu] + co for cu, co in kids]
+                total += ((min(xs) + max(xs)) / 2 - (ux[i] + po)) * PARENT_W * len(kids)
+                count += PARENT_W * len(kids)
+            desired[i] = ux[i] + total / count if count else ux[i]
+            weight[i] = count or 0.2
+        place(r, desired, weight)
+
+    for _ in range(24):                                     # порядок не меняется: пересечений не прибавится
+        for r in range(1, nrows):
+            refine(r)
+        for r in range(nrows - 2, -1, -1):
+            refine(r)
+    for _ in range(3):                                      # финал: снизу вверх пара ровно над детьми
+        for r in range(nrows - 2, -1, -1):
+            refine(r, child_w=0.0)
+
     SIDE = 30
     left = min(ux[i] - width[i] / 2 for i in range(n)) - SIDE
     right = max(ux[i] + width[i] / 2 for i in range(n)) + SIDE
@@ -598,19 +836,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
     # ── Источники линий: пара соседей-родителей (из сердечка) или отдельный родитель ──
     srcs, incoming, dash_of = {}, {}, {}
     for child in ids:
-        shown = [p for p in parents.get(child, ()) if p in idset]
-        shown_set = set(shown)
-        covered, keys = set(), []
-        for ui in sorted({unit_of[p] for p in shown}):
-            u = units[ui]
-            for k in range(len(u) - 1):
-                if u[k] in shown_set and u[k + 1] in shown_set:
-                    keys.append(("u", ui, k))
-                    covered.update((u[k], u[k + 1]))
-        for p in shown:
-            if p not in covered:
-                keys.append(("p", p))
-        for key in keys:
+        for key in keys_of(child):
             if key[0] == "u":
                 a, b = units[key[1]][key[2]], units[key[1]][key[2] + 1]
                 row = urow[key[1]]
@@ -657,7 +883,8 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
         far = [c for c in src["kids"] if lvl[c] > src["row"] + 1]
         if near:
             xs = [src["ax"]] + [attach[(src["key"], c)] for c in near]
-            seg = {"x1": min(xs), "x2": max(xs), "lane": None}
+            seg = {"x1": min(xs), "x2": max(xs), "lane": None,
+                   "top": [src["ax"]], "bot": [attach[(src["key"], c)] for c in near]}
             if seg["x2"] - seg["x1"] >= 2:
                 segs[src["row"]].append(seg)
             plans.append(("bus", src, near, seg))
@@ -671,34 +898,42 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
                     x_next = corridor(g + 1, src["ax"] + (tx - src["ax"]) * frac)
                 else:
                     x_next = tx
-                seg = {"x1": min(x_prev, x_next), "x2": max(x_prev, x_next), "lane": None}
+                seg = {"x1": min(x_prev, x_next), "x2": max(x_prev, x_next), "lane": None,
+                       "top": [x_prev], "bot": [x_next]}
                 segs[g].append(seg)
                 hs.append((g, x_prev, x_next, seg))
                 x_prev = x_next
             plans.append(("long", src, c, hs))
 
-    # Шины: линии разных семей в одном просвете идут на разной высоте
+    # Шины: у каждой горизонтальной перекладины свой отступ по Y (bus_y), линии разных
+    # семей не сливаются. Порядок сверху вниз подбирается по числу пересечений.
     gap_h, gap_lanes = [], []
     for g, seglist in enumerate(segs):
-        seglist.sort(key=lambda sg: (sg["x1"], sg["x2"]))
-        ends = []
-        for sg in seglist:
-            for k, end in enumerate(ends):
-                if sg["x1"] > end + 14:
-                    sg["lane"] = k
-                    ends[k] = sg["x2"]
-                    break
-            else:
-                sg["lane"] = len(ends)
-                ends.append(sg["x2"])
-        count = max(1, len(ends))
+        if len(seglist) <= MAX_UNIQUE_LANES:
+            for k, sg in enumerate(_order_lanes(seglist)):
+                sg["lane"] = k
+            count = len(seglist)
+        else:                                   # очень много шин: переиспользуем при большом зазоре
+            seglist.sort(key=lambda sg: (sg["x1"], sg["x2"]))
+            ends = []
+            for sg in seglist:
+                for k, end in enumerate(ends):
+                    if sg["x1"] > end + 40:
+                        sg["lane"] = k
+                        ends[k] = sg["x2"]
+                        break
+                else:
+                    sg["lane"] = len(ends)
+                    ends.append(sg["x2"])
+            count = len(ends)
+        count = max(1, count)
         gap_lanes.append(count)
         gap_h.append(max(GAP_MIN, 2 * GAP_PAD + (count - 1) * LANE_STEP))
 
-    row_top = [0.0]
+    row_top = [float(TOP_EXTRA)]
     for g in range(nrows - 1):
         row_top.append(row_top[-1] + bh + gap_h[g])
-    block_h = row_top[-1] + bh
+    block_h = row_top[-1] + bh + 12
 
     def lane_y(g, lane):
         start = row_top[g] + bh + (gap_h[g] - (gap_lanes[g] - 1) * LANE_STEP) / 2
@@ -720,7 +955,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
         src = plan[1]
         cidx = color_idx[src["key"]]
         if src["key"][0] == "u":
-            sy = row_top[src["row"]] + bh / 2 + 18
+            sy = row_top[src["row"]] + bh / 2 + HEART_SIZE / 2 + 2
         else:
             sy = row_top[src["row"]] + bh
         if plan[0] == "bus":
@@ -746,50 +981,70 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
             pts.append((attach[(src["key"], c)], row_top[lvl[c]]))
             paths.append((cidx, pts, dash_of[(src["key"], c)]))
 
+    pair_color = {}
+    for s_ in srcs.values():
+        if s_["key"][0] == "u":
+            u = units[s_["key"][1]]
+            a, b = u[s_["key"][2]], u[s_["key"][2] + 1]
+            pair_color[(min(a, b), max(a, b))] = color_idx[s_["key"]]
+
     boxes = {p: (cx, row_top[row]) for p, (cx, row) in box.items()}
     return {
         "boxes": boxes, "w": block_w, "h": block_h, "paths": paths,
         "units": units, "unit_of": unit_of,
+        "pair_color": pair_color, "n_colors": len(fam_order),
     }
 
 
-def pack_blocks(sizes, gap):
-    """Раскладывает прямоугольники «полками» так, чтобы картинка была ближе к 1.7:1."""
+def pack_grid(sizes, gap):
+    """Несвязанные семьи — в ровную сетку.
+
+    Блоки идут по убыванию высоты, поэтому в одном ряду они почти одной высоты; ячейка
+    ряда берёт высоту самого высокого, колонка — ширину самого широкого (блок стоит по
+    центру ячейки). Число колонок выбирается так, чтобы картинка была ближе к TARGET_RATIO
+    и пустого места было меньше всего. Неполный последний ряд центруется.
+
+    Возвращает (позиции ячеек, размеры ячеек, (общая ширина, общая высота)).
+    """
     count = len(sizes)
     if count == 1:
-        return [(0, 0)], sizes[0]
-    order = sorted(range(count), key=lambda i: (-sizes[i][1], -sizes[i][0]))
-    widest = max(w for w, _h in sizes)
-    total = sum(w for w, _h in sizes) + gap * (count - 1)
-    cands = sorted({widest, total} | {widest + k * (total - widest) / 14 for k in range(1, 14)})
+        return [(0.0, 0.0)], [tuple(sizes[0])], tuple(sizes[0])
+    order = sorted(range(count), key=lambda i: (-sizes[i][1], -sizes[i][0], i))
+    used = sum(w * h for w, h in sizes)
 
     best = None
-    for limit in cands:
-        pos, x, y, shelf_h, used_w = {}, 0.0, 0.0, 0.0, 0.0
-        shelves = []
-        for i in order:
-            w, h = sizes[i]
-            if x > 0 and x + w > limit + 1e-6:
-                shelves.append((y, x - gap))
-                y += shelf_h + gap
-                x, shelf_h = 0.0, 0.0
-            pos[i] = (x, y)
-            x += w + gap
-            shelf_h = max(shelf_h, h)
-            used_w = max(used_w, x - gap)
-        shelves.append((y, x - gap))
-        total_h = y + shelf_h
-        score = abs(math.log(used_w / (total_h * TARGET_RATIO))) + used_w * total_h * 1e-9
-        if best is None or score < best[0]:
-            best = (score, pos, shelves, used_w, total_h)
+    for cols in range(1, count + 1):
+        rows_n = math.ceil(count / cols)
+        grid = [order[r * cols:(r + 1) * cols] for r in range(rows_n)]
+        col_w = [max((sizes[row[c]][0] for row in grid if c < len(row)), default=0)
+                 for c in range(cols)]
+        row_h = [max(sizes[i][1] for i in row) for row in grid]
+        total_w = sum(col_w) + gap * (cols - 1)
+        total_h = sum(row_h) + gap * (rows_n - 1)
+        waste = 1.0 - used / (total_w * total_h)
+        score = abs(math.log(total_w / (total_h * TARGET_RATIO))) + 1.2 * waste
+        if best is None or score < best[0] - 1e-9:
+            best = (score, grid, col_w, row_h, total_w, total_h)
 
-    _score, pos, shelves, used_w, total_h = best
-    shelf_w = dict(shelves)
-    out = []
-    for i in range(count):
-        x, y = pos[i]
-        out.append((x + (used_w - shelf_w[y]) / 2, y))   # полка по центру
-    return out, (used_w, total_h)
+    _score, grid, col_w, row_h, total_w, total_h = best
+    pos, cells = {}, {}
+    y = 0.0
+    for r, row in enumerate(grid):
+        row_w = sum(col_w[c] for c in range(len(row))) + gap * (len(row) - 1)
+        x = (total_w - row_w) / 2 if len(row) < len(col_w) else 0.0
+        for c, i in enumerate(row):
+            pos[i] = (x, y)
+            cells[i] = (col_w[c], row_h[r])
+            x += col_w[c] + gap
+        y += row_h[r] + gap
+    return ([pos[i] for i in range(count)], [cells[i] for i in range(count)],
+            (total_w, total_h))
+
+
+def pack_blocks(sizes, gap):
+    """Прежний интерфейс: позиции и общий размер (раскладка теперь — сетка pack_grid)."""
+    positions, _cells, total = pack_grid(sizes, gap)
+    return positions, total
 
 
 def _adjacent(blocks, a, b):
@@ -819,8 +1074,9 @@ def build_png(graph, max_side=None):
             "нет шрифта с кириллицей: положи любой .ttf в папку fonts/"
         )
 
-    th = THEMES[normalize_theme(graph.get("theme")) or DEFAULT_THEME]
-    edge_colors = th["edge_colors"]
+    theme_name = normalize_theme(graph.get("theme")) or DEFAULT_THEME
+    th = THEMES[theme_name]
+    S = SUPERSAMPLE
 
     names = {pid: clean_name(n) for pid, n in graph["people"].items()}
     graph = dict(graph, people=names)
@@ -828,42 +1084,50 @@ def build_png(graph, max_side=None):
     exes = list(graph.get("exes", ()))
     kinds = graph.get("kinds", {})
     notes = graph.get("marriage_notes", {})
-    font, small, big, tiny = get_font(24), get_font(18), get_font(34), get_font(15)
 
     probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+    def width_of(text, size):
+        return text_size(probe, text, get_font(int(round(size * S))))[0] / S
+
+    # ── Карточки: ширина по тексту, кегль подбирается сам ──
     labels = {}
     for pid, text in (graph.get("labels") or {}).items():
         if pid in names and text:
-            labels[pid] = fit_text(probe, clean_name(text), small, BOX_MAX_W - 2 * BOX_PAD)
-    box_w, lines = {}, {}
+            labels[pid] = ellipsize(
+                probe, clean_name(text), get_font(int(round(LABEL_FONT * S))),
+                BOX_MAX_W - 2 * BOX_PAD, S)
+    box_w, fitted = {}, {}
     for pid, name in names.items():
-        lines[pid] = wrap_name(probe, name, font, BOX_MAX_W - 2 * BOX_PAD)
-        need = max(int(probe.textlength(t, font=font)) for t in lines[pid])
+        need = width_of(name, NAME_FONT_MAX)
         if pid in labels:
-            need = max(need, int(probe.textlength(labels[pid], font=small)))
-        box_w[pid] = max(BOX_MIN_W, need + 2 * BOX_PAD)
-    bh = BOX_H2 if any(len(v) > 1 for v in lines.values()) else BOX_H
-    if labels:
-        bh += LABEL_H
+            need = max(need, width_of(labels[pid], LABEL_FONT))
+        box_w[pid] = int(max(BOX_MIN_W, min(BOX_MAX_W, need + 2 * BOX_PAD + 2)))
+    bh = BOX_H + (LABEL_H if labels else 0)
+    name_h = BOX_H - 2 * TEXT_VPAD
+    for pid, name in names.items():
+        fitted[pid] = fit_text_block(probe, name, box_w[pid] - 2 * BOX_PAD - 2, name_h, S)
 
     gaps = {}
     for a, b, *_rest in marriages:
-        key = (min(a, b), max(a, b))
-        note = notes.get(key, "")
-        need = int(probe.textlength(note, font=tiny)) + 22 if note else 0
-        gaps[key] = max(SPOUSE_GAP, need)
-    for a, b, span in exes:
-        key = (min(a, b), max(a, b))
-        gaps[key] = max(EX_GAP, int(probe.textlength(span or "", font=tiny)) + 24)
+        gaps[(min(a, b), max(a, b))] = SPOUSE_GAP
+    for a, b, _span in exes:
+        gaps[(min(a, b), max(a, b))] = EX_GAP
 
     blocks = [layout_block(graph, ids, box_w, bh, gaps) for ids in split_families(graph)]
     multi = len(blocks) > 1
     pad = PANEL_PAD if multi else 0
-    positions, (packed_w, packed_h) = pack_blocks(
+    positions, cells, (packed_w, packed_h) = pack_grid(
         [(b["w"] + 2 * pad, b["h"] + 2 * pad) for b in blocks], PANEL_GAP)
 
+    # Цвета пар уникальны на всю картинку: у каждой семьи свой сдвиг номера
+    color_base, base = [], 0
+    for b in blocks:
+        color_base.append(base)
+        base += b["n_colors"]
+
     title = graph.get("title") or "Семейное древо"
-    title_w = int(probe.textlength(title, font=big))
+    title_w = int(width_of(title, 34))
     content_w = max(packed_w, title_w, 520)
 
     # Легенда: показываем только то, что есть на картинке; длинная переносится
@@ -884,7 +1148,7 @@ def build_png(graph, max_side=None):
         legend.append(("dashed", "приёмный родитель (отчим / мачеха)"))
     legend_rows, x = [[]], 0
     for kind, text in legend:
-        w = LEGEND_ICON_W[kind] + 8 + int(probe.textlength(text, font=small)) + 34
+        w = LEGEND_ICON_W[kind] + 8 + int(width_of(text, 16)) + 34
         if x and x + w - 34 > content_w:
             legend_rows.append([])
             x = 0
@@ -897,39 +1161,118 @@ def build_png(graph, max_side=None):
     origin_x = MARGIN + (content_w - packed_w) / 2
     origin_y = TITLE_H
 
-    ss = SUPERSAMPLE if img_w * img_h * SUPERSAMPLE ** 2 <= SS_MAX_PIXELS else 1
+    # 2x суперсэмплинг: всё (координаты, линии, радиусы, шрифты) в scale раз крупнее,
+    # в конце уменьшаем до целевого размера
+    ss = S if img_w * img_h * S ** 2 <= SS_MAX_PIXELS else 1
     img = Image.new("RGB", (img_w * ss, img_h * ss), th["bg"])
     cv = Canvas(img, ss)
-    f_name, f_small, f_big = get_font(24 * ss), get_font(18 * ss), get_font(34 * ss)
-    f_tiny, f_warn = get_font(15 * ss), get_font(14 * ss)
+    f_big, f_small = get_font(34 * ss), get_font(16 * ss)
+    f_label, f_tiny, f_warn = get_font(LABEL_FONT * ss), get_font(15 * ss), get_font(14 * ss)
     cv.text((img_w / 2, TITLE_H / 2 + 6), title, fill=th["text"], font=f_big)
     under = th["panel_fill"] if multi else th["bg"]      # фон под сердечками (для «трещины»)
 
-    all_box = {}
-    for block, (px, py) in zip(blocks, positions):
-        ox, oy = origin_x + px + pad, origin_y + py + pad
+    # Ячейки сетки и положение коробок всех семей
+    all_box, offsets, block_of = {}, [], {}
+    for bi, (block, (px, py), (cw, ch)) in enumerate(zip(blocks, positions, cells)):
+        cell_x, cell_y = origin_x + px, origin_y + py
         if multi:
             cv.rounded_rectangle(
-                [ox - pad, oy - pad, ox + block["w"] + pad, oy + block["h"] + pad],
+                [cell_x, cell_y, cell_x + cw, cell_y + ch],
                 radius=26, fill=th["panel_fill"], outline=th["panel_line"], width=2)
-        for cidx, pts, dashed in sorted(block["paths"], key=lambda p: p[2]):
-            color = edge_colors[cidx % len(edge_colors)]
-            line = round_corners([(x + ox, y + oy) for x, y in pts])
-            if dashed:
-                draw_dashed_path(cv, line, color, width=3)
-            else:
-                cv.line(line, fill=color, width=3, joint="curve")
+        ox = cell_x + (cw - block["w"]) / 2
+        oy = cell_y + (ch - block["h"]) / 2
+        offsets.append((ox, oy))
         for pid, (cx, top) in block["boxes"].items():
             all_box[pid] = (cx + ox, top + oy)
+            block_of[pid] = bi
 
     def link_color(kind, inc):
         if kind == "x":
             return th["ex"]
         return th["danger"] if inc else th["heart"]
 
-    all_links = [(a, b, "m", bool(m[0]) if (m := rest) else False, notes.get((min(a, b), max(a, b)), ""))
+    all_links = [(a, b, "m", bool(rest[0]) if rest else False, notes.get((min(a, b), max(a, b)), ""))
                  for a, b, *rest in marriages]
     all_links += [(a, b, "x", False, span or "") for a, b, span in exes]
+
+    # Подложка пары: общий скруглённый прямоугольник, оттенок берётся от цвета линий пары
+    for a, b, kind, _inc, _note in all_links:
+        if kind != "m" or a not in all_box or b not in all_box or not _adjacent(blocks, a, b):
+            continue
+        left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
+        top = all_box[left_id][1]
+        bi = block_of[a]
+        cidx = blocks[bi]["pair_color"].get((min(a, b), max(a, b)))
+        if cidx is None:
+            fill, line = th["pair_fill"], th["pair_line"]
+        else:
+            col = edge_color(color_base[bi] + cidx, theme_name)
+            fill, line = mix_color(col, under, 0.84), mix_color(col, under, 0.55)
+        cv.rounded_rectangle(
+            [all_box[left_id][0] - box_w[left_id] / 2 - PAIR_PAD, top - PAIR_VPAD,
+             all_box[right_id][0] + box_w[right_id] / 2 + PAIR_PAD, top + bh + PAIR_VPAD],
+            radius=18, fill=fill, outline=line, width=2)
+
+    # Линии «родитель → ребёнок»: цвет пары через colorsys, пунктир у приёмных
+    for bi, (block, (ox, oy)) in enumerate(zip(blocks, offsets)):
+        def trunk_key(pts):
+            """Общий «ствол» от сердечка пары до шины: у веера детей он один на всех."""
+            if len(pts) >= 4 and abs(pts[0][0] - pts[1][0]) < 1e-6 \
+                    and abs(pts[1][1] - pts[2][1]) < 1e-6:
+                return (round(pts[0][0], 1), round(pts[0][1], 1), round(pts[1][1], 1))
+            return None
+
+        def stroke(line, color, dashed):
+            if dashed:
+                draw_dashed_path(cv, line, color, width=3)
+            else:
+                cv.line(line, fill=color, width=3, joint="curve")
+
+        def shift(pts):
+            return [(x + ox, y + oy) for x, y in pts]
+
+        fans = {}
+        for item in block["paths"]:
+            k = trunk_key(item[1])
+            if k:
+                fans.setdefault(k, []).append(item)
+        in_fan = set()
+        for items in fans.values():
+            if len(items) < 2:
+                continue
+            # Веер детей одной пары: ствол, ОДНА шина (без стыков и «ступенек») и спуски к детям
+            cidx = items[0][0]
+            color = edge_color(color_base[bi] + cidx, theme_name)
+            ax, sy = items[0][1][0]
+            ly = items[0][1][1][1]
+            stroke(shift([(ax, sy), (ax, ly + 1.5)]), color, False)
+            solid = [it for it in items if not it[2]]
+            if solid:
+                drops = sorted((it[1][-1] for it in solid))
+                lo, hi = drops[0], drops[-1]
+                poly = []
+                if lo[0] < ax - 0.5:
+                    poly += [(lo[0], lo[1]), (lo[0], ly)]
+                else:
+                    poly += [(ax, ly)]
+                if hi[0] > ax + 0.5:
+                    poly += [(hi[0], ly), (hi[0], hi[1])]
+                else:
+                    poly += [(ax, ly)]
+                stroke(round_corners(shift(poly)), color, False)
+                for tx, ctop in drops:
+                    if lo[0] + 0.5 < tx < hi[0] - 0.5:
+                        stroke(shift([(tx, ly - 1.5), (tx, ctop)]), color, False)
+            for it in items:
+                if it[2]:                           # приёмный: пунктир своим путём
+                    stroke(round_corners(shift(it[1][1:])), color, True)
+                in_fan.add(id(it))
+        for item in sorted(block["paths"], key=lambda p: p[2]):
+            if id(item) in in_fan:
+                continue
+            cidx, pts, dashed = item
+            color = edge_color(color_base[bi] + cidx, theme_name)
+            stroke(round_corners(shift(pts)), color, dashed)
 
     # Связи между людьми не из одной цепочки: пунктир. В одном ряду — дугой над коробками
     # (чтобы не резать чужие коробки), в разных рядах — напрямую.
@@ -952,7 +1295,7 @@ def build_png(graph, max_side=None):
             side_geo[(a, b, kind)] = (path, ((ax + bx) / 2, (at + bt) / 2 + bh / 2))
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
 
-    # Коробки
+    # Карточки: текст вписан в карточку и стоит строго по её центру
     for pid, (cx, top) in all_box.items():
         w = box_w[pid]
         focus = pid == graph.get("focus")
@@ -962,18 +1305,14 @@ def build_png(graph, max_side=None):
             outline=th["focus_line"] if focus else th["box_line"],
             width=4 if focus else 2,
         )
-        text_lines = lines[pid]
-        label = labels.get(pid)
-        step = 28
-        stack = step * len(text_lines) + (LABEL_H - 2 if label else 0)
-        y0 = top + (bh - stack) / 2 + step / 2
-        for k, t in enumerate(text_lines):
-            cv.text((cx, y0 + k * step), t, fill=th["text"], font=f_name)
-        if label:
-            cv.text((cx, y0 + step * (len(text_lines) - 1) + step / 2 + (LABEL_H - 2) / 2 + 1),
-                    label, fill=th["muted"], font=f_small)
+        size, lines = fitted[pid]
+        name_cy = top + BOX_H / 2
+        draw_fitted_lines(cv, size, lines, (cx, name_cy), th["text"])
+        if pid in labels:
+            cv.text((cx, top + BOX_H + LABEL_H / 2 - 4), labels[pid],
+                    fill=th["muted"], font=f_label, anchor="mm")
 
-    # Сердечки (целые и разбитые), годы и предупреждения
+    # Сердечки (целые и разбитые) на линии между супругами, годы и предупреждения над парой
     for a, b, kind, inc, note in all_links:
         if a not in all_box or b not in all_box:
             continue
@@ -984,20 +1323,28 @@ def build_png(graph, max_side=None):
             x2 = all_box[right_id][0] - box_w[right_id] / 2
             y = all_box[left_id][1] + bh / 2
             mx, my = (x1 + x2) / 2, y - 1
+            top = all_box[left_id][1]
             if kind == "x":
                 draw_dashed(cv, (x1, y), (x2, y), color, width=3)
             else:
                 cv.line([(x1, y), (x2, y)], fill=color, width=3)
+            note_y = top - PAIR_VPAD - 12
         else:
             mx, my = side_geo[(a, b, kind)][1]
+            note_y = my - 20
         if kind == "x":
-            draw_broken_heart(cv, mx, my, 26, color, under)
+            draw_broken_heart(cv, mx, my, HEART_SIZE, color, under)
         else:
-            draw_heart(cv, mx, my, 26, color)
-        if note:
-            cv.text((mx, my - 24), note, fill=th["muted"], font=f_tiny)
+            draw_heart(cv, mx, my, HEART_SIZE, color)
+        note_w = width_of(note, 15) if note else 0
+        warn_w = 22 if inc else 0
+        total = note_w + warn_w + (6 if note and inc else 0)
+        sx = mx - total / 2
         if inc:
-            draw_warning(cv, mx, my - (50 if note else 34), 22, f_warn, th["danger"])
+            draw_warning(cv, sx + 11, note_y, 22, f_warn, th["danger"])
+        if note:
+            cv.text((sx + warn_w + (6 if inc else 0) + note_w / 2, note_y), note,
+                    fill=th["muted"], font=f_tiny)
 
     # Легенда
     top_y = img_h - legend_h + 18
@@ -1017,14 +1364,14 @@ def build_png(graph, max_side=None):
             else:
                 draw_dashed_path(cv, [(lx, cy), (lx + 40, cy)], th["edge"], width=3)
             cv.text((lx + icon_w + 8, cy), text, fill=th["muted"], font=f_small, anchor="lm")
-            lx += icon_w + 8 + int(probe.textlength(text, font=small)) + 34
+            lx += icon_w + 8 + int(width_of(text, 16)) + 34
 
     longest = max(img_w, img_h)
     limit = max_side or MAX_SIDE
     ratio = limit / longest if longest > limit else 1.0
     final = (max(1, int(img_w * ratio)), max(1, int(img_h * ratio)))
     if img.size != final:
-        img = img.resize(final, Image.LANCZOS)
+        img = img.resize(final, Image.Resampling.LANCZOS)
 
     out = io.BytesIO()
     img.save(out, "PNG", optimize=True)

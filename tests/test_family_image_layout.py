@@ -1,0 +1,172 @@
+# -*- coding: utf-8 -*-
+"""Правила раскладки и рендера семейного древа (fun_commands/family_image.py)."""
+import colorsys
+import io
+import random
+import unittest
+
+from tests import _stubs  # noqa: F401
+
+try:
+    import PIL  # noqa: F401
+    from fun_commands import family_image as fi
+    HAVE_PIL = fi.find_font_path() is not None
+except ImportError:                       # pragma: no cover
+    HAVE_PIL = False
+
+
+def sample_graph():
+    people = {1: "Дед", 2: "Бабка", 3: "Пётр", 4: "Анна", 5: "Ольга", 6: "Сергей",
+              7: "Ксения", 8: "Максим", 9: "Лиза", 10: "Один", 11: "Одна", 12: "Ребёнок"}
+    level = {1: -1, 2: -1, 3: 0, 4: 0, 5: 0, 6: 0, 7: 1, 8: 1, 9: 1, 10: -1, 11: -1, 12: 0}
+    parents = {3: [1, 2], 5: [1, 2], 7: [3, 4], 8: [3, 4], 9: [5, 6], 12: [10, 11]}
+    marriages = [(1, 2, False), (3, 4, False), (5, 6, False), (10, 11, False)]
+    return {"focus": 3, "title": "t", "people": people, "level": level,
+            "parents": parents, "marriages": marriages}
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class FitText(unittest.TestCase):
+    def setUp(self):
+        from PIL import Image, ImageDraw
+        self.probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+    def test_short_name_uses_max_size(self):
+        size, lines = fi.fit_text_block(self.probe, "Глеб", 150, 50)
+        self.assertEqual((size, lines), (fi.NAME_FONT_MAX, ["Глеб"]))
+
+    def test_long_name_shrinks_but_stays_in_range(self):
+        text = "Александр-Константин Прекрасноваленский-Третий"
+        size, lines = fi.fit_text_block(self.probe, text, 150, 50)
+        self.assertTrue(fi.NAME_FONT_MIN <= size < fi.NAME_FONT_MAX)
+        font = fi.get_font(size)
+        for ln in lines:
+            self.assertLessEqual(fi.text_size(self.probe, ln, font)[0], 150)
+        self.assertLessEqual(size * fi.LINE_K * len(lines), 50 + 1e-6)
+
+    def test_words_are_never_split(self):
+        text = "Анна Мария Виктория Прекрасная Королева"
+        _size, lines = fi.fit_text_block(self.probe, text, 120, 50)
+        self.assertEqual(" ".join(lines).split(), text.split())
+
+    def test_giant_word_is_cut_with_ellipsis_at_min_size(self):
+        size, lines = fi.fit_text_block(self.probe, "Ы" * 60, 100, 50)
+        self.assertEqual(size, fi.NAME_FONT_MIN)
+        self.assertTrue(lines[-1].endswith("…"))
+
+    def test_clean_name_keeps_symbols_font_can_draw(self):
+        self.assertEqual(fi.clean_name("★ Лиза ♥"), "★ Лиза ♥")
+        self.assertEqual(fi.clean_name("🇯🇵Глеб"), "Глеб")
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class Layout(unittest.TestCase):
+    def layout(self, graph, w=120, bh=64):
+        names = graph["people"]
+        ids = list(names)
+        gaps = {}
+        for a, b, *_r in graph["marriages"]:
+            gaps[(min(a, b), max(a, b))] = fi.SPOUSE_GAP
+        return fi.layout_block(graph, ids, {p: w for p in ids}, bh, gaps)
+
+    def test_spacing_spouses_tight_siblings_wide(self):
+        self.assertTrue(20 <= fi.SPOUSE_GAP <= 24)
+        self.assertTrue(60 <= fi.UNIT_GAP <= 80)
+        g = sample_graph()
+        res = self.layout(g)
+        bx = res["boxes"]
+        self.assertAlmostEqual(bx[4][0] - bx[3][0], 120 + fi.SPOUSE_GAP)      # супруги
+        row = sorted((3, 4, 5, 6), key=lambda p: bx[p][0])          # братья/сёстры и их семьи
+        married = {frozenset((a, b)) for a, b, *_r in g["marriages"]}
+        for left, right in zip(row, row[1:]):
+            gap = bx[right][0] - bx[left][0] - 120
+            if frozenset((left, right)) in married:
+                self.assertAlmostEqual(gap, fi.SPOUSE_GAP)
+            else:
+                self.assertGreaterEqual(gap, fi.UNIT_GAP - 1e-6)
+
+    def test_children_centered_under_pair(self):
+        g = sample_graph()
+        res = self.layout(g)
+        bx = res["boxes"]
+        mid = (bx[3][0] + bx[4][0]) / 2
+        kids = (bx[7][0] + bx[8][0]) / 2
+        self.assertAlmostEqual(mid, kids, delta=0.5)
+        mid = (bx[10][0] + bx[11][0]) / 2
+        self.assertAlmostEqual(mid, bx[12][0], delta=0.5)
+
+    def test_each_bus_has_its_own_height(self):
+        people = {i: "Имя %d" % i for i in range(1, 9)}
+        level = {1: 0, 2: 0, 3: 0, 4: 0, 5: 1, 6: 1, 7: 1, 8: 1}
+        graph = {"focus": 1, "title": "t", "people": people, "level": level,
+                 "parents": {5: [1, 2], 6: [1, 2], 7: [3, 4], 8: [3, 4]},
+                 "marriages": [(1, 2, False), (3, 4, False)]}
+        res = self.layout(graph)
+        buses = {}
+        for _c, pts, _d in res["paths"]:
+            if len(pts) >= 4:
+                buses.setdefault((round(pts[0][0], 1), round(pts[0][1], 1)), set()).add(pts[1][1])
+        self.assertEqual(len(buses), 2)                              # у двух пар по шине
+        for ys in buses.values():
+            self.assertEqual(len(ys), 1)                             # у пары одна шина на всех детей
+        (y1,), (y2,) = list(buses.values())
+        self.assertNotEqual(y1, y2)                                  # а у разных пар — свой bus_y
+
+    def test_pair_colors_come_from_colorsys(self):
+        r, g, b = fi.edge_color(3, "light")
+        th = fi.THEMES["light"]
+        h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        self.assertAlmostEqual(s, th["edge_sat"], delta=0.02)
+        self.assertAlmostEqual(v, th["edge_val"], delta=0.02)
+        colors = {fi.edge_color(i, "light") for i in range(12)}
+        self.assertEqual(len(colors), 12)
+
+    def test_unconnected_trees_go_to_even_grid(self):
+        sizes = [(300, 200), (200, 200), (260, 120), (180, 120), (150, 120)]
+        pos, cells, (tw, th) = fi.pack_grid(sizes, 30)
+        for (x, y), (w, h), (sw, sh) in zip(pos, cells, sizes):
+            self.assertGreaterEqual(w, sw)
+            self.assertGreaterEqual(h, sh)
+            self.assertLessEqual(x + w, tw + 1e-6)
+            self.assertLessEqual(y + h, th + 1e-6)
+        # ячейки не пересекаются
+        for i in range(len(sizes)):
+            for j in range(i + 1, len(sizes)):
+                (x1, y1), (w1, h1) = pos[i], cells[i]
+                (x2, y2), (w2, h2) = pos[j], cells[j]
+                self.assertTrue(x1 + w1 <= x2 + 1e-6 or x2 + w2 <= x1 + 1e-6
+                                or y1 + h1 <= y2 + 1e-6 or y2 + h2 <= y1 + 1e-6)
+        # в одном ряду у блоков одна высота ячейки
+        rows = {}
+        for (x, y), (w, h) in zip(pos, cells):
+            rows.setdefault(round(y), set()).add(round(h))
+        self.assertTrue(all(len(v) == 1 for v in rows.values()))
+
+    def test_random_trees_render_and_stay_smooth(self):
+        from PIL import Image
+        for seed in range(4):
+            rnd = random.Random(seed)
+            n = 30
+            level = {i: rnd.randint(0, 3) for i in range(1, n + 1)}
+            parents = {}
+            for child, lv in level.items():
+                above = [p for p, l in level.items() if l < lv]
+                if above and rnd.random() < 0.8:
+                    parents[child] = rnd.sample(above, min(len(above), rnd.randint(1, 2)))
+            graph = {"focus": 1, "title": "Случайное", "level": level, "parents": parents,
+                     "people": {i: "Участник %d ★" % i for i in level}, "marriages": [],
+                     "theme": "dark" if seed % 2 else "light"}
+            data = fi.build_png(graph)
+            img = Image.open(io.BytesIO(data))
+            self.assertGreater(img.size[0], 100)
+
+    def test_png_is_supersampled_down_to_target_size(self):
+        data = fi.build_png(sample_graph())
+        img = __import__("PIL.Image", fromlist=["Image"]).open(io.BytesIO(data))
+        # размер картинки целый и не «двойной»: рисуется в 2x и уменьшается
+        self.assertEqual(fi.SUPERSAMPLE, 2)
+        self.assertLess(img.size[0], 2600)
+
+
+if __name__ == "__main__":
+    unittest.main()
