@@ -11,8 +11,15 @@
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
   /сироты            список сирот (за усыновление сироты — бонус к репутации)
+  /сирота            добровольно стать сиротой и переехать в приют (нужно подтверждение)
+  /несирота          выйти из приюта (нужно подтверждение)
+  /приют [страница]  список приюта чата; сирот из приюта усыновляет любая пара без их согласия
 
-Родство считается только по записям бота (усыновления). Если жених и невеста
+Родство считается только по записям бота (усыновления) и не зависит от брака:
+развод не рвёт родственные связи и не делает детей сиротами, а новый супруг
+родителя не становится родителем его детей. Все браки (в том числе расторгнутые)
+хранятся в истории: бывшего супруга усыновить нельзя.
+Если жених и невеста
 связаны близким родством, это «кровосмешение»: шанс регистрации брака
 показывается сразу и зависит от репутации того, кто делает предложение
 (чем она ниже, тем шанс выше).
@@ -58,6 +65,9 @@ CHAT_TREE_MAX_LINES = 0    # длина текстового древа /род�
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
 ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
+SHELTER_BONUS = 1.0       # + к репутации каждому из родителей за усыновление из приюта
+SHELTER_PAGE_SIZE = 10    # сколько людей показывать на странице /приют
+SHELTER_NEED_BOTH = True  # усыновление из приюта подтверждают оба супруга (False — только тот, кто подал заявку)
 FREE_CHILDREN = 3         # сколько детей у пары можно усыновить без броска
 LARGE_BASE = 30           # базовый шанс (%) усыновить ещё одного, если детей уже FREE_CHILDREN и больше
 LARGE_REP_STEP = 1.5      # +/- к шансу за пункт репутации пары (выше репутация → выше шанс, ниже → ниже)
@@ -126,9 +136,48 @@ def init_db():
                 PRIMARY KEY (chat_id, child_id)
             )
         """)
-        removed = purge_stale_parents(db)
-        if removed:
-            log.info("Дети прошлых браков стали сиротами: %s", removed)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS shelter (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                since INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, user_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS marriage_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER NOT NULL,
+                user_a INTEGER NOT NULL,
+                user_b INTEGER NOT NULL,
+                married_at INTEGER NOT NULL,
+                divorced_at INTEGER
+            )
+        """)
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_marriage_history_pair "
+            "ON marriage_history (chat_id, user_a, user_b)"
+        )
+        migrated = migrate_marriage_history(db)
+        if migrated:
+            log.info("Действующие браки перенесены в историю: %s", migrated)
+
+
+def migrate_marriage_history(db):
+    """Каждому действующему браку без открытой записи в истории создаёт её (с датой брака).
+
+    Безопасно при повторном запуске. Историю уже расторгнутых браков восстановить
+    нечем (запись о них удалялась), поэтому она не придумывается.
+    """
+    cur = db.execute(
+        "INSERT INTO marriage_history (chat_id, user_a, user_b, married_at, divorced_at) "
+        "SELECT m.chat_id, m.user_a, m.user_b, m.since, NULL FROM marriages m "
+        "WHERE NOT EXISTS ("
+        "  SELECT 1 FROM marriage_history h "
+        "  WHERE h.chat_id=m.chat_id AND h.user_a=m.user_a AND h.user_b=m.user_b "
+        "  AND h.divorced_at IS NULL)"
+    )
+    return cur.rowcount
 
 
 def remember(db, chat_id, user_id, name):
@@ -290,12 +339,33 @@ def give_reputation(chat_id, user_id, amount):
 # ═══════════ Операции над браками и семьёй ═══════════
 
 def create_marriage(db, chat_id, a, b, incest):
+    for user in (a, b):
+        if in_shelter(db, chat_id, user):
+            raise ValueError(f"участник {user} живёт в приюте и не может вступать в брак")
     lo, hi = sorted((a, b))
+    now = int(time.time())
     db.execute(
         "INSERT INTO marriages (chat_id, user_a, user_b, since, incest) "
         "VALUES (?, ?, ?, ?, ?)",
-        (chat_id, lo, hi, int(time.time()), int(incest)),
+        (chat_id, lo, hi, now, int(incest)),
     )
+    db.execute(
+        "INSERT INTO marriage_history (chat_id, user_a, user_b, married_at, divorced_at) "
+        "VALUES (?, ?, ?, ?, NULL)",
+        (chat_id, lo, hi, now),
+    )
+
+
+def ever_married(db, chat_id, a, b):
+    """Состояли ли a и b в браке друг с другом хоть раз (в этом чате), в том числе сейчас."""
+    lo, hi = sorted((a, b))
+    for table in ("marriage_history", "marriages"):
+        if db.execute(
+            f"SELECT 1 FROM {table} WHERE chat_id=? AND user_a=? AND user_b=? LIMIT 1",
+            (chat_id, lo, hi),
+        ).fetchone():
+            return True
+    return False
 
 
 def mark_orphan(db, chat_id, user_id, ex_parents=()):
@@ -342,71 +412,38 @@ def render_orphans(db, chat_id, now=None):
     return "\n".join(lines)
 
 
-def orphan_children(db, chat_id, *parent_ids):
-    """Дети этих родителей становятся сиротами: связи стираются, в древо не пишутся."""
-    marks = ",".join("?" * len(parent_ids))
-    kids = [
-        row["child_id"]
-        for row in db.execute(
-            f"SELECT DISTINCT child_id FROM parents "
-            f"WHERE chat_id=? AND parent_id IN ({marks})",
-            (chat_id, *parent_ids),
-        )
-    ]
-    for kid in kids:
-        db.execute(
-            "DELETE FROM parents WHERE chat_id=? AND child_id=?", (chat_id, kid)
-        )
-        mark_orphan(db, chat_id, kid, parent_ids)
-    return kids
-
-
-def orphan_text(db, chat_id, orphans):
-    if not orphans:
-        return ""
-    names = ", ".join(sorted(plain(db, chat_id, k) for k in orphans))
-    return f"🥀 Дети стали сиротами и стёрты из древа ({len(orphans)}): {names}"
-
-
-def purge_stale_parents(db):
-    """Дети прошлых браков (родители больше не женаты друг на друге) → сироты."""
-    married = {
-        (r["chat_id"], r["user_a"], r["user_b"])
-        for r in db.execute("SELECT chat_id, user_a, user_b FROM marriages")
-    }
-    by_child = {}
-    for r in db.execute("SELECT chat_id, child_id, parent_id FROM parents"):
-        by_child.setdefault((r["chat_id"], r["child_id"]), set()).add(r["parent_id"])
-    removed = 0
-    for (chat, child), plist in by_child.items():
-        pair = tuple(sorted(plist))
-        if len(pair) == 2 and (chat, *pair) in married:
-            continue
-        db.execute(
-            "DELETE FROM parents WHERE chat_id=? AND child_id=?", (chat, child)
-        )
-        mark_orphan(db, chat, child, plist)
-        removed += 1
-    return removed
-
-
-def end_marriage(db, chat_id, user_id, orphaned=None):
+def end_marriage(db, chat_id, user_id):
     """Расторгает брак, возвращает id бывшего партнёра или None.
 
-    Дети бывшей пары становятся сиротами; их id добавляются в orphaned (если список передан).
+    Родство не затрагивается: связи в parents остаются, дети не становятся сиротами.
+    Запись о браке остаётся в истории с датой расторжения.
     """
     info = spouse_of(db, chat_id, user_id)
     if not info:
         return None
     partner = info[0]
     lo, hi = sorted((user_id, partner))
+    now = int(time.time())
+    closed = db.execute(
+        "UPDATE marriage_history SET divorced_at=? "
+        "WHERE chat_id=? AND user_a=? AND user_b=? AND divorced_at IS NULL",
+        (now, chat_id, lo, hi),
+    ).rowcount
+    if not closed:
+        # у действующего брака нет открытой записи (база не мигрирована): берём дату из брака
+        row = db.execute(
+            "SELECT since FROM marriages WHERE chat_id=? AND user_a=? AND user_b=?",
+            (chat_id, lo, hi),
+        ).fetchone()
+        db.execute(
+            "INSERT INTO marriage_history "
+            "(chat_id, user_a, user_b, married_at, divorced_at) VALUES (?, ?, ?, ?, ?)",
+            (chat_id, lo, hi, row["since"], now),
+        )
     db.execute(
         "DELETE FROM marriages WHERE chat_id=? AND user_a=? AND user_b=?",
         (chat_id, lo, hi),
     )
-    kids = orphan_children(db, chat_id, user_id, partner)
-    if orphaned is not None:
-        orphaned.extend(kids)
     return partner
 
 
@@ -421,18 +458,24 @@ def adopt_error(db, chat_id, p1, p2, child):
         return "У этого участника уже есть родители."
     if child in ancestors(parents, p1) or child in ancestors(parents, p2):
         return "Нельзя усыновить собственного предка."
+    if ever_married(db, chat_id, p1, child) or ever_married(db, chat_id, p2, child):
+        return "Нельзя усыновить бывшего супруга или супругу."
     return None
 
 
-def create_adoption(db, chat_id, p1, p2, child):
-    """Оформляет усыновление. True, если усыновили сироту и положен бонус к репутации."""
-    now = int(time.time())
+def _insert_parents(db, chat_id, p1, p2, child, now):
     for parent in (p1, p2):
         db.execute(
             "INSERT OR IGNORE INTO parents (chat_id, child_id, parent_id, since) "
             "VALUES (?, ?, ?, ?)",
             (chat_id, child, parent, now),
         )
+
+
+def create_adoption(db, chat_id, p1, p2, child):
+    """Оформляет усыновление. True, если усыновили сироту и положен бонус к репутации."""
+    now = int(time.time())
+    _insert_parents(db, chat_id, p1, p2, child, now)
     row = db.execute(
         "SELECT ex_parents FROM orphans WHERE chat_id=? AND user_id=?",
         (chat_id, child),
@@ -457,6 +500,148 @@ def create_adoption(db, chat_id, p1, p2, child):
         (chat_id, child, now),
     )
     return True
+
+
+# ═══════════ Приют (добровольное сиротство) ═══════════
+
+def _begin_write(db):
+    """Берёт блокировку записи заранее: проверка и изменение идут как одна операция."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+
+
+def in_shelter(db, chat_id, user_id):
+    return db.execute(
+        "SELECT 1 FROM shelter WHERE chat_id=? AND user_id=?", (chat_id, user_id)
+    ).fetchone() is not None
+
+
+def orphan_entry_error(db, chat_id, user_id):
+    """Почему нельзя объявить себя сиротой (текст) или None."""
+    if in_shelter(db, chat_id, user_id):
+        return "Ты уже в приюте."
+    if spouse_of(db, chat_id, user_id):
+        return "Ты состоишь в браке: сначала /развод."
+    if load_parents(db, chat_id).get(user_id):
+        return "У тебя уже есть родители: сиротой может стать только тот, у кого их нет."
+    return None
+
+
+def leave_error(db, chat_id, user_id):
+    """Почему нельзя выйти из приюта (текст) или None."""
+    if in_shelter(db, chat_id, user_id):
+        return None
+    if load_parents(db, chat_id).get(user_id):
+        return "Тебя уже усыновили: статус изменить нельзя."
+    return "Ты не в приюте."
+
+
+def enter_shelter(db, chat_id, user_id):
+    """Принимает в приют. Возвращает текст ошибки или None."""
+    _begin_write(db)
+    error = orphan_entry_error(db, chat_id, user_id)
+    if error:
+        return error
+    db.execute(
+        "INSERT INTO shelter (chat_id, user_id, since) VALUES (?, ?, ?)",
+        (chat_id, user_id, int(time.time())),
+    )
+    return None
+
+
+def leave_shelter(db, chat_id, user_id):
+    """Выход из приюта. Родственные связи не трогает. Возвращает текст ошибки или None."""
+    _begin_write(db)
+    error = leave_error(db, chat_id, user_id)
+    if error:
+        return error
+    db.execute(
+        "DELETE FROM shelter WHERE chat_id=? AND user_id=?", (chat_id, user_id)
+    )
+    return None
+
+
+def adopt_from_shelter(db, chat_id, p1, p2, child):
+    """Усыновление сироты из приюта без его согласия.
+
+    Возвращает (ошибка или None, положен ли бонус к репутации). Всё в одной транзакции:
+    сирота «занимается» удалением из приюта, поэтому усыновить его может только одна пара.
+    """
+    _begin_write(db)
+    info = spouse_of(db, chat_id, p1)
+    if not info or info[0] != p2:
+        return "Состав семьи изменился.", False
+    gone = "Этот участник уже не в приюте: его усыновили или он сам вышел."
+    if not in_shelter(db, chat_id, child):
+        return gone, False
+    error = adopt_error(db, chat_id, p1, p2, child)
+    if error:
+        return error, False
+    claimed = db.execute(
+        "DELETE FROM shelter WHERE chat_id=? AND user_id=?", (chat_id, child)
+    ).rowcount
+    if claimed != 1:
+        return gone, False
+    now = int(time.time())
+    _insert_parents(db, chat_id, p1, p2, child, now)
+    db.execute(
+        "DELETE FROM orphans WHERE chat_id=? AND user_id=?", (chat_id, child)
+    )
+    paid = db.execute(
+        "SELECT paid_at FROM orphan_bonus WHERE chat_id=? AND child_id=?",
+        (chat_id, child),
+    ).fetchone()
+    if paid and now - paid["paid_at"] < ADOPT_BONUS_COOLDOWN:
+        return None, False
+    db.execute(
+        "INSERT OR REPLACE INTO orphan_bonus (chat_id, child_id, paid_at) "
+        "VALUES (?, ?, ?)",
+        (chat_id, child, now),
+    )
+    return None, SHELTER_BONUS > 0
+
+
+def list_shelter(db, chat_id):
+    """Приют чата: давние первыми."""
+    return db.execute(
+        "SELECT user_id, since FROM shelter WHERE chat_id=? ORDER BY since, user_id",
+        (chat_id,),
+    ).fetchall()
+
+
+def render_shelter(db, chat_id, page=1):
+    rows = list_shelter(db, chat_id)
+    if not rows:
+        return "🏠 ПРИЮТ\n\nПриют пуст. Стать сиротой: /сирота"
+    pages = (len(rows) + SHELTER_PAGE_SIZE - 1) // SHELTER_PAGE_SIZE
+    page = max(1, min(page, pages))
+    start = (page - 1) * SHELTER_PAGE_SIZE
+    lines = [f"🏠 ПРИЮТ ({len(rows)})", ""]
+    for i, row in enumerate(rows[start:start + SHELTER_PAGE_SIZE], start + 1):
+        lines.append(f"{i}. {plain(db, chat_id, row['user_id'])}")
+        lines.append(
+            f"    🆔 {row['user_id']} · 📅 с {format_date(row['since'])}"
+        )
+    lines.append("")
+    if pages > 1:
+        lines.append(f"📄 Страница {page} из {pages}. Другая: /приют <номер>")
+    lines.append(
+        f"🎁 За усыновление из приюта каждый из родителей получает "
+        f"+{SHELTER_BONUS:g} к репутации."
+    )
+    lines.append("Усыновить: /усыновить (ответом или @username). Согласие сироты не нужно.")
+    return "\n".join(lines)
+
+
+def marriage_shelter_error(db, chat_id, *user_ids):
+    """Текст, если кто-то из участников живёт в приюте (брак им недоступен), иначе None."""
+    for user in user_ids:
+        if in_shelter(db, chat_id, user):
+            return (
+                f"{mention(db, chat_id, user)} живёт в приюте и не может вступать в брак. "
+                "Выйти из приюта: /несирота."
+            )
+    return None
 
 
 # ═══════════ Древо ═══════════
@@ -895,6 +1080,14 @@ def drop(prop):
         task.cancel()
 
 
+def drop_user_proposals(chat_id, user_id):
+    """Аннулирует все живые предложения, где участвует user_id (предложивший, адресат, супруг)."""
+    for key in list(_PENDING):
+        prop = _PENDING.get(key)
+        if prop and prop.chat_id == chat_id and user_id in (prop.proposer, prop.target, prop.spouse):
+            drop(prop)
+
+
 def find_for(chat_id, user_id):
     """Самое свежее живое предложение, на которое должен ответить user_id."""
     best = None
@@ -1131,6 +1324,10 @@ def register_marriage(client):
             if a == b:
                 await say(event, "🪞 На себе жениться нельзя. Даже в этом чате.")
                 return
+            blocked_text = marriage_shelter_error(db, chat, a, b)
+            if blocked_text:
+                await say(event, f"🏠 {blocked_text}")
+                return
             info = spouse_of(db, chat, a)
             if info:
                 await say(
@@ -1234,11 +1431,17 @@ def register_marriage(client):
             if wait > 0:
                 await say(event, f"⏳ {ma}, не так быстро: следующее предложение через {int(wait) + 1} сек.")
                 return
+            via_shelter = in_shelter(db, chat, c)
             expire_text = f"⌛ Усыновление {mc} не подтверждено вовремя. Заявка аннулирована."
+            if via_shelter:
+                expire_text = (
+                    f"⌛ Усыновление {mc} из приюта не подтверждено вовремя. "
+                    "Заявка аннулирована."
+                )
 
             kids_n = len(couple_children(db, chat, a, b))
             chance = balance = None
-            if kids_n >= FREE_CHILDREN:
+            if not via_shelter and kids_n >= FREE_CHILDREN:
                 blocked = max(
                     _LARGE_BLOCK.get((chat, a), 0), _LARGE_BLOCK.get((chat, b), 0)
                 ) - time.monotonic()
@@ -1253,6 +1456,23 @@ def register_marriage(client):
                 chance = large_family_chance(balance)
 
         _LAST_PROPOSAL[(chat, a)] = time.monotonic()
+        if via_shelter:
+            # сирота из приюта: его согласие не нужно, заявку подтверждает пара
+            need = {a, b} if SHELTER_NEED_BOTH else {a}
+            prop = Proposal(
+                kind="shelter", chat_id=chat, proposer=a, target=c,
+                pending=need, reply_to=event.id, spouse=b,
+            )
+            register(prop, expire_text)
+            who = f"{ma} и {mb}, подтвердите" if SHELTER_NEED_BOTH else f"{ma}, подтверди"
+            await say(
+                event,
+                f"🏠 {ma} и {mb} хотят усыновить {mc} из приюта!\n\n"
+                f"Согласие {mc} не требуется.\n"
+                f"🎁 Бонус: +{SHELTER_BONUS:g} к репутации каждому из родителей.\n\n"
+                f"{who} усыновление: /да или /нет в течение {minutes(PROPOSAL_TTL)} мин.",
+            )
+            return
         prop = Proposal(
             kind="adopt", chat_id=chat, proposer=a, target=c,
             pending={c}, reply_to=event.id, spouse=b, chance=chance,
@@ -1300,6 +1520,12 @@ def register_marriage(client):
         drop(prop)
         if prop.kind == "marry":
             await finalize_marriage(event, prop)
+        elif prop.kind == "shelter":
+            await finalize_shelter_adoption(event, prop)
+        elif prop.kind == "orphan":
+            await finalize_orphan(event, prop)
+        elif prop.kind == "unorphan":
+            await finalize_unorphan(event, prop)
         else:
             await finalize_adoption(event, prop)
 
@@ -1327,6 +1553,10 @@ def register_marriage(client):
 
         if prop.kind == "marry":
             await say(event, f"💔 {who} отказал(а) {proposer}. Мужайся.")
+        elif prop.kind == "shelter":
+            await say(event, f"💔 {who} против: усыновление из приюта отменено.")
+        elif prop.kind in ("orphan", "unorphan"):
+            await say(event, f"🙂 {who} передумал(а): статус не изменился.")
         else:
             await say(event, f"💔 {who} не согласен(на): усыновление отменено.")
 
@@ -1337,6 +1567,10 @@ def register_marriage(client):
 
             if spouse_of(db, chat, a) or spouse_of(db, chat, b):
                 await say(event, "🚫 Пока шло ожидание, кто-то уже вступил в брак. Предложение отменено.")
+                return
+            blocked_text = marriage_shelter_error(db, chat, a, b)
+            if blocked_text:
+                await say(event, f"🚫 {blocked_text} Предложение отменено.")
                 return
 
             rel = relation(load_parents(db, chat), a, b)
@@ -1376,6 +1610,9 @@ def register_marriage(client):
             if not info or info[0] != b:
                 await say(event, "🚫 Состав семьи изменился. Усыновление отменено.")
                 return
+            if in_shelter(db, chat, c):
+                await say(event, "🚫 Этот участник теперь в приюте. Подайте заявку заново. Усыновление отменено.")
+                return
             error = adopt_error(db, chat, a, b, c)
             if error:
                 await say(event, f"🚫 {error} Усыновление отменено.")
@@ -1414,6 +1651,122 @@ def register_marriage(client):
                 )
         await say(event, text)
 
+    async def finalize_shelter_adoption(event, prop):
+        chat, a, b, c = prop.chat_id, prop.proposer, prop.spouse, prop.target
+        with session() as db:
+            error, bonus = adopt_from_shelter(db, chat, a, b, c)
+            ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
+        if error:
+            await say(event, f"🚫 {error} Усыновление отменено.")
+            return
+        drop_user_proposals(chat, c)            # заявки других пар на этого сироту недействительны
+        text = (
+            f"👶 Семья {ma} и {mb} усыновила {mc} из приюта.\n"
+            f"Теперь у {mc} есть родители! 🎉"
+        )
+        if bonus:
+            paid = [give_reputation(chat, p, SHELTER_BONUS) for p in (a, b)]
+            if all(paid):
+                text += (
+                    f"\n🎁 Бонус за усыновление из приюта: +{SHELTER_BONUS:g} к репутации "
+                    f"{ma} и {mb}."
+                )
+        await say(event, text)
+
+    async def finalize_orphan(event, prop):
+        chat, u = prop.chat_id, prop.proposer
+        with session() as db:
+            error = enter_shelter(db, chat, u)
+            mu = mention(db, chat, u)
+        if error:
+            await say(event, f"🚫 {error} Заявка отменена.")
+            return
+        drop_user_proposals(chat, u)            # старые предложения с его участием недействительны
+        await say(
+            event,
+            f"🏠 {mu} объявил(а) себя сиротой и поступил(а) в приют.\n"
+            "Пока он(а) там, вступать в брак нельзя, а любая пара может усыновить без согласия.\n"
+            "Список: /приют · выйти: /несирота",
+        )
+
+    async def finalize_unorphan(event, prop):
+        chat, u = prop.chat_id, prop.proposer
+        with session() as db:
+            error = leave_shelter(db, chat, u)
+            mu = mention(db, chat, u)
+        if error:
+            await say(event, f"🚫 {error} Заявка отменена.")
+            return
+        drop_user_proposals(chat, u)            # заявки на усыновление из приюта недействительны
+        await say(event, f"🏡 {mu} вышел(ла) из приюта. Брак снова доступен.")
+
+    # ── /сирота, /несирота, /приют ──
+
+    @client.on(events.NewMessage(pattern=r"^/сирота(?:@\w+)?\s*$"))
+    async def become_orphan(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+        chat, u = event.chat_id, sender.id
+        with session() as db:
+            remember(db, chat, u, user_name(sender))
+            error = orphan_entry_error(db, chat, u)
+            mu = mention(db, chat, u)
+        if error:
+            await say(event, f"🚫 {error}")
+            return
+        prop = Proposal(
+            kind="orphan", chat_id=chat, proposer=u, target=u,
+            pending={u}, reply_to=event.id,
+        )
+        register(prop, f"⌛ {mu} так и не подтвердил(а) решение. Заявка аннулирована.")
+        await say(
+            event,
+            f"🏠 {mu}, ты хочешь стать сиротой и переехать в приют?\n\n"
+            "• вступать в брак будет нельзя, пока ты в приюте\n"
+            "• любая пара сможет усыновить тебя без твоего согласия\n"
+            "• репутация и остальное сохраняются\n\n"
+            f"Подтверди /да или /нет в течение {minutes(PROPOSAL_TTL)} мин.",
+        )
+
+    @client.on(events.NewMessage(pattern=r"^/несирота(?:@\w+)?\s*$"))
+    async def stop_being_orphan(event):
+        if not event.is_group:
+            return
+        sender = await event.get_sender()
+        if not is_real_user(sender):
+            return
+        chat, u = event.chat_id, sender.id
+        with session() as db:
+            remember(db, chat, u, user_name(sender))
+            error = leave_error(db, chat, u)
+            mu = mention(db, chat, u)
+        if error:
+            await say(event, f"🚫 {error}")
+            return
+        prop = Proposal(
+            kind="unorphan", chat_id=chat, proposer=u, target=u,
+            pending={u}, reply_to=event.id,
+        )
+        register(prop, f"⌛ {mu} так и не подтвердил(а) решение. Заявка аннулирована.")
+        await say(
+            event,
+            f"🏡 {mu}, выйти из приюта?\n\n"
+            "Усыновить тебя через приют будет нельзя, а брак снова станет доступен.\n\n"
+            f"Подтверди /да или /нет в течение {minutes(PROPOSAL_TTL)} мин.",
+        )
+
+    @client.on(events.NewMessage(pattern=r"^/приют(?:@\w+)?(?:\s+(\d+))?\s*$"))
+    async def shelter_list(event):
+        if not event.is_group:
+            return
+        raw = event.pattern_match.group(1)
+        with session() as db:
+            text = render_shelter(db, event.chat_id, int(raw) if raw else 1)
+        await say(event, text)
+
     # ── /развод ──
 
     @client.on(events.NewMessage(pattern=r"^/развод(?:@\w+)?\s*$"))
@@ -1431,19 +1784,14 @@ def register_marriage(client):
             if not info:
                 await say(event, "📄 Ты и так не состоишь в браке.")
                 return
-            orphans = []
-            partner = end_marriage(db, chat, sender.id, orphans)
+            partner = end_marriage(db, chat, sender.id)
             ma, mb = mention(db, chat, sender.id), mention(db, chat, partner)
-            kids_text = orphan_text(db, chat, orphans)
 
         for key in [k for k, p in _PENDING.items()
                     if p.chat_id == chat and sender.id in (p.proposer, p.spouse)]:
             drop(_PENDING[key])
 
-        text = f"📄 {ma} и {mb} больше не пара."
-        if kids_text:
-            text += "\n" + kids_text
-        await say(event, text)
+        await say(event, f"📄 {ma} и {mb} больше не пара.")
 
     async def send_tree(event, text, graph):
         """Картинка древа (большую шлём файлом, чтобы не сжалась), иначе текст."""
@@ -1640,21 +1988,22 @@ def register_marriage(client):
         with session() as db:
             for u in users:
                 remember(db, chat, u.id, user_name(u))
+            blocked_text = marriage_shelter_error(db, chat, a, b)
+            if blocked_text:
+                await say(event, "👑 " + blocked_text)
+                return
             info = spouse_of(db, chat, a)
             if info and info[0] == b:
                 await say(event, "👑 Эти двое уже состоят в браке.")
                 return
             notes = []
             for uid in (a, b):
-                orphans = []
-                old = end_marriage(db, chat, uid, orphans)
+                old = end_marriage(db, chat, uid)
                 if old:
                     notes.append(
                         f"📄 Прежний брак {mention(db, chat, uid)} и "
                         f"{mention(db, chat, old)} расторгнут."
                     )
-                    if orphans:
-                        notes.append(orphan_text(db, chat, orphans))
             rel = relation(load_parents(db, chat), a, b)
             create_marriage(db, chat, a, b, incest=bool(rel))
             ma, mb = mention(db, chat, a), mention(db, chat, b)
@@ -1700,15 +2049,10 @@ def register_marriage(client):
                     "не состоят в браке друг с другом.",
                 )
                 return
-            orphans = []
-            partner = end_marriage(db, chat, a, orphans)
+            partner = end_marriage(db, chat, a)
             ma, mb = mention(db, chat, a), mention(db, chat, partner)
-            kids_text = orphan_text(db, chat, orphans)
         drop_related(chat, {a, partner})
 
-        text = f"👑 Указом создателя брак {ma} и {mb} расторгнут."
-        if kids_text:
-            text += "\n" + kids_text
-        await say(event, text)
+        await say(event, f"👑 Указом создателя брак {ma} и {mb} расторгнут.")
 
     log.info("Модуль браков загружен")

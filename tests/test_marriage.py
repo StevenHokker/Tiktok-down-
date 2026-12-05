@@ -81,47 +81,183 @@ class MarriageTests(unittest.TestCase):
             # нельзя усыновить собственного предка
             self.assertIsNotNone(m.adopt_error(db, CHAT, 3, 99, 1))
 
-    def test_divorce_orphans_children(self):
+    def test_divorce_keeps_kinship(self):
+        # сценарий 1: усыновили → развелись: дети остаются детьми обоих, не сироты
         with m.session() as db:
             self.family(db)
-            orphans = []
-            self.assertEqual(m.end_marriage(db, CHAT, 1, orphans), 2)
-            self.assertEqual(sorted(orphans), [3, 4])
+            self.assertEqual(m.end_marriage(db, CHAT, 1), 2)
+            self.assertIsNone(m.spouse_of(db, CHAT, 1))
             self.assertIsNone(m.spouse_of(db, CHAT, 2))
             self.assertIsNone(m.end_marriage(db, CHAT, 1))
             par = m.load_parents(db, CHAT)
-            self.assertNotIn(3, par)
-            self.assertNotIn(4, par)
+            self.assertEqual(par[3], {1, 2})
+            self.assertEqual(par[4], {1, 2})
             self.assertEqual(par[7], {5, 6})          # чужая семья не тронута
+            self.assertEqual(m.list_orphans(db, CHAT), [])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM orphans").fetchone()[0], 0)
+            # у ребёнка остались оба родителя: усыновить его снова нельзя
             m.create_marriage(db, CHAT, 20, 21, False)
-            self.assertIsNone(m.adopt_error(db, CHAT, 20, 21, 3))   # сироту можно усыновить снова
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 20, 21, 3))
 
-    def test_purge_stale_parents(self):
-        with m.session() as db:
-            self.family(db)
-            m.create_adoption(db, CHAT, 1, 9, 30)     # старая связь: 1 и 9 не женаты
-            self.assertEqual(m.purge_stale_parents(db), 1)
-            self.assertEqual(m.purge_stale_parents(db), 0)
-            par = m.load_parents(db, CHAT)
-        self.assertNotIn(30, par)
-        self.assertEqual(par[3], {1, 2})
-
-    def test_orphan_registry_and_bonus(self):
+    def test_new_spouse_is_not_a_parent(self):
+        # сценарий 2: после развода А женится на В — В не становится родителем Г
         with m.session() as db:
             self.family(db)
             m.end_marriage(db, CHAT, 1)
-            self.assertEqual([r["user_id"] for r in m.list_orphans(db, CHAT)], [3, 4])
-            self.assertIn("СИРОТЫ ЧАТА (2)", m.render_orphans(db, CHAT))
             m.create_marriage(db, CHAT, 1, 9, False)
-            self.assertFalse(m.create_adoption(db, CHAT, 1, 9, 3))   # бывшие родители: без бонуса
+            par = m.load_parents(db, CHAT)
+            self.assertEqual(par[3], {1, 2})
+            self.assertNotIn(9, par[3])
+            self.assertEqual(m.spouse_of(db, CHAT, 1)[0], 9)
+            self.assertEqual(m.couple_children(db, CHAT, 1, 9), set())
+            self.assertEqual(m.couple_children(db, CHAT, 1, 2), {3, 4})
+            m.remember(db, CHAT, 1, "А")
+            m.remember(db, CHAT, 2, "Б")
+            m.remember(db, CHAT, 3, "Г")
+            m.remember(db, CHAT, 9, "В")
+            tree = m.render_tree(db, CHAT, 1)
+            self.assertIn("Супруг(а): В", tree)
+            self.assertIn("Г", tree)
+            graph = m.collect_family(db, CHAT, 3)
+            self.assertEqual(set(graph["parents"][3]), {1, 2})
+            self.assertEqual(graph["marriages"], [(1, 9, False)])
+            chat_graph = m.collect_chat_family(db, CHAT)
+            self.assertEqual(set(chat_graph["parents"][3]), {1, 2})
+
+    def test_cannot_adopt_ex_spouse(self):
+        # сценарий 3: А и Б развелись, А женился на В, А+В пытаются усыновить Б
+        with m.session() as db:
+            m.create_marriage(db, CHAT, 1, 2, False)
+            m.end_marriage(db, CHAT, 1)
+            m.create_marriage(db, CHAT, 1, 9, False)
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 1, 9, 2))
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 9, 1, 2))
+            # посторонний человек без истории брака с А или В усыновляется
+            self.assertIsNone(m.adopt_error(db, CHAT, 1, 9, 30))
+            # история учитывает конкретный чат
+            self.assertIsNone(m.adopt_error(db, CHAT + 1, 1, 9, 2))
+            self.assertTrue(m.ever_married(db, CHAT, 2, 1))
+            self.assertFalse(m.ever_married(db, CHAT + 1, 1, 2))
+
+    def test_cannot_adopt_ex_spouse_of_second_parent(self):
+        with m.session() as db:
+            m.create_marriage(db, CHAT, 8, 2, False)
+            m.end_marriage(db, CHAT, 8)
+            m.create_marriage(db, CHAT, 1, 8, False)      # 8 женат на 1, 2 — бывший 8
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 1, 8, 2))
+
+    def test_parents_survive_restart(self):
+        # сценарий 4: перезапуск бота не трогает родство, в том числе у разведённых
+        with m.session() as db:
+            self.family(db)
+            m.end_marriage(db, CHAT, 1)
+            m.create_adoption(db, CHAT, 1, 9, 30)         # связь без действующего брака
+        m.init_db()
+        m.init_db()
+        with m.session() as db:
+            par = m.load_parents(db, CHAT)
+            self.assertEqual(par[3], {1, 2})
+            self.assertEqual(par[4], {1, 2})
+            self.assertEqual(par[7], {5, 6})
+            self.assertEqual(par[30], {1, 9})
+            self.assertEqual(m.list_orphans(db, CHAT), [])
+
+    def test_step_parent_adoption_after_divorce(self):
+        # сценарий 5: новый супруг может усыновить ребёнка от прошлого брака,
+        # только если у ребёнка есть свободное место среди родителей
+        with m.session() as db:
+            self.family(db)
+            m.end_marriage(db, CHAT, 1)
+            m.create_marriage(db, CHAT, 1, 9, False)
+            # при MAX_PARENTS=2 у Г уже двое родителей — места нет
+            self.assertEqual(m.MAX_PARENTS, 2)
+            self.assertIsNotNone(m.adopt_error(db, CHAT, 1, 9, 3))
+            old = m.MAX_PARENTS
+            m.MAX_PARENTS = 4
+            try:
+                self.assertIsNone(m.adopt_error(db, CHAT, 1, 9, 3))
+                m.create_adoption(db, CHAT, 1, 9, 3)
+            finally:
+                m.MAX_PARENTS = old
+            self.assertEqual(m.load_parents(db, CHAT)[3], {1, 2, 9})
+
+    def test_marriage_history_lifecycle(self):
+        with m.session() as db:
+            m.create_marriage(db, CHAT, 2, 1, False)
+            row = db.execute("SELECT * FROM marriage_history").fetchone()
+            self.assertEqual((row["chat_id"], row["user_a"], row["user_b"]), (CHAT, 1, 2))
+            self.assertIsNone(row["divorced_at"])
+            since = db.execute("SELECT since FROM marriages").fetchone()["since"]
+            self.assertEqual(row["married_at"], since)
+            m.end_marriage(db, CHAT, 1)
+            rows = db.execute("SELECT * FROM marriage_history").fetchall()
+            self.assertEqual(len(rows), 1)                 # обновлена, а не удалена
+            self.assertIsNotNone(rows[0]["divorced_at"])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM marriages").fetchone()[0], 0)
+            m.create_marriage(db, CHAT, 1, 2, False)       # повторный брак — новая запись
+            m.end_marriage(db, CHAT, 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM marriage_history").fetchone()[0], 2)
+
+    def test_history_migration_is_safe_and_idempotent(self):
+        with m.session() as db:
+            db.execute("DROP TABLE marriage_history")      # база старого образца
+            db.execute(
+                "INSERT INTO marriages (chat_id, user_a, user_b, since, incest) "
+                "VALUES (?, 1, 2, 12345, 0)", (CHAT,))
+            db.execute("INSERT INTO parents VALUES (?, 3, 1, 1)", (CHAT,))
+            db.execute("INSERT INTO parents VALUES (?, 3, 2, 1)", (CHAT,))
+        m.init_db()
+        m.init_db()
+        with m.session() as db:
+            rows = db.execute("SELECT * FROM marriage_history").fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual((rows[0]["married_at"], rows[0]["divorced_at"]), (12345, None))
+            self.assertEqual(m.load_parents(db, CHAT)[3], {1, 2})
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM marriages").fetchone()[0], 1)
+            m.end_marriage(db, CHAT, 1)
+            row = db.execute("SELECT * FROM marriage_history").fetchone()
+            self.assertEqual(row["married_at"], 12345)
+            self.assertIsNotNone(row["divorced_at"])
+
+    def test_end_marriage_without_history_row(self):
+        with m.session() as db:
+            db.execute(
+                "INSERT INTO marriages (chat_id, user_a, user_b, since, incest) "
+                "VALUES (?, 1, 2, 777, 0)", (CHAT,))
+            self.assertEqual(m.end_marriage(db, CHAT, 2), 1)
+            row = db.execute("SELECT * FROM marriage_history").fetchone()
+            self.assertEqual(row["married_at"], 777)
+            self.assertIsNotNone(row["divorced_at"])
+
+    def test_orphan_registry_and_bonus(self):
+        # сценарий 6: усыновление сироты работает как раньше
+        with m.session() as db:
+            self.family(db)
+            m.mark_orphan(db, CHAT, 40, (1, 2))            # настоящий сирота, бывшие родители 1 и 2
+            m.mark_orphan(db, CHAT, 41, ())
+            self.assertEqual([r["user_id"] for r in m.list_orphans(db, CHAT)], [40, 41])
+            self.assertIn("СИРОТЫ ЧАТА (2)", m.render_orphans(db, CHAT))
+            m.end_marriage(db, CHAT, 1)
+            m.create_marriage(db, CHAT, 1, 9, False)
+            self.assertFalse(m.create_adoption(db, CHAT, 1, 9, 40))   # бывшие родители: без бонуса
             m.create_marriage(db, CHAT, 20, 21, False)
-            self.assertTrue(m.create_adoption(db, CHAT, 20, 21, 4))  # чужие: бонус
+            self.assertTrue(m.create_adoption(db, CHAT, 20, 21, 41))  # чужие: бонус
             self.assertEqual(m.list_orphans(db, CHAT), [])
             self.assertIn("Сирот нет", m.render_orphans(db, CHAT))
+            m.mark_orphan(db, CHAT, 41, (20, 21))
+            db.execute("DELETE FROM parents WHERE child_id=41")
             m.end_marriage(db, CHAT, 20)
             m.create_marriage(db, CHAT, 30, 31, False)
-            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 4))  # неделя ещё не прошла
-            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 50)) # не сирота: без бонуса
+            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 41))  # неделя ещё не прошла
+            self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 50))  # не сирота: без бонуса
+
+    def test_force_marry_chain_keeps_kinship(self):
+        # /форсбрак: расторжение прежних браков не уничтожает родство
+        with m.session() as db:
+            self.family(db)
+            m.end_marriage(db, CHAT, 2)
+            m.create_marriage(db, CHAT, 1, 9, False)
+            self.assertEqual(m.load_parents(db, CHAT)[3], {1, 2})
 
     def test_large_family_chance(self):
         self.assertEqual(m.large_family_chance(0), m.LARGE_BASE)
