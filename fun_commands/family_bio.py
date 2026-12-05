@@ -59,14 +59,12 @@ body.bio #pan .k1{border-color:#d58b7c}body.bio #pan .k2{border-color:#86a9c4}
 body.bio #bn{background:#6e1a29;color:#fbe9e5;border:1px solid #e6a3ae;border-radius:28px 14px 26px 16px;box-shadow:0 0 20px #b3263f88}
 body.bio .sheet{background:#050204cc}
 body.bio .sheet .box{border:1px solid #7e2f3c;border-radius:48px 28px 0 0/32px 46px 0 0;animation:rise .35s ease-out}
-body.bio .sw{border-radius:24px 14px 22px 16px;background:#2a1119}
 body.bio .ov{background:#070305f5}body.bio .ov img{background:#0a0507}body.bio .ovb{background:#210c13}
 body.bio svg .p>rect.bx{fill-opacity:0;stroke-opacity:0}
 body.bio svg .p.sel>.skin{stroke:#bfe4ea;stroke-width:4}
 body.bio svg .p.rb>.skin{stroke:#e0a08c;stroke-width:3;stroke-dasharray:9 5}
 body.bio svg .p.rm>.skin{stroke:#8fb4d0;stroke-width:3;stroke-dasharray:3 4}
 body.bio svg .rl.rl{font-style:italic}
-body.bio:not(.still) svg.dim .e.hl>polyline:last-child{stroke-dasharray:22 8;animation:flow 1.8s linear infinite}
 body.still *,body.still *:before{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
@@ -132,7 +130,7 @@ function intro(done){
 (function(){var b=el('button',null,'✦');b.id='bAnim';
   function set(off){document.body.classList.toggle('still',off);b.style.opacity=off?'.45':'1';b.title=off?'Включить анимации':'Выключить анимации';b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',off?'true':'false');}
   b.onclick=function(){var off=!document.body.classList.contains('still');ls('ftanim',off?'off':'on');set(off);};
-  $('ctl').appendChild(b);set(ls('ftanim')==='off');})();
+  $('ctl').appendChild(b);set(ls('ftanim')?ls('ftanim')==='off':!!(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches));})();
 /* кнопки масштаба поднимаются над открытой карточкой, чтобы не закрывать её */
 (function(){var c=$('ctl'),p=$('pan');
   function fit(){var h=p.offsetHeight;c.style.bottom=h?Math.max(104,h+16)+'px':'';}

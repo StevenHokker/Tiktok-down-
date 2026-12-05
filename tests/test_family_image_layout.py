@@ -245,10 +245,11 @@ class IncestVictimsAndStyles(unittest.TestCase):
         for word in ("свояченица", "золовка", "шурин", "деверь", "тёща", "свекровь", "сватья"):
             self.assertNotIn(word, page)
 
-    def test_styles_present(self):
+    def test_only_one_style(self):
         page = fi.build_html(self.graph(False))
-        for sid in ("parchment", "forest", "space", "sakura", "sea", "neon"):
-            self.assertIn("id:'%s'" % sid, page)
+        self.assertIn("id:'abyss'", page)
+        for sid in ("light", "dark", "parchment", "forest", "space", "sakura", "sea", "neon"):
+            self.assertNotIn("id:'%s'" % sid, page)
 
     def test_png_grows_for_victim_label(self):
         from PIL import Image
