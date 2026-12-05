@@ -51,8 +51,10 @@ CHANCE_MIN = 1            # шанс всегда в этих пределах, 
 CHANCE_MAX = 95
 TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в /семья
 TREE_MAX_LINES = 40
-CHAT_TREE_MAX_PEOPLE = 60  # сколько людей рисовать в /родословная (самые большие семьи первыми)
-CHAT_TREE_MAX_LINES = 60   # длина текстового древа /родословная
+CHAT_TREE_MAX_PEOPLE = 0   # сколько людей рисовать в /родословная (0 = всех)
+CHAT_TREE_MAX_SIDE = 12000  # предел длинной стороны картинки /родословная, px
+TREE_DOCUMENT_SIDE = 1600  # картинка крупнее этого (или тяжелее 5 МБ) уходит файлом, а не фото
+CHAT_TREE_MAX_LINES = 0    # длина текстового древа /родословная (0 = без обрезки)
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
 ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
@@ -646,7 +648,7 @@ def collect_chat_family(db, chat_id):
 
     shown, group, hidden = set(), {}, 0
     for fam in ordered:
-        if shown and len(shown) + len(fam) > CHAT_TREE_MAX_PEOPLE:
+        if CHAT_TREE_MAX_PEOPLE and shown and len(shown) + len(fam) > CHAT_TREE_MAX_PEOPLE:
             hidden += len(fam)
             continue
         index = len(set(group.values()))
@@ -667,6 +669,7 @@ def collect_chat_family(db, chat_id):
         },
         "marriages": [m for m in marriages if m[0] in shown and m[1] in shown],
         "hidden": hidden,
+        "max_side": CHAT_TREE_MAX_SIDE,
     }
 
 
@@ -739,12 +742,32 @@ def render_chat_tree(graph):
         if person not in seen:
             walk(person, "", True, True)
 
-    if len(lines) > CHAT_TREE_MAX_LINES:
+    if CHAT_TREE_MAX_LINES and len(lines) > CHAT_TREE_MAX_LINES:
         lines = lines[:CHAT_TREE_MAX_LINES] + ["…"]
     if graph.get("hidden"):
         lines.append("")
         lines.append(f"…и ещё людей в других семьях: {graph['hidden']}")
     return "\n".join(lines)
+
+
+def tree_needs_file(png):
+    """True, если картинку нужно слать документом: Telegram сжимает фото до ~1280 px."""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(png)) as im:
+            width, height = im.size
+    except Exception:
+        return False
+    longest, shortest = max(width, height), max(1, min(width, height))
+    return (longest > TREE_DOCUMENT_SIDE or len(png) > 5 * 1024 * 1024
+            or longest / shortest > 15)
+
+
+def tree_text_file(text):
+    """Текстовое древо как файл (в тексте нет HTML-экранирования)."""
+    data = io.BytesIO(html.unescape(text).encode("utf-8"))
+    data.name = "family_tree.txt"
+    return data
 
 
 # ═══════════ Предложения (живут в памяти) ═══════════
@@ -1334,13 +1357,13 @@ def register_marriage(client):
         await say(event, text)
 
     async def send_tree(event, text, graph):
-        """Картинка древа, а если не вышло — текст."""
+        """Картинка древа (большую шлём файлом, чтобы не сжалась), иначе текст."""
         png = None
         if graph:
             try:
                 from fun_commands.family_image import build_png
                 png = await asyncio.get_running_loop().run_in_executor(
-                    None, build_png, graph)
+                    None, build_png, graph, graph.get("max_side"))
             except Exception:
                 log.warning("Картинка древа не нарисована, шлю текстом", exc_info=True)
 
@@ -1353,10 +1376,19 @@ def register_marriage(client):
                     caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
                 await event.client.send_file(
                     event.chat_id, bio, reply_to=event.id, caption=caption,
+                    force_document=tree_needs_file(png),
                 )
                 return
             except Exception:
                 log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)
+
+        if len(text) > 3800:
+            await event.client.send_file(
+                event.chat_id, tree_text_file(text), reply_to=event.id,
+                caption="🌳 Древо не влезает в сообщение, держи файлом",
+                force_document=True,
+            )
+            return
 
         await say(event, text)
 

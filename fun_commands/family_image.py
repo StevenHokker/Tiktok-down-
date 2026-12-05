@@ -254,7 +254,7 @@ def build_layout(graph, box_w):
     return units, unit_of, rows, levels, x, width, left, right
 
 
-def build_png(graph):
+def build_png(graph, max_side=None):
     """PNG-байты с древом. Бросает исключение, если нельзя нарисовать."""
     from PIL import Image, ImageDraw
 
@@ -383,8 +383,9 @@ def build_png(graph):
         draw.text((lx + 28, ly), "кровосмесительный брак", fill=MUTED, font=small, anchor="lm")
 
     longest = max(img.size)
-    if longest > MAX_SIDE:
-        ratio = MAX_SIDE / longest
+    limit = max_side or MAX_SIDE
+    if longest > limit:
+        ratio = limit / longest
         img = img.resize((int(img.width * ratio), int(img.height * ratio)),
                          Image.LANCZOS)
 

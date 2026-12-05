@@ -267,6 +267,63 @@ def command_is_denied(chat_id, command):
 
 command_rights_init()
 
+# BLOCKED_USERS_V1: полная блокировка команд для отдельного участника чата
+
+BLOCKED_USERS = set()   # {(chat_id, user_id)}: копия таблицы blocked_users в памяти
+
+
+def blocked_users_init():
+    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS blocked_users (
+                chat_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                since INTEGER NOT NULL,
+                PRIMARY KEY (chat_id, user_id)
+            )
+        """)
+        rows = db.execute("SELECT chat_id, user_id FROM blocked_users").fetchall()
+    BLOCKED_USERS.clear()
+    BLOCKED_USERS.update((chat_id, user_id) for chat_id, user_id in rows)
+
+
+def user_is_blocked(chat_id, user_id):
+    return user_id is not None and (chat_id, user_id) in BLOCKED_USERS
+
+
+def block_user(chat_id, user_id, name=""):
+    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+        db.execute(
+            "INSERT INTO blocked_users (chat_id, user_id, name, since) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(chat_id, user_id) DO UPDATE SET name=excluded.name",
+            (chat_id, user_id, name, int(time.time())),
+        )
+    BLOCKED_USERS.add((chat_id, user_id))
+
+
+def unblock_user(chat_id, user_id):
+    """True, если участник был заблокирован."""
+    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+        cursor = db.execute(
+            "DELETE FROM blocked_users WHERE chat_id=? AND user_id=?",
+            (chat_id, user_id),
+        )
+    BLOCKED_USERS.discard((chat_id, user_id))
+    return bool(cursor.rowcount)
+
+
+def list_blocked(chat_id):
+    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+        return db.execute(
+            "SELECT user_id, name FROM blocked_users WHERE chat_id=? ORDER BY since",
+            (chat_id,),
+        ).fetchall()
+
+
+blocked_users_init()
+
 # END COMMAND_RIGHTS_SYSTEM_V1
 
 
@@ -290,7 +347,8 @@ async def _whitelist_dispatch(callback, event):
 
     management = command in {
         "/addchat", "/removechat", "/chats",
-        "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset"
+        "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset",
+        "/cmdblock", "/cmdunblock", "/cmdblocked"
     }
 
     # STRICT_WHITELIST: чаты вне белого списка (кроме личных сообщений) бот не
@@ -310,7 +368,16 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = command_is_denied(event.chat_id, command)
 
-    if (management or restricted or command in OWNER_ONLY_COMMANDS) and not owner:
+    # Заблокированному участнику недоступны все команды и голосование «+»/«-».
+    blocked = (
+        not owner
+        and user_is_blocked(event.chat_id, getattr(event, "sender_id", None))
+        and (command.startswith("/") or text in {"+", "-"})
+    )
+
+    if (
+        management or restricted or blocked or command in OWNER_ONLY_COMMANDS
+    ) and not owner:
         if loggable:
             await log_command(event, text, command, status="denied")
 
@@ -526,6 +593,9 @@ def refresh_known_commands():
         "/cmdallow",
         "/cmddeny",
         "/cmdreset",
+        "/cmdblock",
+        "/cmdunblock",
+        "/cmdblocked",
     })
 
     discovered.discard("/repbottom")
@@ -601,6 +671,12 @@ async def command_rights_commands(event):
             "/cmdallow /команда",
             "/cmddeny /команда",
             "/cmdreset /команда",
+            "",
+            "🚫 БЛОКИРОВКА УЧАСТНИКА",
+            "",
+            "/cmdblock (ответом или @user)",
+            "/cmdunblock (ответом или @user)",
+            "/cmdblocked — список заблокированных",
         ])
 
         await event.reply("\n".join(lines))
@@ -674,6 +750,80 @@ _original_add_event_handler(
 )
 
 # END COMMAND_RIGHTS_HANDLERS_V1
+
+# BLOCK_COMMANDS_V1
+
+
+async def user_block_commands(event):
+    """/cmdblock, /cmdunblock, /cmdblocked: только создатель, только в группах из белого списка."""
+    if not event.is_group or not chat_allowed(event.chat_id):
+        return
+
+    if not is_owner_event(event):
+        return
+
+    parts = (event.raw_text or "").strip().split(maxsplit=1)
+    action = parts[0].split("@")[0].lower()
+
+    if action == "/cmdblocked":
+        rows = list_blocked(event.chat_id)
+        if not rows:
+            await event.reply("🚫 Заблокированных участников нет.")
+            return
+        lines = ["🚫 ЗАБЛОКИРОВАННЫЕ УЧАСТНИКИ", ""]
+        for i, (user_id, name) in enumerate(rows):
+            branch = "└" if i == len(rows) - 1 else "├"
+            lines.append(f"{branch} {name} ({user_id})" if name else f"{branch} {user_id}")
+        await event.reply("\n".join(lines))
+        return
+
+    target = None
+    reply = await event.get_reply_message()
+    if reply is not None:
+        target = await reply.get_sender()
+    elif len(parts) > 1 and parts[1].split():
+        arg = parts[1].split()[0]
+        try:
+            target = await client.get_entity(int(arg) if arg.lstrip("-").isdigit() else arg)
+        except Exception:
+            await event.reply("❌ Не удалось найти участника.")
+            return
+
+    if target is None or getattr(target, "id", None) is None:
+        await event.reply(f"Ответь командой на сообщение участника или укажи @username: {action} @user")
+        return
+
+    if target.id == OWNER_ID or getattr(target, "is_self", False):
+        await event.reply("🙂 Себя блокировать не нужно.")
+        return
+
+    name = (
+        getattr(target, "first_name", None)
+        or getattr(target, "username", None)
+        or getattr(target, "title", None)
+        or str(target.id)
+    )
+
+    if action == "/cmdblock":
+        if user_is_blocked(event.chat_id, target.id):
+            await event.reply(f"ℹ️ {name} уже заблокирован.")
+            return
+        block_user(event.chat_id, target.id, name)
+        await event.reply(f"🚫 {name} больше не может пользоваться командами в этом чате.")
+    else:
+        if unblock_user(event.chat_id, target.id):
+            await event.reply(f"✅ {name} снова может пользоваться командами.")
+        else:
+            await event.reply(f"ℹ️ {name} не был заблокирован.")
+
+
+_original_add_event_handler(
+    user_block_commands,
+    events.NewMessage(
+        pattern=r"^/(?:cmdblock|cmdunblock|cmdblocked)(?:@\w+)?(?:\s+.*)?$"
+    )
+)
+
 
 _original_add_event_handler(
     whitelist_commands,
