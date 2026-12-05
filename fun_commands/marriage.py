@@ -1162,6 +1162,7 @@ def collect_family(db, chat_id, user_id, theme=None):
         "exes": exes,
         "marriage_notes": notes,
         "labels": labels,
+        "genders": {pid: gender(pid) for pid in level},
         "theme": theme or tree_theme(db, user_id),
     }
 
@@ -1367,6 +1368,7 @@ def collect_chat_family(db, chat_id, theme=None):
         "kinds": kinds,
         "exes": exes,
         "marriage_notes": notes,
+        "genders": {p: gender_of(db, chat_id, p) for p in shown},
         "theme": theme or normalize_tree_theme(DEFAULT_TREE_THEME),
         "hidden": hidden,
         "max_side": CHAT_TREE_MAX_SIDE,

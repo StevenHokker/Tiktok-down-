@@ -624,7 +624,109 @@ def _extend_html(page):
     page = page.replace('<div id="ctl">', HTML_EXTRA_UI + '<div id="ctl">', 1)
     page = page.replace('<button onclick="treeApi.reset()">&#8634;</button>',
                         '<button onclick="treeApi.reset()">&#8634;</button><button id="png">&#8681;</button>', 1)
-    return page.replace("</body>", HTML_EXTRA_CSS + "<script>" + HTML_EXTRA_JS + "</script>\n</body>", 1)
+    return page.replace("</body>", HTML_EXTRA_CSS + "<script>" + HTML_EXTRA_JS + HTML_ROLES_JS + "</script>\n</body>", 1)
+
+
+HTML_ROLES_JS = """
+(function(){
+var svg=document.getElementById('tree'),NS='http://www.w3.org/2000/svg';
+var P={},par={},step={},sp={},ex={},kid={},hasFocus=false;
+function W(v){return(v||'').split(' ').filter(Boolean);}
+function add(o,k,v){(o[k]=o[k]||{})[v]=1;}
+function K(o,x){return Object.keys(o[x]||{});}
+function G(g,m,f,n){return g==='m'?m:g==='f'?f:n;}
+function isStep(c,p){return !!(step[c]&&step[c][p]);}
+svg.querySelectorAll('.p').forEach(function(g){P[g.getAttribute('data-id')]=g.getAttribute('data-g')||'';if(g.getAttribute('data-f')==='1')hasFocus=true;});
+if(hasFocus)return;
+svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');
+  W(e.getAttribute('data-p')).forEach(function(p){if(c in P&&p in P){add(par,c,p);add(kid,p,c);}});
+  W(e.getAttribute('data-s')).forEach(function(p){add(step,c,p);});});
+svg.querySelectorAll('.m').forEach(function(m){var a=m.getAttribute('data-a'),b=m.getAttribute('data-b');
+  if(!(a in P&&b in P))return;
+  if(m.getAttribute('data-k')==='x'){add(ex,a,b);add(ex,b,a);}else{add(sp,a,b);add(sp,b,a);}});
+function walk(F,rel){var out={},seen={},fr=[F],d=0;seen[F]=1;
+  while(fr.length&&d<8){d++;var nx=[];fr.forEach(function(u){K(rel,u).forEach(function(v){if(!seen[v]){seen[v]=1;out[v]=d;nx.push(v);}});});fr=nx;}
+  return out;}
+function roles(F){
+  var L={};
+  function put(id,t){if(id!==F&&id in P&&!(id in L))L[id]=t;}
+  var s0=K(sp,F)[0];
+  if(s0)put(s0,G(P[s0],'муж','жена','супруг(а)'));
+  K(ex,F).forEach(function(x){put(x,G(P[x],'бывший муж','бывшая жена','бывший(ая) супруг(а)'));});
+  var anc=walk(F,par),desc=walk(F,kid);
+  Object.keys(anc).sort(function(a,b){return anc[a]-anc[b];}).forEach(function(a){
+    var d=anc[a],g=P[a],t;
+    if(d===1)t=isStep(F,a)?G(g,'отчим','мачеха','приёмный родитель'):G(g,'отец','мать','родитель');
+    else if(d===2)t=G(g,'дедушка','бабушка','дедушка/бабушка');
+    else if(d===3)t=G(g,'прадедушка','прабабушка','прадед/прабабушка');
+    else t='предок ('+d+'-е колено)';
+    put(a,t);});
+  Object.keys(desc).sort(function(a,b){return desc[a]-desc[b];}).forEach(function(k){
+    var d=desc[k],g=P[k],t;
+    if(d===1)t=isStep(k,F)?G(g,'пасынок','падчерица','приёмный ребёнок'):G(g,'сын','дочь','ребёнок');
+    else if(d===2)t=G(g,'внук','внучка','внук/внучка');
+    else if(d===3)t=G(g,'правнук','правнучка','правнук/правнучка');
+    else t='потомок ('+d+'-е колено)';
+    put(k,t);});
+  var mine=K(par,F),mm=mine.filter(function(x){return !isStep(F,x);}),sibs=[];
+  Object.keys(P).forEach(function(o){
+    if(o===F)return;var th=K(par,o);
+    if(!th.some(function(x){return mine.indexOf(x)>=0;}))return;
+    sibs.push(o);
+    var mt=th.filter(function(x){return !isStep(o,x);});
+    var full=mm.length>0&&mt.length===mm.length&&mm.every(function(x){return mt.indexOf(x)>=0;});
+    put(o,full?G(P[o],'брат','сестра','брат/сестра'):G(P[o],'сводный брат','сводная сестра','сводный брат/сестра'));});
+  K(kid,F).forEach(function(k){K(par,k).forEach(function(co){if(co!==F)put(co,G(P[co],'отец ребёнка','мать ребёнка','второй родитель'));});});
+  Object.keys(desc).forEach(function(k){var p=K(sp,k)[0];if(!p)return;
+    if(desc[k]===1){put(p,G(P[p],'зять','невестка','супруг(а) ребёнка'));}});
+  var fg=P[F];
+  if(s0){
+    var spp=K(par,s0);
+    spp.forEach(function(p){
+      put(p,fg==='m'?G(P[p],'тесть','тёща','родитель жены'):fg==='f'?G(P[p],'свёкор','свекровь','родитель мужа'):G(P[p],'родитель супруга','родитель супруги','родитель супруга(и)'));});
+    Object.keys(P).forEach(function(o){
+      if(o===F||o===s0)return;
+      if(!K(par,o).some(function(x){return spp.indexOf(x)>=0;}))return;
+      put(o,fg==='m'?G(P[o],'шурин','свояченица','брат/сестра жены'):fg==='f'?G(P[o],'деверь','золовка','брат/сестра мужа'):G(P[o],'брат супруга(и)','сестра супруга(и)','брат/сестра супруга(и)'));});
+  }
+  sibs.forEach(function(s){var p=K(sp,s)[0];
+    if(p)put(p,G(P[p],'зять','невестка','супруг(а) брата/сестры'));
+    K(kid,s).forEach(function(k){put(k,G(P[k],'племянник','племянница','племянник/племянница'));});});
+  mm.forEach(function(pr){K(par,pr).forEach(function(gp){K(kid,gp).forEach(function(u){
+    if(u===pr||u===F||mine.indexOf(u)>=0)return;
+    put(u,G(P[u],'дядя','тётя','дядя/тётя'));
+    var p=K(sp,u)[0];if(p&&mine.indexOf(p)<0)put(p,G(P[p],'дядя','тётя','дядя/тётя'));
+    K(kid,u).forEach(function(c){put(c,G(P[c],'двоюродный брат','двоюродная сестра','двоюродный брат/сестра'));});});});});
+  Object.keys(desc).forEach(function(k){var p=K(sp,k)[0];if(!p)return;
+    if(desc[k]===1){K(par,p).forEach(function(x){if(x!==F&&x!==s0)put(x,G(P[x],'сват','сватья','сват/сватья'));});}
+    else if(desc[k]===2){var kg=P[k],who=kg==='m'?'внука':kg==='f'?'внучки':'внука/внучки';
+      put(p,G(P[p],'муж','жена','супруг(а)')+' '+who);}});
+  return L;
+}
+function clearTags(){svg.querySelectorAll('.rl').forEach(function(t){t.parentNode.removeChild(t);});}
+function draw(F){
+  clearTags();if(!F)return;
+  var L=roles(F),bg=svg.querySelector('rect').getAttribute('fill')||'#16181e',n=parseInt(bg.slice(1),16),lt=((n>>16)&255)+((n>>8)&255)+(n&255)>384;
+  svg.querySelectorAll('.p').forEach(function(g){
+    var id=g.getAttribute('data-id'),t=L[id];if(id===F||!t)return;
+    var r=g.querySelector('rect'),e=document.createElementNS(NS,'text');
+    e.setAttribute('class','rl');e.setAttribute('x',+r.getAttribute('x')+r.getAttribute('width')/2);
+    e.setAttribute('y',+r.getAttribute('y')-8);e.setAttribute('text-anchor','middle');
+    e.setAttribute('font-size','20');e.setAttribute('fill',lt?'#8a5200':'#f2c14e');e.setAttribute('stroke',bg);
+    e.setAttribute('stroke-width','5');e.setAttribute('paint-order','stroke');
+    e.setAttribute('style','pointer-events:none');
+    e.setAttribute('opacity',g.classList.contains('hl')?'1':'0.75');
+    e.textContent=t;svg.appendChild(e);});
+}
+var last=null;
+new MutationObserver(function(){
+  var s=svg.querySelector('.p.sel'),id=s?s.getAttribute('data-id'):null;
+  if(id===last)return;last=id;draw(id);
+}).observe(svg,{attributes:true,attributeFilter:['class'],subtree:true});
+var h=document.getElementById('hint');
+if(h)h.textContent='Нажми на человека: родня, карточка и подписи, кто кем ему приходится. Двойное нажатие — сброс.';
+})();
+"""
 
 
 def _hex(color):
@@ -1599,7 +1701,8 @@ def _render(graph, max_side, fmt):
                 child_colors.setdefault(child, [])
                 if color not in child_colors[child]:
                     child_colors[child].append(color)
-                cv.begin("e long" if is_long else "e", c=child, p=" ".join(str(m) for m in members))
+                cv.begin("e long" if is_long else "e", c=child, p=" ".join(str(m) for m in members),
+                         s=" ".join(str(m) for m in members if kinds.get((child, m)) == "step"))
                 stroke(round_corners(shift(pts)), color, dashed)
                 cv.end()
             continue
@@ -1744,7 +1847,7 @@ def _render(graph, max_side, fmt):
         if total_w:
             occupied.append((mx - total_w / 2 - 3, ny - 12, mx + total_w / 2 + 3, ny + 12))
         side_geo[(min(a, b), max(a, b), kind)] = (path, (mx, my), ny)
-        cv.begin("m", a=a, b=b)
+        cv.begin("m", a=a, b=b, k=kind)
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
         cv.end()
 
@@ -1752,7 +1855,7 @@ def _render(graph, max_side, fmt):
     for pid, (cx, top) in all_box.items():
         w = box_w[pid]
         focus = pid == graph.get("focus")
-        cv.begin("p", id=pid)
+        cv.begin("p", id=pid, g=(graph.get("genders") or {}).get(pid) or "", f="1" if focus else "")
         cv.rounded_rectangle(
             [cx - w / 2, top, cx + w / 2, top + bh], radius=14,
             fill=th["focus_fill"] if focus else th["box_fill"],
@@ -1775,7 +1878,7 @@ def _render(graph, max_side, fmt):
         if a not in all_box or b not in all_box:
             continue
         color = link_color(kind, inc)
-        cv.begin("m", a=a, b=b)
+        cv.begin("m", a=a, b=b, k=kind)
         if _adjacent(blocks, a, b):
             left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
             x1 = all_box[left_id][0] + box_w[left_id] / 2
