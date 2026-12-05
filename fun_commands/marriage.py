@@ -7,6 +7,7 @@
   /развод            расторгнуть брак (достаточно желания одного)
   /усыновить [@user] супружеская пара усыновляет участника (нужно согласие только усыновляемого)
   /семья [@user]     семейное древо
+  /родословная       общее древо чата: все семьи на одной картинке
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
   /сироты            список сирот (за усыновление сироты — бонус к репутации)
@@ -50,6 +51,8 @@ CHANCE_MIN = 1            # шанс всегда в этих пределах, 
 CHANCE_MAX = 95
 TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в /семья
 TREE_MAX_LINES = 40
+CHAT_TREE_MAX_PEOPLE = 60  # сколько людей рисовать в /родословная (самые большие семьи первыми)
+CHAT_TREE_MAX_LINES = 60   # длина текстового древа /родословная
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
 ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
@@ -567,6 +570,183 @@ def collect_family(db, chat_id, user_id):
     }
 
 
+def chat_family_levels(parents, marriages):
+    """{id: поколение} для всех, кто есть в родне или браках чата.
+
+    У тех, у кого нет родителей, уровень 0; ребёнок стоит на уровень ниже
+    самого «младшего» из родителей. Супруг без родителей поднимается на уровень
+    партнёра, чтобы пара стояла в одном ряду.
+    """
+    people = set(parents)
+    for plist in parents.values():
+        people.update(plist)
+    for a, b, _inc in marriages:
+        people.update((a, b))
+
+    cap = len(people)
+    level = {p: 0 for p in people}
+    for _ in range(cap + 1):
+        changed = False
+        for child, plist in parents.items():
+            if not plist:
+                continue
+            want = min(max(level[p] for p in plist) + 1, cap)
+            if level[child] < want:
+                level[child] = want
+                changed = True
+        for a, b, inc in marriages:
+            if inc or level[a] == level[b]:
+                continue
+            low, high = (a, b) if level[a] < level[b] else (b, a)
+            if not parents.get(low):
+                level[low] = level[high]
+                changed = True
+        if not changed:
+            break
+    return level
+
+
+def collect_chat_family(db, chat_id):
+    """Данные для общего древа чата или None, если в чате нет ни браков, ни родни."""
+    from fun_commands.family_image import clean_name
+
+    parents = load_parents(db, chat_id)
+    marriages = [
+        (min(r["user_a"], r["user_b"]), max(r["user_a"], r["user_b"]), bool(r["incest"]))
+        for r in list_marriages(db, chat_id)
+    ]
+    level = chat_family_levels(parents, marriages)
+    if not level:
+        return None
+
+    # Семьи: группы людей, связанных родством или браком
+    root = {p: p for p in level}
+
+    def find(p):
+        while root[p] != p:
+            root[p] = root[root[p]]
+            p = root[p]
+        return p
+
+    for child, plist in parents.items():
+        for parent in plist:
+            root[find(child)] = find(parent)
+    for a, b, _inc in marriages:
+        root[find(a)] = find(b)
+
+    families = {}
+    for p in level:
+        families.setdefault(find(p), []).append(p)
+
+    names = {p: name_of(db, chat_id, p) for p in level}
+    ordered = sorted(
+        families.values(),
+        key=lambda f: (-len(f), min(clean_name(names[p]).lower() for p in f)),
+    )
+
+    shown, group, hidden = set(), {}, 0
+    for fam in ordered:
+        if shown and len(shown) + len(fam) > CHAT_TREE_MAX_PEOPLE:
+            hidden += len(fam)
+            continue
+        index = len(set(group.values()))
+        for p in fam:
+            group[p] = index
+        shown.update(fam)
+
+    return {
+        "focus": None,
+        "title": "Общее древо чата",
+        "people": {p: names[p] for p in shown},
+        "level": {p: level[p] for p in shown},
+        "group": group,
+        "parents": {
+            c: [p for p in plist if p in shown]
+            for c, plist in parents.items()
+            if c in shown
+        },
+        "marriages": [m for m in marriages if m[0] in shown and m[1] in shown],
+        "hidden": hidden,
+    }
+
+
+def render_chat_tree(graph):
+    """Текстовое общее древо (запасной вариант, если картинку нарисовать нельзя)."""
+    if graph is None:
+        return "🌱 В чате пока нет ни браков, ни родни."
+
+    people = graph["people"]
+    group = graph["group"]
+    parents = graph["parents"]
+    children = invert(parents)
+    spouse = {}
+    for a, b, inc in graph["marriages"]:
+        spouse[a] = (b, inc)
+        spouse[b] = (a, inc)
+
+    def name(p):
+        return html.escape(people[p])
+
+    def label(p):
+        info = spouse.get(p)
+        if not info:
+            return name(p)
+        mark = " ⚠️" if info[1] else ""
+        return f"{name(p)} 💍 {name(info[0])}{mark}"
+
+    seen = set()
+    lines = ["🌳 ОБЩЕЕ ДРЕВО ЧАТА"]
+
+    def walk(person, prefix, last, top):
+        partner = spouse.get(person, (None,))[0]
+        seen.add(person)
+        if partner is not None:
+            seen.add(partner)
+        if top:
+            lines.append("")
+            lines.append(f"👪 {label(person)}")
+            child_prefix = ""
+        else:
+            lines.append(f"{prefix}{'└' if last else '├'} {label(person)}")
+            child_prefix = prefix + ("  " if last else "│ ")
+
+        kids = set(children.get(person, ()))
+        if partner is not None:
+            kids |= children.get(partner, set())
+        picked, blocked = [], set()
+        for kid in sorted(kids, key=lambda k: people[k].lower()):
+            if kid in seen or kid in blocked:
+                continue
+            picked.append(kid)
+            blocked.add(kid)
+            if kid in spouse:
+                blocked.add(spouse[kid][0])
+        for i, kid in enumerate(picked):
+            walk(kid, child_prefix, i == len(picked) - 1, False)
+
+    roots = sorted(
+        (p for p in people if not parents.get(p)),
+        key=lambda p: (group[p], people[p].lower()),
+    )
+    for person in roots:
+        if person in seen:
+            continue
+        info = spouse.get(person)
+        if info and parents.get(info[0]) and info[0] not in seen:
+            continue  # покажется рядом с супругом(ой) в его ветке
+        walk(person, "", True, True)
+    for person in sorted(people, key=lambda p: (group[p], people[p].lower())):
+        if person not in seen:
+            walk(person, "", True, True)
+
+    if len(lines) > CHAT_TREE_MAX_LINES:
+        lines = lines[:CHAT_TREE_MAX_LINES] + ["…"]
+    if graph.get("hidden"):
+        lines.append("")
+        lines.append(f"…и ещё людей в других семьях: {graph['hidden']}")
+    return "\n".join(lines)
+
+
 # ═══════════ Предложения (живут в памяти) ═══════════
 
 @dataclass
@@ -810,7 +990,7 @@ def register_marriage(client):
     # ── /брак ──
 
     @client.on(events.NewMessage(
-        pattern=r"^/(?:брак|свадьба)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+        pattern=r"^/брак(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def propose_marriage(event):
         if not event.is_group:
@@ -899,7 +1079,7 @@ def register_marriage(client):
     # ── /усыновить ──
 
     @client.on(events.NewMessage(
-        pattern=r"^/(?:усыновить|удочерить)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+        pattern=r"^/усыновить(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def propose_adoption(event):
         if not event.is_group:
@@ -980,7 +1160,7 @@ def register_marriage(client):
     # ── /да и /нет ──
 
     @client.on(events.NewMessage(
-        pattern=r"^/(?:да|принять)(?:@\w+)?\s*$"
+        pattern=r"^/да(?:@\w+)?\s*$"
     ))
     async def answer_yes(event):
         if not event.is_group:
@@ -1012,7 +1192,7 @@ def register_marriage(client):
             await finalize_adoption(event, prop)
 
     @client.on(events.NewMessage(
-        pattern=r"^/(?:нет|отказать)(?:@\w+)?\s*$"
+        pattern=r"^/нет(?:@\w+)?\s*$"
     ))
     async def answer_no(event):
         if not event.is_group:
@@ -1153,10 +1333,37 @@ def register_marriage(client):
             text += "\n" + kids_text
         await say(event, text)
 
+    async def send_tree(event, text, graph):
+        """Картинка древа, а если не вышло — текст."""
+        png = None
+        if graph:
+            try:
+                from fun_commands.family_image import build_png
+                png = await asyncio.get_running_loop().run_in_executor(
+                    None, build_png, graph)
+            except Exception:
+                log.warning("Картинка древа не нарисована, шлю текстом", exc_info=True)
+
+        if png:
+            try:
+                bio = io.BytesIO(png)
+                bio.name = "family_tree.png"
+                caption = "🌳 " + graph["title"]
+                if graph.get("hidden"):
+                    caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+                await event.client.send_file(
+                    event.chat_id, bio, reply_to=event.id, caption=caption,
+                )
+                return
+            except Exception:
+                log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)
+
+        await say(event, text)
+
     # ── /семья ──
 
     @client.on(events.NewMessage(
-        pattern=r"^/(?:семья|древо)(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+        pattern=r"^/семья(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def family_tree(event):
         if not event.is_group:
@@ -1183,28 +1390,20 @@ def register_marriage(client):
             text = render_tree(db, event.chat_id, user.id)
             graph = collect_family(db, event.chat_id, user.id)
 
-        png = None
-        if graph:
-            try:
-                from fun_commands.family_image import build_png
-                png = await asyncio.get_running_loop().run_in_executor(
-                    None, build_png, graph)
-            except Exception:
-                log.warning("Картинка древа не нарисована, шлю текстом", exc_info=True)
+        await send_tree(event, text, graph)
 
-        if png:
-            try:
-                bio = io.BytesIO(png)
-                bio.name = "family_tree.png"
-                await event.client.send_file(
-                    event.chat_id, bio, reply_to=event.id,
-                    caption="🌳 " + graph["title"],
-                )
-                return
-            except Exception:
-                log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)
+    # ── /родословная ──
 
-        await say(event, text)
+    @client.on(events.NewMessage(pattern=r"^/родословная(?:@\w+)?\s*$"))
+    async def chat_family_tree(event):
+        if not event.is_group:
+            return
+
+        with session() as db:
+            graph = collect_chat_family(db, event.chat_id)
+            text = render_chat_tree(graph)
+
+        await send_tree(event, text, graph)
 
     # ── /браки ──
 

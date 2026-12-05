@@ -109,8 +109,8 @@ RESTRICTED_COMMANDS = {
 # Команды, ответы которых идут без реплая на сообщение вызвавшего.
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
-# Журналы: всегда только владельцу, права не настраиваются.
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog")
+# Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод).
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}
@@ -619,8 +619,8 @@ async def command_rights_commands(event):
 
     if target in OWNER_ONLY_COMMANDS:
         await event.reply(
-            "📋 Команды журналов всегда доступны "
-            "только создателю и не настраиваются."
+            "📋 Эта команда всегда доступна "
+            "только создателю и не настраивается."
         )
         return
 

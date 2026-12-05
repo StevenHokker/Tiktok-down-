@@ -187,9 +187,15 @@ def build_layout(graph, box_w):
         sum(box_w[p] for p in u) + SPOUSE_GAP * (len(u) - 1) for u in units
     ]
 
+    # Семьи (если заданы) идут подряд и не перемешиваются
+    group = graph.get("group") or {}
+
+    def gkey(i):
+        return group.get(units[i][0], 0)
+
     # Порядок в рядах: сначала по имени, затем несколько проходов по средним
     for lv in levels:
-        rows[lv].sort(key=lambda i: clean_name(people[units[i][0]]).lower())
+        rows[lv].sort(key=lambda i: (gkey(i), clean_name(people[units[i][0]]).lower()))
 
     def index_map():
         pos = {}
@@ -202,12 +208,12 @@ def build_layout(graph, box_w):
     for _ in range(4):
         pos = index_map()
         for lv in levels[1:]:
-            rows[lv].sort(key=lambda i: (
-                sum(pos[j] for j in up[i]) / len(up[i]) if up[i] else pos[i]))
+            rows[lv].sort(key=lambda i: (gkey(i), (
+                sum(pos[j] for j in up[i]) / len(up[i]) if up[i] else pos[i])))
             pos = index_map()
         for lv in reversed(levels[:-1]):
-            rows[lv].sort(key=lambda i: (
-                sum(pos[j] for j in down[i]) / len(down[i]) if down[i] else pos[i]))
+            rows[lv].sort(key=lambda i: (gkey(i), (
+                sum(pos[j] for j in down[i]) / len(down[i]) if down[i] else pos[i])))
             pos = index_map()
 
     # Координаты: начальная упаковка и сглаживание по связям
