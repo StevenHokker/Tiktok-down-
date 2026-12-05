@@ -2,17 +2,19 @@
 """HTML-страница семейного древа: интерфейс, стили оформления и скрипты.
 
 Страница одна, без внешних файлов и сети. Внутри: поиск, панель кнопок (картинка,
-помощь), карточка человека, поиск связи между людьми. Оформление одно — «Бездна», анимации лежат в family_fx.py.
+помощь), карточка человека, поиск связи между людьми. Оформление одно — «Бездна»: арт и орнаменты в
+family_art.py, стили компонентов в family_bio.py, лёгкие эффекты в family_fx.py.
 Участники кровосмесительного брака получают красный ник и подпись «ЖЕРТВА ИНЦЕСТА» (family_image.py).
 """
 
 import json
 
+from fun_commands.family_art import dress_css
 from fun_commands.family_bio import BIO_CSS, BIO_JS, BIO_UI
 from fun_commands.family_fx import FX_CSS, FX_JS, FX_UI
 
 PAGE_CSS = r"""
-:root{--bg:#fbf7ef;--card:#fff;--tx:#2b2b2b;--mu:#7a705e;--bd:#c9b99a;--ac:#e0a800;--chip:#efe6d2;--dg:#d32f2f;--hot:#a85f00}
+:root{--bg:#12040a;--card:#1c0710;--tx:#fbe9e4;--mu:#c9a0aa;--bd:#a02a48;--ac:#2de6d6;--chip:#3a0f24;--dg:#ff6a78;--hot:#ffd54a;color-scheme:dark}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
 #wrap{position:fixed;inset:0}#wrap svg{display:block;width:100%;height:100%}
@@ -26,7 +28,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .mu,#res small{color:var(--mu)}.bad{color:var(--dg)!important;font-weight:700}
 .tb{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:9px 6px;border-radius:20px;border:1px solid var(--bd);background:var(--card);box-shadow:0 1px 5px #0003;font-size:14px}
 .tb:active,.go:active{transform:scale(.97)}
-#ctl{position:fixed;right:8px;bottom:104px;z-index:5;display:flex;flex-direction:column;gap:8px}
+#ctl{position:fixed;right:8px;bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;flex-direction:column;gap:8px}
 #ctl button{width:42px;height:42px;border-radius:21px;border:1px solid var(--bd);background:var(--card);font-size:24px;line-height:1;box-shadow:0 1px 5px #0003;padding:0}
 #hint{position:fixed;left:8px;right:8px;bottom:10px;max-width:560px;margin:0 auto;z-index:5;font-size:14px;line-height:1.4;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:9px 12px;box-shadow:0 1px 6px #0003}
 #bn{display:none;position:fixed;left:8px;right:8px;top:112px;max-width:560px;margin:0 auto;z-index:7;background:var(--ac);color:#222;font-weight:600;font-size:14px;border-radius:12px;padding:10px 12px;box-shadow:0 2px 10px #0005;cursor:pointer;text-align:center}
@@ -73,9 +75,9 @@ PAGE_UI = r"""<div id="top">
 <li><b>Поиск</b> сверху: начните вводить имя и выберите человека из списка.</li>
 <li><b>Связь между людьми:</b> в карточке нажмите «Показать связь…», затем на втором человеке.</li>
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; тянуть схему можно пальцем. «⌂» — показать всё древо.</li>
-<li><b>Поколения:</b> кнопки «▲» и «▼» перемещают камеру к соседнему поколению. «✦» выключает анимации.</li>
+<li><b>Поколения:</b> кнопки «▲» и «▼» перемещают камеру к соседнему поколению. «✦» выключает мерцание фона.</li>
 <li><b>Картинка:</b> кнопка «⬇️» собирает схему в PNG.</li></ol>
-<p><b>Обозначения.</b> ❤ — брак, 💔 — развод, ⚠ — кровосмесительный брак. Участники такого брака отмечены красным ником и подписью «ЖЕРТВА ИНЦЕСТА». Золотой пунктир вокруг карточки — кровные родственники, голубой точечный — родня по браку, пунктирная линия — приёмный родитель.</p>
+<p><b>Обозначения.</b> ❤ — брак, 💔 — развод, ⚠ — кровосмесительный брак. Участники такого брака отмечены красным ником и подписью «ЖЕРТВА ИНЦЕСТА». Оранжевый пунктир вокруг карточки — кровные родственники, фиолетовый точечный — родня по браку, пунктирная линия — приёмный родитель. Бирюзовая рамка — выбранный человек.</p>
 <button class="cl">Понятно</button></div></div>
 """
 
@@ -208,7 +210,7 @@ function draw(F){
     placed.push([cx-w/2,y-h,cx+w/2,y]);
     var e=document.createElementNS(NS,'text');
     e.setAttribute('class','rl');e.setAttribute('x',cx);e.setAttribute('y',y);e.setAttribute('text-anchor','middle');
-    e.setAttribute('font-size',fs);e.setAttribute('fill',cat==='m'?(lt?'#00657f':'#6fd3f0'):(lt?'#8a5200':'#f2c14e'));
+    e.setAttribute('font-size',fs);e.setAttribute('fill',cat==='m'?(lt?'#00657f':'#5ff0e4'):(lt?'#8a5200':'#ffb27a'));
     e.setAttribute('stroke',bg);e.setAttribute('stroke-width',fs/4);e.setAttribute('paint-order','stroke');
     e.setAttribute('style','pointer-events:none');e.textContent=t;svg.appendChild(e);});
 }
@@ -289,8 +291,8 @@ new MutationObserver(onSel).observe(svg,{attributes:true,attributeFilter:['class
 bn.onclick=cancelLink;
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){cancelLink();}});
 var rq=0;
-new MutationObserver(function(){syncArt();if(hasFocus||!tagFor||rq||window.treeFlying)return;rq=requestAnimationFrame(function(){rq=0;
-  var k=scaleK();if(Math.abs(k-lastK)/lastK>0.06)draw(tagFor);});}).observe(svg,{attributes:true,attributeFilter:['viewBox']});
+new MutationObserver(function(){if(hasFocus||!tagFor||window.treeFlying)return;clearTimeout(rq);rq=setTimeout(function(){
+  var k=scaleK();if(Math.abs(k-lastK)/lastK>0.06)draw(tagFor);},140);}).observe(svg,{attributes:true,attributeFilter:['viewBox']});
 /* ── поиск ── */
 var qi=$('q'),res=$('res');
 function runSearch(pick){res.innerHTML='';var v=qi.value.trim().toLowerCase();if(!v)return;
@@ -304,7 +306,7 @@ qi.onkeydown=function(e){if(e.key==='Enter')runSearch(true);};
 /* ── стили оформления ── */
 var HF=svg.getAttribute('font-family'),curStyle=null,art=document.createElementNS(NS,'svg');
 art.setAttribute('id','art');art.setAttribute('preserveAspectRatio','xMidYMid slice');art.setAttribute('viewBox','0 0 1000 600');art.style.pointerEvents='none';
-var bgRect=svg.querySelector('rect');svg.insertBefore(art,bgRect.nextSibling);
+var bgRect=svg.querySelector('rect');svg.insertBefore(art,bgRect.nextSibling);   /* пустой: арт кладётся сюда только при сохранении PNG */
 var BASE=((bgRect.getAttribute('fill')||'').toLowerCase()===THEMES.dark.bg)?'dark':'light',ROLEMAP={};
 Object.keys(THEMES[BASE]).forEach(function(r){ROLEMAP[THEMES[BASE][r]]=r;});
 function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;var t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
@@ -316,13 +318,8 @@ function hsl2hex(h,s,l){function f(n){var k=(n+h*12)%12,a=s*Math.min(l,1-l),v=l-
 var SC={};
 var STYLES=[
 {id:'abyss',name:'Бездна',ico:'🫀',dark:true,eL:.55,eS:.4,art:'abyss',bio:true,font:"Georgia,'Noto Serif','DejaVu Serif',serif",
- c:{bg:'#0a0507',panel_fill:'#15090e',panel_line:'#3d1a25',box_fill:'#210d14',box_line:'#7e2733',focus_fill:'#3c1420',focus_line:'#e6a3ae',text:'#f2e1dc',muted:'#b0949c',edge:'#8e4a52',heart:'#d4455c',danger:'#ff5763',ex:'#6c768c',pair_fill:'#2b131c',pair_line:'#5d2a37'}}
+ c:{bg:'#12040a',panel_fill:'#1a0710',panel_line:'#5a1630',box_fill:'#240a16',box_line:'#a02a48',focus_fill:'#4a1030',focus_line:'#2de6d6',text:'#fbe9e4',muted:'#c9a0aa',edge:'#d9486a',heart:'#ff4f73',danger:'#ff6a78',ex:'#8f86c8',pair_fill:'#3a0f24',pair_line:'#8a2a55'}}
 ];
-function syncArt(){
-  var m=svg.getScreenCTM();if(!m)return;var i=m.inverse(),pt=svg.createSVGPoint(),r=document.documentElement;
-  pt.x=0;pt.y=0;var a=pt.matrixTransform(i);pt.x=r.clientWidth;pt.y=r.clientHeight;var b=pt.matrixTransform(i);
-  [art,bgRect].forEach(function(e){e.setAttribute('x',a.x);e.setAttribute('y',a.y);e.setAttribute('width',b.x-a.x);e.setAttribute('height',b.y-a.y);});
-}
 function applyStyle(id){
   var S=STYLES.filter(function(x){return x.id===id;})[0]||STYLES[BASE==='dark'?1:0];curStyle=S;
   svg.querySelectorAll('rect,text,polyline,polygon,circle').forEach(function(e){
@@ -333,10 +330,9 @@ function applyStyle(id){
       var o=e.getAttribute(k),r=ROLEMAP[o],n;
       if(e.tagName==='text'&&o==='#ffffff')return;
       if(r){n=S.c[r];if(r==='panel_fill'&&a==='fill')e.setAttribute('fill-opacity',S.art==='none'?'1':'.7');}
-      else if(S.bio){var h=hex2hsl(o);n=(e.tagName==='rect'&&a==='fill')?'#251019':BIOPAL[Math.floor(h[0]*BIOPAL.length)%BIOPAL.length];}
+      else if(S.bio){var h=hex2hsl(o);n=(e.tagName==='rect'&&a==='fill')?'#2a0a18':BIOPAL[Math.floor(h[0]*BIOPAL.length)%BIOPAL.length];}
       else{var h=hex2hsl(o);n=(e.tagName==='rect'&&a==='fill')?hsl2hex(h[0],.3,S.dark?.24:.88):hsl2hex(h[0],S.eS,S.eL);}
       e.setAttribute(a,n);});});
-  art.innerHTML=(SC[S.art]||SC.none)();
   svg.setAttribute('font-family',S.font||HF);
   var c=S.c,st=document.documentElement.style;
   st.setProperty('--bg',c.bg);st.setProperty('--card',c.box_fill);st.setProperty('--tx',c.text);st.setProperty('--mu',c.muted);
@@ -344,7 +340,7 @@ function applyStyle(id){
   st.setProperty('--hot',S.dark?'#ffd54a':'#a85f00');
   document.body.style.background=c.bg;
   dress(S);
-  syncArt();if(tagFor)draw(tagFor);
+  if(tagFor)draw(tagFor);
 }
 var hlp=$('help');
 function sheet(s,on){s.classList.toggle('open',on);}
@@ -356,11 +352,13 @@ $('png').onclick=function(){
   var c=svg.cloneNode(true);c.setAttribute('viewBox',HV);
   c.classList.remove('dim');
   var v=HV.split(' ');
+  c.querySelector('#art').innerHTML=SC.abyss(1000,600);
   [c.querySelector('#art'),c.querySelector('rect')].forEach(function(e){e.setAttribute('x',v[0]);e.setAttribute('y',v[1]);e.setAttribute('width',v[2]);e.setAttribute('height',v[3]);});
   c.querySelectorAll('.fxs').forEach(function(t){t.parentNode.removeChild(t);});
   c.querySelectorAll('.live,.br').forEach(function(e){e.classList.remove('live');e.classList.remove('br');});
   c.querySelectorAll('.rl').forEach(function(t){t.parentNode.removeChild(t);});
-  c.querySelectorAll('.hl,.sel,.rx,.rb,.rm').forEach(function(e){['hl','sel','rx','rb','rm'].forEach(function(n){e.classList.remove(n);});});
+  c.querySelectorAll('.halo').forEach(function(t){t.parentNode.removeChild(t);});
+  c.querySelectorAll('.hl,.sel,.rx,.rb,.rm,.br').forEach(function(e){['hl','sel','rx','rb','rm','br'].forEach(function(n){e.classList.remove(n);});});
   var sc=Math.min(2,8000/Math.max(+v[2],+v[3])),w=Math.round(v[2]*sc),h=Math.round(v[3]*sc);
   c.setAttribute('width',w);c.setAttribute('height',h);
   var img=new Image();
@@ -374,7 +372,6 @@ $('png').onclick=function(){
   img.onerror=function(){alert('Не удалось собрать картинку');};
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));
 };
-window.addEventListener('resize',syncArt);
 __BIO__
 applyStyle('abyss');
 __FX__
@@ -386,6 +383,6 @@ intro(function(){fx.enter();if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,t
 def build_page(title, svg_markup, svg_js, themes):
     """Собирает страницу. themes: {"light": {роль: "#hex"}, "dark": {...}} из family_image.THEMES."""
     js = PAGE_JS.replace("__BIO__", BIO_JS).replace("__FX__", FX_JS).replace("__THEMES__", json.dumps(themes))
-    return (PAGE_TEMPLATE.replace("__TITLE__", title).replace("__CSS__", PAGE_CSS + BIO_CSS + FX_CSS)
+    return (PAGE_TEMPLATE.replace("__TITLE__", title).replace("__CSS__", dress_css(PAGE_CSS + BIO_CSS + FX_CSS))
             .replace("__SVG__", svg_markup).replace("__UI__", PAGE_UI + BIO_UI + FX_UI)
             .replace("__SVGJS__", svg_js).replace("__JS__", js))

@@ -2271,13 +2271,6 @@ def register_marriage(client):
                 caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
             caption += ("\n🔍 Открой файл в браузере: щипок или кнопки — масштаб, "
                         "нажми на человека — подсветятся родители, дети и супруг.")
-            from fun_commands import tree_pages
-            if tree_pages.enabled():
-                key = "%s:%s" % (event.chat_id, graph.get("focus") or "all")
-                url = await asyncio.get_running_loop().run_in_executor(
-                    None, tree_pages.publish, page, key)
-                if url:
-                    caption += f"\n\n🌐 Онлайн (обновится за 1–2 минуты): {url}"
             await event.client.send_file(
                 event.chat_id, bio, reply_to=event.id, caption=caption, force_document=True)
             return True

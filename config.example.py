@@ -10,10 +10,6 @@ MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024  # максимальный размер 
 # Уровень логов: DEBUG, INFO, WARNING, ERROR (необязательно, по умолчанию INFO)
 LOG_LEVEL = "INFO"
 
-# Публикация семейного древа на GitHub Pages (необязательно; настраивается: python tools/setup_pages.py)
-# GITHUB_PAGES_REPO = "login/tree-pages"
-# GITHUB_PAGES_TOKEN = ""
-
 # Как аккаунт отображается в списке устройств Telegram (необязательно).
 # Если не указать, Telethon использует свои значения по умолчанию.
 # Лучше писать правду о своём устройстве, а не выдумывать.
