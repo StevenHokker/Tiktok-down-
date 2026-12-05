@@ -70,7 +70,7 @@ TREE_MAX_LINES = 40
 CHAT_TREE_MAX_PEOPLE = 0   # сколько людей рисовать в /родословная (0 = всех)
 CHAT_TREE_MAX_SIDE = 12000  # предел длинной стороны картинки /родословная, px
 TREE_DOCUMENT_SIDE = 1600  # картинка крупнее этого (или тяжелее 5 МБ) уходит файлом, а не фото
-SEND_HTML_TREE = True      # вместе с PNG слать HTML-страницу с древом
+SEND_HTML_TREE = True      # древо отправляется HTML-страницей (PNG только если HTML не вышел)
 CHAT_TREE_MAX_LINES = 0    # длина текстового древа /родословная (0 = без обрезки)
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
@@ -2139,22 +2139,28 @@ def register_marriage(client):
         await say(event, f"📄 {ma} и {mb} больше не пара.")
 
     async def send_tree_html(event, graph):
-        """HTML-страница с древом документом (открывать в браузере). Ошибка здесь не мешает PNG."""
+        """HTML-страница с древом документом (открывать в браузере). True, если отправлена."""
         try:
             from fun_commands.family_image import build_html
             page = await asyncio.get_running_loop().run_in_executor(None, build_html, graph)
             bio = io.BytesIO(page.encode("utf-8"))
             bio.name = "family_tree.html"
+            caption = "🌳 " + graph["title"]
+            if graph.get("hidden"):
+                caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+            caption += ("\n🔍 Открой файл в браузере: щипок или кнопки — масштаб, "
+                        "нажми на человека — подсветятся родители, дети и супруг.")
             await event.client.send_file(
-                event.chat_id, bio, reply_to=event.id, force_document=True,
-                caption="🔍 Интерактивное древо: открой файл в браузере. Щипок или кнопки — масштаб, "
-                        "нажми на человека — подсветятся родители, дети и супруг.",
-            )
+                event.chat_id, bio, reply_to=event.id, caption=caption, force_document=True)
+            return True
         except Exception:
             log.warning("HTML древа не отправлен", exc_info=True)
+            return False
 
     async def send_tree(event, text, graph):
         """Картинка древа (большую шлём файлом, чтобы не сжалась), иначе текст."""
+        if graph and SEND_HTML_TREE and await send_tree_html(event, graph):  # HTML_ONLY_V2
+            return
         png = None
         if graph:
             try:
@@ -2175,8 +2181,6 @@ def register_marriage(client):
                     event.chat_id, bio, reply_to=event.id, caption=caption,
                     force_document=tree_needs_file(png),
                 )
-                if SEND_HTML_TREE:
-                    await send_tree_html(event, graph)
                 return
             except Exception:
                 log.warning("Не удалось отправить картинку, шлю текстом", exc_info=True)
