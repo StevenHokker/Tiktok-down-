@@ -68,6 +68,17 @@ class SvgOutput(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class HtmlOutput(unittest.TestCase):
+    def test_html_page_has_svg_script_without_cdata(self):
+        page = fi.build_html(sample_graph())
+        self.assertTrue(page.startswith("<!DOCTYPE html>"))
+        self.assertIn('<svg xmlns="http://www.w3.org/2000/svg" id="tree"', page)
+        self.assertIn("treeApi", page)
+        self.assertNotIn("CDATA", page)
+        self.assertNotIn("<?xml", page)
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
 class FitText(unittest.TestCase):
     def setUp(self):
         from PIL import Image, ImageDraw

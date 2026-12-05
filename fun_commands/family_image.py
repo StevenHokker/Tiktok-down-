@@ -498,9 +498,33 @@ function up(e){
 }
 svg.addEventListener('pointerup',up);
 svg.addEventListener('pointercancel',function(e){delete ptrs[e.pointerId];pinch=0;});
-svg.addEventListener('dblclick',function(){vb=home.slice();setVB();clear();});
+function reset(){vb=home.slice();setVB();clear();}
+svg.addEventListener('dblclick',reset);
+window.treeApi={zoom:function(f){var r=svg.getBoundingClientRect();zoomAt(r.left+r.width/2,r.top+r.height/2,f);},reset:reset};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){clear();}});
 })();
+"""
+
+
+HTML_PAGE = """<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>%(title)s</title>
+<style>
+html,body{margin:0;height:100%%;overflow:hidden;background:%(bg)s;font-family:sans-serif}
+#wrap{position:fixed;inset:0}
+#wrap svg{display:block;width:100%%;height:100%%}
+#ctl{position:fixed;right:12px;bottom:14px;display:flex;flex-direction:column;gap:8px}
+#ctl button{width:48px;height:48px;border-radius:24px;border:1px solid #c9b99a;background:#fffffff0;
+ font-size:24px;line-height:1;color:#2b2b2b;box-shadow:0 1px 4px #0003}
+#hint{position:fixed;left:12px;bottom:14px;max-width:60%%;font-size:13px;color:#7a705e;
+ background:#fffffff0;border-radius:10px;padding:6px 10px;box-shadow:0 1px 4px #0002}
+</style></head><body>
+<div id="wrap">%(svg)s</div>
+<div id="hint">Нажми на человека, чтобы увидеть его родню. Двойное нажатие — сброс.</div>
+<div id="ctl"><button onclick="treeApi.zoom(1/1.4)">+</button><button onclick="treeApi.zoom(1.4)">&minus;</button><button onclick="treeApi.reset()">&#8634;</button></div>
+<script>%(js)s</script>
+</body></html>
 """
 
 
@@ -579,17 +603,19 @@ class SvgCanvas:
             '<text x="%.1f" y="%.1f" font-size="%s" fill="%s" text-anchor="%s">%s</text>'
             % (xy[0], xy[1] + size * 0.35, size, _hex(fill), horiz, _xml(text)))
 
-    def to_svg(self, title=""):
+    def to_svg(self, title="", html=False):
         head = (
             '<svg xmlns="http://www.w3.org/2000/svg" id="tree" viewBox="0 0 %d %d" '
             'width="100%%" height="100%%" preserveAspectRatio="xMidYMid meet" '
             'font-family=%s>' % (self.w, self.h, _attr(SVG_FONT_STACK)))
         body = "".join(self.parts) + "</g>" * self.depth
-        return (
-            '<?xml version="1.0" encoding="UTF-8"?>\n' + head
-            + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
-            + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg)
-            + body + "<script><![CDATA[" + SVG_JS + "]]></script></svg>\n")
+        inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
+                 + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg) + body)
+        if html:
+            return HTML_PAGE % {"title": _xml(title), "bg": _hex(self.bg), "svg": inner + "</svg>",
+                                "js": SVG_JS}
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n' + inner
+                + "<script><![CDATA[" + SVG_JS + "]]></script></svg>\n")
 
 
 def heart_points(cx, cy, size):
@@ -1270,6 +1296,12 @@ def build_png(graph, max_side=None):
     return _render(graph, max_side, "png")
 
 
+def build_html(graph):
+    """Одна HTML-страница с древом: открывается в любом браузере, есть кнопки масштаба,
+    нажатие на человека подсвечивает его родню. Внешних файлов и сети не нужно."""
+    return _render(graph, None, "html")
+
+
 def build_svg(graph):
     """SVG-текст с древом: читается при любом увеличении; нажатие на человека подсвечивает
     его родителей, детей и супругов, остальное бледнеет. Нужен Pillow (только для замера шрифта)."""
@@ -1278,7 +1310,7 @@ def build_svg(graph):
 
 def _render(graph, max_side, fmt):
     from PIL import Image, ImageDraw
-    svg = fmt == "svg"
+    svg = fmt in ("svg", "html")
 
     if not find_font_path():
         raise RuntimeError(
@@ -1695,7 +1727,7 @@ def _render(graph, max_side, fmt):
             lx += icon_w + 8 + int(width_of(text, LEGEND_FONT)) + 34
 
     if svg:
-        return cv.to_svg(title)
+        return cv.to_svg(title, html=(fmt == "html"))
     final = (max(1, int(round(img_w * zoom))), max(1, int(round(img_h * zoom))))
     if img.size != final:
         img = img.resize(final, Image.Resampling.LANCZOS)
