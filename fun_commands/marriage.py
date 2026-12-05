@@ -11,7 +11,6 @@
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
   /пол [м|ж|сброс]   пол для подписей в древе (муж, жена, отец, дочь…)
-  /темадрева [тема]  светлая или тёмная тема картинок древа
   /сирота            добровольно стать сиротой и переехать в приют (нужно подтверждение)
   /несирота          выйти из приюта (нужно подтверждение)
   /приют [страница]  список приюта чата; сирот из приюта усыновляет любая пара без их согласия
@@ -880,7 +879,7 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
     parents  {ребёнок: {родители}}; kinds {(ребёнок, родитель): "step"};
     spouse   id супруга(и) focus или None; exes — id бывших супругов focus;
     gender   функция id → "m" | "f" | None (None: нейтральная форма);
-    shown    кто есть на картинке; spouses {id: партнёр} для зятя/невестки.
+    shown    кто есть на картинке; spouses {id: партнёр} для подписей «муж/жена ребёнка».
     """
     labels = {}
     children = invert(parents)
@@ -958,7 +957,7 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
     for kid, depth in depth_of.items():
         partner = (spouses or {}).get(kid)
         if depth == 1 and partner is not None:
-            put(partner, _by_gender(gender(partner), "зять", "невестка", "супруг(а) ребёнка"))
+            put(partner, _by_gender(gender(partner), "муж ребёнка", "жена ребёнка", "супруг(а) ребёнка"))
 
     # ── Родня по браку и боковые ветви (то, что уже названо выше, не перезаписывается) ──
     fg = gender(focus)
@@ -967,9 +966,9 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
     if spouse is not None:
         for par in sorted(sp_parents, key=str):
             if fg == "m":
-                text = _by_gender(gender(par), "тесть", "тёща", "родитель жены")
+                text = _by_gender(gender(par), "отец жены", "мать жены", "родитель жены")
             elif fg == "f":
-                text = _by_gender(gender(par), "свёкор", "свекровь", "родитель мужа")
+                text = _by_gender(gender(par), "отец мужа", "мать мужа", "родитель мужа")
             else:
                 text = _by_gender(gender(par), "родитель супруга", "родитель супруги",
                                   "родитель супруга(и)")
@@ -979,9 +978,9 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
                 continue
             g = gender(sib)
             if fg == "m":
-                text = _by_gender(g, "шурин", "свояченица", "брат/сестра жены")
+                text = _by_gender(g, "брат жены", "сестра жены", "брат/сестра жены")
             elif fg == "f":
-                text = _by_gender(g, "деверь", "золовка", "брат/сестра мужа")
+                text = _by_gender(g, "брат мужа", "сестра мужа", "брат/сестра мужа")
             else:
                 text = _by_gender(g, "брат супруга(и)", "сестра супруга(и)", "брат/сестра супруга(и)")
             put(sib, text)
@@ -990,7 +989,7 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
     for s in sorted(sibs, key=str):
         partner = (spouses or {}).get(s)
         if partner is not None:
-            put(partner, _by_gender(gender(partner), "зять", "невестка", "супруг(а) брата/сестры"))
+            put(partner, _by_gender(gender(partner), "муж брата/сестры", "жена брата/сестры", "супруг(а) брата/сестры"))
         for kid in sorted(children.get(s, ()), key=str):
             put(kid, _by_gender(gender(kid), "племянник", "племянница", "племянник/племянница"))
 
@@ -1014,7 +1013,7 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
         if depth == 1:
             for par in sorted(parents.get(partner, ()), key=str):
                 if par != focus and par != spouse:
-                    put(par, _by_gender(gender(par), "сват", "сватья", "сват/сватья"))
+                    put(par, _by_gender(gender(par), "отец супруга ребёнка", "мать супруга ребёнка", "родитель супруга ребёнка"))
         elif depth == 2:
             kg = gender(kid)
             who = "внука" if kg == "m" else "внучки" if kg == "f" else "внука/внучки"
@@ -1073,7 +1072,7 @@ def collect_family(db, chat_id, user_id, theme=None):
             level.setdefault(kid, 0)
 
     # Родня по браку и боковые ветви: родители и братья/сёстры супруга(и), дяди/тёти,
-    # двоюродные, племянники. Нужны для подписей (тёща, шурин, дядя...).
+    # двоюродные, племянники. Нужны для подписей (мать жены, брат жены, дядя...).
     extras = set()
     step_kinds = load_parent_kinds(db, chat_id)
 
@@ -2399,32 +2398,6 @@ def register_marriage(client):
         else:
             text = f"👤 Принято: {GENDER_TITLE[value]} пол. В древе подпишу соответственно."
         await say(event, text)
-
-    # ── /темадрева ──
-
-    @client.on(events.NewMessage(pattern=r"^/темадрева(?:@\w+)?(?:\s+(\S+))?\s*$"))
-    async def set_tree_theme(event):
-        if not event.is_group:
-            return
-        sender = await event.get_sender()
-        if not is_real_user(sender):
-            return
-
-        word = event.pattern_match.group(1)
-        with session() as db:
-            if word:
-                theme = normalize_theme(word)
-                if theme is None:
-                    await say(event, "❓ Напиши /темадрева тёмная или /темадрева светлая")
-                    return
-            else:
-                theme = "light" if tree_theme(db, sender.id) == "dark" else "dark"
-            set_pref(db, sender.id, "theme", theme)
-        if theme == "dark":
-            text = "🌙 Тёмная тема древа включена. Вернуть светлую: /темадрева светлая"
-        else:
-            text = "☀️ Светлая тема древа включена. Тёмная: /темадрева тёмная"
-        await say(event, text + "\nМожно и разово: /семья тёмная, /родословная светлая.")
 
     # ── /браки ──
 

@@ -223,3 +223,35 @@ class Layout(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_PIL, "нет Pillow или шрифта")
+class IncestVictimsAndStyles(unittest.TestCase):
+    def graph(self, incest):
+        g = sample_graph()
+        g["marriages"] = [(1, 2, False), (3, 4, bool(incest)), (5, 6, False), (10, 11, False)]
+        return g
+
+    def test_victim_label_and_flag_in_html(self):
+        page = fi.build_html(self.graph(True))
+        self.assertIn("ЖЕРТВА ИНЦЕСТА", page)
+        import re
+        mark = re.compile(r'<g class="p"[^>]*data-v="1"')
+        self.assertEqual(len(mark.findall(page)), 2)           # оба супруга
+        self.assertEqual(len(mark.findall(fi.build_html(self.graph(False)))), 0)
+
+    def test_no_archaic_terms_in_page(self):
+        page = fi.build_html(self.graph(False))
+        for word in ("свояченица", "золовка", "шурин", "деверь", "тёща", "свекровь", "сватья"):
+            self.assertNotIn(word, page)
+
+    def test_styles_present(self):
+        page = fi.build_html(self.graph(False))
+        for sid in ("parchment", "forest", "space", "sakura", "sea", "neon"):
+            self.assertIn("id:'%s'" % sid, page)
+
+    def test_png_grows_for_victim_label(self):
+        from PIL import Image
+        a = Image.open(io.BytesIO(fi.build_png(self.graph(False)))).size
+        b = Image.open(io.BytesIO(fi.build_png(self.graph(True)))).size
+        self.assertGreater(b[1] * a[0], a[1] * b[0] * 0.99)     # не уже по пропорциям: появилась строка

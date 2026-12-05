@@ -303,18 +303,13 @@ class Commands(Base):
         self.assertIn("❓", self.run_cmd("set_gender", 1, "вертолёт"))
         self.assertIn("не задан", self.run_cmd("set_gender", 2))
 
-    def test_theme_command(self):
+    def test_theme_word_still_works_for_png(self):
+        """Команды /темадрева больше нет; разовое слово («тёмная») для PNG и тема по умолчанию остаются."""
         with m.session() as db:
             self.assertEqual(m.tree_theme(db, 1), "light")
-        self.assertIn("Тёмная", self.run_cmd("set_tree_theme", 1))          # переключатель
-        with m.session() as db:
-            self.assertEqual(m.tree_theme(db, 1), "dark")
-            self.assertEqual(m.tree_theme(db, 1, "светлая"), "light")       # разовое слово сильнее
-            self.assertEqual(m.tree_theme(db, 2), "light")                  # у других своя тема
-        self.assertIn("Светлая", self.run_cmd("set_tree_theme", 1, "светлая"))
-        self.assertIn("❓", self.run_cmd("set_tree_theme", 1, "розовая"))
-        with m.session() as db:
-            self.assertEqual(m.tree_theme(db, 1), "light")
+            self.assertEqual(m.tree_theme(db, 1, "тёмная"), "dark")
+        with self.assertRaises(KeyError):
+            self.run_cmd("set_tree_theme", 1)
 
 
 class TextTree(Base):
