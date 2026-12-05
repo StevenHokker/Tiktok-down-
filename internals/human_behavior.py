@@ -33,9 +33,18 @@ NORMAL_MAX_DELAY = MAX_DELAY
 FAST_DELAY = 0.3
 DELAY_JITTER = (0.75, 1.35)  # разброс, чтобы паузы не повторялись
 
+# Пауза перед внутренними командами владельца (/cmdlog, /botlog): их отчёт
+# уходит в «Избранное», где обычная задержка отправки не действует.
+INTERNAL_DELAY = (1.0, 2.5)
+
 # Очередь на чат: сообщения в один чат идут по одному, с паузой между ними.
 MIN_GAP_PER_CHAT = 1.0
 _LOCKS_LIMIT = 500
+
+
+async def internal_pause():
+    """Случайная пауза перед выполнением внутренней команды."""
+    await asyncio.sleep(random.uniform(*INTERNAL_DELAY))
 
 
 def install_human_behavior(client):

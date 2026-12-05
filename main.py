@@ -20,8 +20,9 @@ log = get_logger("main")
 from telethon import TelegramClient, events
 from config import API_ID, API_HASH, SESSION_NAME
 from administration.command_logging import finish_command, log_command
+from internals import antispam
 from internals.randomizer import choice as randomizer_choice
-from internals.human_behavior import DEFAULT_REPLY
+from internals.human_behavior import DEFAULT_REPLY, internal_pause
 from permissions.denial_module import send_denial
 from work_commands.tiktok.downloader import download_video, download_photos
 from work_commands.youtube import download_youtube
@@ -110,10 +111,13 @@ RESTRICTED_COMMANDS = {
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/antispam")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}
+
+# Внутренние команды, отчёт которых идёт в «Избранное»: перед ними своя пауза.
+INTERNAL_PAUSE_COMMANDS = {"/cmdlog", "/botlog"}
 
 # Обработчики, которым белый список не нужен (работают в любом чате).
 WHITELIST_BYPASS_HANDLERS = ("handle_message", "handle_youtube_download")
@@ -279,6 +283,7 @@ unblock_user = _blocked.unblock
 list_blocked = _blocked.list_blocked
 
 _blocked.init()
+antispam.init()
 
 # END COMMAND_RIGHTS_SYSTEM_V1
 
@@ -383,6 +388,40 @@ async def _whitelist_dispatch(callback, event):
     ):
         return
 
+    # АНТИСПАМ: слишком частые команды участника (не владельца) → одно
+    # предупреждение и временная пауза на все его команды в этом чате.
+    # Во время паузы бот молчит.
+    if not owner and (
+        command in KNOWN_COMMANDS or (event.is_group and text in {"+", "-"})
+    ):
+        spam = antispam.check(
+            event.chat_id, getattr(event, "sender_id", None),
+            getattr(event, "id", None),
+        )
+        if spam == antispam.WARN:
+            if loggable:
+                await log_command(event, text, command, status="denied")
+            try:
+                sender = await event.get_sender()
+                name = (
+                    getattr(sender, "first_name", None)
+                    or getattr(sender, "username", None)
+                    or "Участник"
+                )
+                await client.send_message(
+                    event.chat_id,
+                    antispam.warning_text(
+                        name, event.chat_id, event.sender_id,
+                    ),
+                    reply_to=event.id,
+                    parse_mode=None,
+                )
+            except Exception:
+                log.warning("Не удалось отправить предупреждение об антиспаме", exc_info=True)
+            return
+        if spam == antispam.BLOCKED:
+            return
+
     # Репутационное голосование не вызывает заглушки.
     is_reputation_vote = (
         event.is_group and text in {"+", "-"}
@@ -426,6 +465,9 @@ async def _whitelist_dispatch(callback, event):
             reply_token = DEFAULT_REPLY.set((event.chat_id, event.id))
 
     try:
+        if command in INTERNAL_PAUSE_COMMANDS:
+            await internal_pause()
+
         result = callback(event)
 
         if inspect.isawaitable(result):
@@ -837,6 +879,38 @@ _original_add_event_handler(
     events.NewMessage(
         pattern=r"^/(?:cmdblock|cmdunblock|cmdblocked)(?:@\w+)?(?:\s+.*)?$"
     )
+)
+
+
+async def antispam_commands(event):
+    """/antispam: настройка антиспама чата. Только владелец."""
+    if not is_owner_event(event):
+        return
+    if not event.is_group or not chat_allowed(event.chat_id):
+        return
+    args = (event.raw_text or "").split()[1:]
+
+    if args and args[0].lower() == "free":
+        target = None
+        if event.reply_to_msg_id:
+            reply = await event.get_reply_message()
+            target = getattr(reply, "sender_id", None)
+        elif len(args) > 1 and args[1].lstrip("-").isdigit():
+            target = int(args[1])
+        if target is None:
+            await event.reply("Ответь командой на сообщение участника или укажи ID: /antispam free 123")
+        elif antispam.free(event.chat_id, target):
+            await event.reply("✅ Пауза снята.")
+        else:
+            await event.reply("ℹ️ У участника нет паузы.")
+        return
+
+    await event.reply(antispam.configure(event.chat_id, args))
+
+
+_original_add_event_handler(
+    antispam_commands,
+    events.NewMessage(pattern=r"^/antispam(?:@\w+)?(?:\s+.*)?$")
 )
 
 
