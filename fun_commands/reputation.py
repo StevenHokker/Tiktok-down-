@@ -8,6 +8,7 @@ from telethon import events
 from telethon.tl.functions.messages import SendReactionRequest
 from telethon.tl.types import ReactionEmoji
 from administration.bot_logging import get_logger
+from internals import blocked_users
 
 log = get_logger("rep")
 
@@ -1149,6 +1150,7 @@ def register_reputation(client):
                     (event.chat_id,),
                 )
             }
+            hidden = blocked_users.blocked_ids(event.chat_id)
             rows = [
                 {
                     "uid": u,
@@ -1157,6 +1159,7 @@ def register_reputation(client):
                     "negative": round(n, 1),
                 }
                 for u, (p, n) in data.items()
+                if u not in hidden
             ]
             rows.sort(key=lambda r: (
                 -(r["positive"] - r["negative"]),

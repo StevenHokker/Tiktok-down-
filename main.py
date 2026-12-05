@@ -267,62 +267,18 @@ def command_is_denied(chat_id, command):
 
 command_rights_init()
 
-# BLOCKED_USERS_V1: полная блокировка команд для отдельного участника чата
+# BLOCKED_USERS_V2: заблокированных участников бот не воспринимает совсем.
+# Хранилище и логика: internals/blocked_users.py
 
-BLOCKED_USERS = set()   # {(chat_id, user_id)}: копия таблицы blocked_users в памяти
+from internals import blocked_users as _blocked
 
+BLOCKED_USERS = _blocked.BLOCKED_USERS
+user_is_blocked = _blocked.is_blocked
+block_user = _blocked.block
+unblock_user = _blocked.unblock
+list_blocked = _blocked.list_blocked
 
-def blocked_users_init():
-    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS blocked_users (
-                chat_id INTEGER NOT NULL,
-                user_id INTEGER NOT NULL,
-                name TEXT NOT NULL DEFAULT '',
-                since INTEGER NOT NULL,
-                PRIMARY KEY (chat_id, user_id)
-            )
-        """)
-        rows = db.execute("SELECT chat_id, user_id FROM blocked_users").fetchall()
-    BLOCKED_USERS.clear()
-    BLOCKED_USERS.update((chat_id, user_id) for chat_id, user_id in rows)
-
-
-def user_is_blocked(chat_id, user_id):
-    return user_id is not None and (chat_id, user_id) in BLOCKED_USERS
-
-
-def block_user(chat_id, user_id, name=""):
-    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
-        db.execute(
-            "INSERT INTO blocked_users (chat_id, user_id, name, since) "
-            "VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(chat_id, user_id) DO UPDATE SET name=excluded.name",
-            (chat_id, user_id, name, int(time.time())),
-        )
-    BLOCKED_USERS.add((chat_id, user_id))
-
-
-def unblock_user(chat_id, user_id):
-    """True, если участник был заблокирован."""
-    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
-        cursor = db.execute(
-            "DELETE FROM blocked_users WHERE chat_id=? AND user_id=?",
-            (chat_id, user_id),
-        )
-    BLOCKED_USERS.discard((chat_id, user_id))
-    return bool(cursor.rowcount)
-
-
-def list_blocked(chat_id):
-    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
-        return db.execute(
-            "SELECT user_id, name FROM blocked_users WHERE chat_id=? ORDER BY since",
-            (chat_id,),
-        ).fetchall()
-
-
-blocked_users_init()
+_blocked.init()
 
 # END COMMAND_RIGHTS_SYSTEM_V1
 
@@ -330,6 +286,57 @@ blocked_users_init()
 
 def _elapsed_ms(started):
     return int((time.monotonic() - started) * 1000)
+
+
+BLOCK_MANAGEMENT_COMMANDS = {
+    "/cmdblock", "/cmdunblock", "/cmdblocked", "/repforgive",
+}
+
+_MENTION_RE = re.compile(r"(?<![\w/])@([A-Za-z][A-Za-z0-9_]{3,31})")
+
+
+async def _ignored_by_block(event, text, command):
+    """True, если автор сообщения заблокирован в этом чате."""
+    if getattr(event, "is_private", False):
+        return False
+    return user_is_blocked(event.chat_id, getattr(event, "sender_id", None))
+
+
+async def _targets_blocked(event, text, command):
+    """True, если команда или голос нацелены на заблокированного участника."""
+    chat_id = event.chat_id
+    if getattr(event, "is_private", False) or not _blocked.has_blocked(chat_id):
+        return False
+
+    is_command = command.startswith("/") or text in {"+", "-"}
+    if not is_command:
+        return False
+
+    # Ответ на сообщение заблокированного.
+    if getattr(event, "reply_to_msg_id", None):
+        try:
+            reply = await event.get_reply_message()
+        except Exception:
+            reply = None
+        if reply is not None and user_is_blocked(chat_id, reply.sender_id):
+            return True
+
+    # @username или числовой ID заблокированного в тексте команды.
+    hidden = _blocked.blocked_ids(chat_id)
+    args = text.split()[1:]
+    for arg in args:
+        if arg.lstrip("-").isdigit() and int(arg) in hidden:
+            return True
+
+    for username in _MENTION_RE.findall(text):
+        try:
+            entity = await client.get_input_entity(username)
+        except Exception:
+            continue
+        if getattr(entity, "user_id", None) in hidden:
+            return True
+
+    return False
 
 
 async def _whitelist_dispatch(callback, event):
@@ -361,6 +368,21 @@ async def _whitelist_dispatch(callback, event):
     ):
         return
 
+    # БЛОКИРОВКА: заблокированного участника бот не воспринимает совсем:
+    # ни ответов, ни отказов, ни журнала, ни скачивания ссылок, ни голосов.
+    # Владельца это не касается.
+    if not owner and await _ignored_by_block(event, text, command):
+        return
+
+    # Сообщения, нацеленные на заблокированного (ответ на его сообщение или
+    # его @username в команде), бот тоже не воспринимает.
+    # Управление самой блокировкой и /repforgive владельцу доступны всегда.
+    if (
+        command not in BLOCK_MANAGEMENT_COMMANDS
+        and await _targets_blocked(event, text, command)
+    ):
+        return
+
     # Репутационное голосование не вызывает заглушки.
     is_reputation_vote = (
         event.is_group and text in {"+", "-"}
@@ -368,15 +390,8 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = command_is_denied(event.chat_id, command)
 
-    # Заблокированному участнику недоступны все команды и голосование «+»/«-».
-    blocked = (
-        not owner
-        and user_is_blocked(event.chat_id, getattr(event, "sender_id", None))
-        and (command.startswith("/") or text in {"+", "-"})
-    )
-
     if (
-        management or restricted or blocked or command in OWNER_ONLY_COMMANDS
+        management or restricted or command in OWNER_ONLY_COMMANDS
     ) and not owner:
         if loggable:
             await log_command(event, text, command, status="denied")
@@ -809,10 +824,10 @@ async def user_block_commands(event):
             await event.reply(f"ℹ️ {name} уже заблокирован.")
             return
         block_user(event.chat_id, target.id, name)
-        await event.reply(f"🚫 {name} больше не может пользоваться командами в этом чате.")
+        await event.reply(f"🚫 {name} заблокирован: бот больше не воспринимает его в этом чате.")
     else:
         if unblock_user(event.chat_id, target.id):
-            await event.reply(f"✅ {name} снова может пользоваться командами.")
+            await event.reply(f"✅ {name} разблокирован: бот снова его воспринимает.")
         else:
             await event.reply(f"ℹ️ {name} не был заблокирован.")
 

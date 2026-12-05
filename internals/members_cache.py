@@ -13,6 +13,7 @@ from pathlib import Path
 from telethon.tl.types import User
 
 from administration.bot_logging import get_logger
+from internals import blocked_users
 
 log = get_logger("members")
 
@@ -206,6 +207,12 @@ def _lock_for(chat_id):
 
 
 async def get_chat_members(client, chat_id, force=False):
+    """Участники чата без заблокированных (бот их не воспринимает)."""
+    users = await _get_all_members(client, chat_id, force)
+    return blocked_users.filter_users(chat_id, list(users))
+
+
+async def _get_all_members(client, chat_id, force=False):
     """Возвращает всех участников чата из кэша; обновляет, если прошло 12 часов."""
     synced = await asyncio.to_thread(_touch_and_get_synced, chat_id)
 
