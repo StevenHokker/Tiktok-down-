@@ -871,7 +871,7 @@ def _by_gender(gen, male, female, neutral):
     return male if gen == "m" else female if gen == "f" else neutral
 
 
-MAX_EXTRA_RELATIVES = 30   # сколько родственников по браку и боковых веток добавлять в /семья
+MAX_EXTRA_RELATIVES = 60   # сколько родственников по браку и боковых веток добавлять в /семья
 
 
 def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None):
