@@ -411,6 +411,30 @@ async def _whitelist_dispatch(callback, event):
                     or getattr(sender, "username", None)
                     or "Участник"
                 )
+                # PATCH_ANTISPAM_V2
+                antispam.remember_name(event.chat_id, event.sender_id, name)
+                strikes = antispam.strikes(event.chat_id, event.sender_id)
+                pause = antispam.format_duration(
+                    antispam.block_seconds(event.chat_id, event.sender_id)
+                )
+                log.warning(
+                    "Антиспам: %s (id %s) в паузе %s, нарушение №%s, чат %s",
+                    name, event.sender_id, pause, strikes, event.chat_id,
+                )
+                if antispam.is_final_step(event.chat_id, event.sender_id):
+                    try:
+                        chat_entity = await event.get_chat()
+                        chat_name = getattr(chat_entity, "title", None) or event.chat_id
+                        await client.send_message(
+                            "me",
+                            f"🛡 Антиспам: {name} (id {event.sender_id}) снова "
+                            f"спамит командами в «{chat_name}». "
+                            f"Нарушение №{strikes}, пауза {pause}.\n"
+                            f"Снять паузу: /antispam free {event.sender_id}",
+                            parse_mode=None,
+                        )
+                    except Exception:
+                        log.warning("Не удалось уведомить владельца об антиспаме", exc_info=True)
                 await client.send_message(
                     event.chat_id,
                     antispam.warning_text(
@@ -423,6 +447,19 @@ async def _whitelist_dispatch(callback, event):
                 log.warning("Не удалось отправить предупреждение об антиспаме", exc_info=True)
             return
         if spam == antispam.BLOCKED:
+            return
+        if spam == antispam.BUSY:
+            if antispam.busy_notice(event.chat_id):
+                log.warning("Антиспам: общий лимит чата %s, команды игнорируются", event.chat_id)
+                try:
+                    await client.send_message(
+                        event.chat_id,
+                        antispam.busy_text(),
+                        reply_to=event.id,
+                        parse_mode=None,
+                    )
+                except Exception:
+                    log.warning("Не удалось отправить уведомление о перегрузке", exc_info=True)
             return
 
     # Репутационное голосование не вызывает заглушки.
