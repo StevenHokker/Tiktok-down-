@@ -224,8 +224,6 @@ def register_pidor(client):
                 await event.client.send_human_message(event.chat_id, "Некого номинировать.")
                 return
 
-            winner = no_repeat_choice("pidor.winner", participants, event.chat_id)
-
             allowed, remaining = claim_pidor_day(event.chat_id)
 
             if not allowed:
@@ -238,6 +236,8 @@ def register_pidor(client):
                 )
                 return
 
+            # PIDOR_CLAIM_FIRST
+            winner = no_repeat_choice("pidor.winner", participants, event.chat_id)
             await event.client.send_human_message(event.chat_id, no_repeat_choice("pidor.introductions", INTRODUCTIONS, event.chat_id))
             await asyncio.sleep(1.5)
 

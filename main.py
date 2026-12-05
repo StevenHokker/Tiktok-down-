@@ -528,6 +528,7 @@ async def whitelist_commands(event):
     # его централизованно обрабатывает _whitelist_dispatch.
     if not is_owner_event(event):
         return
+    _SEND_BYPASS.set(True)  # SEND_GUARD_V1
 
     command = (event.raw_text or "").strip().split(maxsplit=1)[0].split("@", 1)[0]
 
@@ -957,6 +958,37 @@ register_log_viewer(client, _original_add_event_handler, is_owner_event)
 
 from internals.human_behavior import install_human_behavior
 install_human_behavior(client)
+
+# SEND_GUARD_V1: в чаты вне белого списка бот не пишет вообще
+import contextvars as _cv
+_SEND_BYPASS = _cv.ContextVar("send_bypass", default=False)
+
+
+def _guard_sends(c):
+    from internals.human_behavior import _peer_id
+    for name in ("send_message", "send_human_message", "send_file"):
+        orig = getattr(c, name, None)
+        if orig is None or getattr(orig, "_wl_guard", False):
+            continue
+
+        def make(orig):
+            async def guarded(*args, **kwargs):
+                entity = args[0] if args else kwargs.get("entity")
+                pid = None
+                if entity is not None and not isinstance(entity, str):
+                    pid = _peer_id(entity)
+                if (isinstance(pid, int) and pid < 0 and not chat_allowed(pid)
+                        and not _SEND_BYPASS.get()):
+                    log.info("Чат %s вне белого списка: сообщение не отправлено", pid)
+                    return None
+                return await orig(*args, **kwargs)
+            guarded._wl_guard = True
+            return guarded
+
+        setattr(c, name, make(orig))
+
+
+_guard_sends(client)
 
 
 async def main():
