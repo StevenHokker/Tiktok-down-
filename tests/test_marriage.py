@@ -123,6 +123,21 @@ class MarriageTests(unittest.TestCase):
             self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 4))  # неделя ещё не прошла
             self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 50)) # не сирота: без бонуса
 
+    def test_large_family_chance(self):
+        self.assertEqual(m.large_family_chance(0), m.LARGE_BASE)
+        self.assertGreater(m.large_family_chance(10), m.large_family_chance(5))
+        self.assertGreater(m.large_family_chance(5), m.LARGE_BASE)
+        self.assertLess(m.large_family_chance(-5), m.LARGE_BASE)
+        self.assertLess(m.large_family_chance(-20), m.large_family_chance(-5))
+        self.assertGreaterEqual(m.large_family_chance(-999), m.CHANCE_MIN)
+        self.assertLessEqual(m.large_family_chance(999), m.CHANCE_MAX)
+
+    def test_couple_children(self):
+        with m.session() as db:
+            self.family(db)
+            self.assertEqual(m.couple_children(db, CHAT, 1, 2), {3, 4})
+            self.assertEqual(m.couple_children(db, CHAT, 1, 6), set())
+
     def test_tree_renders(self):
         with m.session() as db:
             self.family(db)

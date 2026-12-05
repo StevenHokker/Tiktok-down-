@@ -53,6 +53,10 @@ TREE_MAX_LINES = 40
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
 ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
+FREE_CHILDREN = 3         # сколько детей у пары можно усыновить без броска
+LARGE_BASE = 30           # базовый шанс (%) усыновить ещё одного, если детей уже FREE_CHILDREN и больше
+LARGE_REP_STEP = 1.5      # +/- к шансу за пункт репутации пары (выше репутация → выше шанс, ниже → ниже)
+LARGE_COOLDOWN = 3600     # сек до новой попытки после неудачного броска
 # ────────────────────────────────────────────────────────
 
 Relation = namedtuple("Relation", "label tier")
@@ -241,6 +245,19 @@ def incest_chance(tier, balance):
     rep = max(-REP_CLAMP, min(REP_CLAMP, balance))
     chance = INCEST_BASE.get(tier, INCEST_BASE[3]) - rep * REP_STEP
     return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
+
+
+def large_family_chance(balance):
+    """Шанс (%) усыновить ещё одного ребёнка: чем выше репутация пары, тем выше."""
+    rep = max(-REP_CLAMP, min(REP_CLAMP, balance))
+    chance = LARGE_BASE + rep * LARGE_REP_STEP
+    return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
+
+
+def couple_children(db, chat_id, a, b):
+    """Дети этой пары (у которых оба родителя — a и b)."""
+    children = invert(load_parents(db, chat_id))
+    return children.get(a, set()) & children.get(b, set())
 
 
 def reputation_balance(chat_id, user_id):
@@ -573,6 +590,7 @@ class Proposal:
 
 _PENDING = {}                 # (chat_id, proposer) -> Proposal
 _LAST_PROPOSAL = {}           # (chat_id, user_id) -> monotonic
+_LARGE_BLOCK = {}             # (chat_id, user_id) -> monotonic, до какого момента нельзя усыновлять
 _INCEST_BLOCK = {}            # (chat_id, user_id) -> monotonic, до какого момента нельзя
 
 
@@ -926,18 +944,38 @@ def register_marriage(client):
                 return
             expire_text = f"⌛ Усыновление {mc} не подтверждено вовремя. Заявка аннулирована."
 
+            kids_n = len(couple_children(db, chat, a, b))
+            chance = balance = None
+            if kids_n >= FREE_CHILDREN:
+                blocked = max(
+                    _LARGE_BLOCK.get((chat, a), 0), _LARGE_BLOCK.get((chat, b), 0)
+                ) - time.monotonic()
+                if blocked > 0:
+                    await say(
+                        event,
+                        f"🚫 {ma}, недавняя попытка не удалась. "
+                        f"Новая — через {minutes(blocked)} мин.",
+                    )
+                    return
+                balance = (reputation_balance(chat, a) + reputation_balance(chat, b)) / 2
+                chance = large_family_chance(balance)
+
         _LAST_PROPOSAL[(chat, a)] = time.monotonic()
         prop = Proposal(
             kind="adopt", chat_id=chat, proposer=a, target=c,
-            pending={c}, reply_to=event.id, spouse=b,
+            pending={c}, reply_to=event.id, spouse=b, chance=chance,
         )
         register(prop, expire_text)
-        await say(
-            event,
-            f"👶 {ma} и {mb} хотят усыновить {mc}!\n\n"
-            f"{mc}, ответь /да или /нет "
-            f"в течение {minutes(PROPOSAL_TTL)} мин.",
-        )
+        text = f"👶 {ma} и {mb} хотят усыновить {mc}!\n\n"
+        if chance is not None:
+            text += (
+                f"🎲 У пары уже детей: {kids_n}. Усыновление решит бросок.\n"
+                f"📜 Шанс: {chance}%\n"
+                f"📈 Репутация пары: {balance:+.1f} "
+                "(чем выше, тем выше шанс)\n\n"
+            )
+        text += f"{mc}, ответь /да или /нет в течение {minutes(PROPOSAL_TTL)} мин."
+        await say(event, text)
 
     # ── /да и /нет ──
 
@@ -1050,12 +1088,31 @@ def register_marriage(client):
             if error:
                 await say(event, f"🚫 {error} Усыновление отменено.")
                 return
+            roll_note = ""
+            needs_roll = len(couple_children(db, chat, a, b)) >= FREE_CHILDREN
+            if needs_roll != (prop.chance is not None):
+                await say(event, "🚫 Пока шло ожидание, состав семьи изменился. Сделайте заявку заново.")
+                return
+            if needs_roll:
+                roll = random.random() * 100
+                if roll >= prop.chance:
+                    block = time.monotonic() + LARGE_COOLDOWN
+                    _LARGE_BLOCK[(chat, a)] = block
+                    _LARGE_BLOCK[(chat, b)] = block
+                    await say(
+                        event,
+                        f"🚫 Усыновление не состоялось: выпало {roll:.0f} при шансе {prop.chance}%.\n"
+                        f"{mention(db, chat, a)}, новая попытка через {minutes(LARGE_COOLDOWN)} мин.",
+                    )
+                    return
+                roll_note = f"\n🎲 Бросок удался: выпало {roll:.0f} при шансе {prop.chance}%."
             bonus = create_adoption(db, chat, a, b, c)
             ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
         text = (
             f"👶 Семья {ma} и {mb} приняла {mc}.\n"
             f"Теперь у {mc} есть родители! 🎉"
         )
+        text += roll_note
         if bonus and ADOPT_BONUS > 0:
             paid = [give_reputation(chat, p, ADOPT_BONUS) for p in (a, b)]
             if all(paid):
