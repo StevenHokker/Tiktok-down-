@@ -572,19 +572,8 @@ def collect_family(db, chat_id, user_id):
     }
 
 
-def chat_family_levels(parents, marriages):
-    """{id: поколение} для всех, кто есть в родне или браках чата.
-
-    У тех, у кого нет родителей, уровень 0; ребёнок стоит на уровень ниже
-    самого «младшего» из родителей. Супруг без родителей поднимается на уровень
-    партнёра, чтобы пара стояла в одном ряду.
-    """
-    people = set(parents)
-    for plist in parents.values():
-        people.update(plist)
-    for a, b, _inc in marriages:
-        people.update((a, b))
-
+def _legacy_levels(parents, marriages, people):
+    """Простая раскладка по поколениям (запасной вариант, если семьи зациклены)."""
     cap = len(people)
     level = {p: 0 for p in people}
     for _ in range(cap + 1):
@@ -606,6 +595,106 @@ def chat_family_levels(parents, marriages):
         if not changed:
             break
     return level
+
+
+def chat_family_levels(parents, marriages):
+    """{id: поколение} для всех, кто есть в родне или браках чата.
+
+    Правила, чтобы древо читалось:
+    - ребёнок стоит ниже обоих родителей;
+    - супруги стоят в одном ряду (кроме брака предка с потомком), даже если
+      у каждого свои родители: ветка с более ранним поколением сдвигается вниз,
+      а не тянет через всю картинку линию брака;
+    - у пары без родителей поколение берётся так, чтобы быть вплотную к детям,
+      а все дети одной пары стоят в одном ряду.
+    """
+    people = set(parents)
+    for plist in parents.values():
+        people.update(plist)
+    for a, b, _inc in marriages:
+        people.update((a, b))
+    if not people:
+        return {}
+
+    # Предки каждого (с защитой от циклов): брак предка с потомком в один ряд не собрать
+    anc = {}
+
+    def ancestors(p):
+        if p in anc:
+            return anc[p]
+        anc[p] = set()          # заглушка на время обхода: цикл не зациклит
+        found = set()
+        for q in parents.get(p, ()):
+            found.add(q)
+            found |= ancestors(q)
+        anc[p] = found
+        return found
+
+    for p in people:
+        ancestors(p)
+
+    # Блоки одного поколения: супруги
+    root = {p: p for p in people}
+
+    def find(p):
+        while root[p] != p:
+            root[p] = root[root[p]]
+            p = root[p]
+        return p
+
+    for a, b, _inc in marriages:
+        if a in anc[b] or b in anc[a]:
+            continue
+        root[find(a)] = find(b)
+
+    unit = {p: find(p) for p in people}
+    nodes = sorted(set(unit.values()), key=str)
+    edges = set()
+    for child, plist in parents.items():
+        for parent in plist:
+            if unit[parent] != unit[child]:
+                edges.add((unit[parent], unit[child]))
+    kids = {u: set() for u in nodes}
+    has_parent = set()
+    for parent_u, child_u in edges:
+        kids[parent_u].add(child_u)
+        has_parent.add(child_u)
+
+    cap = len(nodes) + 2
+
+    def relax(level):
+        for _ in range(cap):
+            changed = False
+            for parent_u, child_u in edges:
+                if level[child_u] < level[parent_u] + 1:
+                    level[child_u] = level[parent_u] + 1
+                    changed = True
+            if not changed:
+                return True
+        return False
+
+    level = {u: 0 for u in nodes}
+    if not relax(level):
+        # поколения зациклены (родня «по кругу»): рисуем по-простому
+        return _legacy_levels(parents, marriages, people)
+
+    # Пары без родителей опускаем вплотную к детям; дети такой пары подтягиваются
+    # к самому нижнему из них, и все стоят одним рядом
+    roots = [u for u in nodes if u not in has_parent and kids[u]]
+    for _ in range(4 * cap):
+        moved = False
+        for u in roots:
+            want = max(level[c] for c in kids[u]) - 1
+            if want > level[u]:
+                level[u] = want
+                moved = True
+        if not relax(level) and not moved:
+            break
+        if not moved:
+            break
+
+    low = min(level.values())
+    return {p: level[unit[p]] - low for p in people}
 
 
 def collect_chat_family(db, chat_id):
