@@ -10,7 +10,6 @@
   /родословная       общее древо чата: все семьи на одной картинке
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
-  /сироты            список сирот (за усыновление сироты — бонус к репутации)
   /сирота            добровольно стать сиротой и переехать в приют (нужно подтверждение)
   /несирота          выйти из приюта (нужно подтверждение)
   /приют [страница]  список приюта чата; сирот из приюта усыновляет любая пара без их согласия
@@ -64,7 +63,6 @@ TREE_DOCUMENT_SIDE = 1600  # картинка крупнее этого (или 
 CHAT_TREE_MAX_LINES = 0    # длина текстового древа /родословная (0 = без обрезки)
 ADOPT_BONUS = 2.0         # + к репутации каждому из родителей за усыновление сироты
 ADOPT_BONUS_COOLDOWN = 7 * 86400   # за одного и того же сироту бонус не чаще, сек
-ORPHAN_LIMIT = 25         # сколько сирот показывать в /сироты
 SHELTER_BONUS = 1.0       # + к репутации каждому из родителей за усыновление из приюта
 SHELTER_PAGE_SIZE = 10    # сколько людей показывать на странице /приют
 SHELTER_NEED_BOTH = True  # усыновление из приюта подтверждают оба супруга (False — только тот, кто подал заявку)
@@ -366,50 +364,6 @@ def ever_married(db, chat_id, a, b):
         ).fetchone():
             return True
     return False
-
-
-def mark_orphan(db, chat_id, user_id, ex_parents=()):
-    """Записывает в реестр сирот (в древо сирота не попадает)."""
-    db.execute(
-        "INSERT OR REPLACE INTO orphans (chat_id, user_id, since, ex_parents) "
-        "VALUES (?, ?, ?, ?)",
-        (chat_id, user_id, int(time.time()),
-         ",".join(str(p) for p in sorted(ex_parents))),
-    )
-
-
-def list_orphans(db, chat_id):
-    """Сироты чата, которых можно усыновить (без родителей, не в браке); давние первыми."""
-    parents = load_parents(db, chat_id)
-    rows = db.execute(
-        "SELECT user_id, since FROM orphans WHERE chat_id=? ORDER BY since, user_id",
-        (chat_id,),
-    ).fetchall()
-    return [
-        r for r in rows
-        if not parents.get(r["user_id"]) and not spouse_of(db, chat_id, r["user_id"])
-    ]
-
-
-def render_orphans(db, chat_id, now=None):
-    now = int(now if now is not None else time.time())
-    rows = list_orphans(db, chat_id)
-    if not rows:
-        return "🕊 СИРОТЫ ЧАТА\n\nСирот нет: все при семьях."
-    lines = [f"🥀 СИРОТЫ ЧАТА ({len(rows)})", ""]
-    for i, row in enumerate(rows[:ORPHAN_LIMIT], 1):
-        lines.append(f"{i}. {plain(db, chat_id, row['user_id'])}")
-        lines.append(f"    ⏳ без семьи: {format_duration(now - row['since'])}")
-    if len(rows) > ORPHAN_LIMIT:
-        lines.append("")
-        lines.append(f"…и ещё {len(rows) - ORPHAN_LIMIT}")
-    lines.append("")
-    lines.append(
-        f"🎁 За усыновление сироты каждый из родителей получает "
-        f"+{ADOPT_BONUS:g} к репутации."
-    )
-    lines.append("Усыновить: /усыновить (ответом или @username)")
-    return "\n".join(lines)
 
 
 def end_marriage(db, chat_id, user_id):
@@ -1882,16 +1836,6 @@ def register_marriage(client):
             return
         with session() as db:
             text = render_marriage_list(db, event.chat_id)
-        await say(event, text)
-
-    # ── /сироты ──
-
-    @client.on(events.NewMessage(pattern=r"^/сироты(?:@\w+)?\s*$"))
-    async def orphans_list(event):
-        if not event.is_group:
-            return
-        with session() as db:
-            text = render_orphans(db, event.chat_id)
         await say(event, text)
 
     # ── /мойбрак ──

@@ -93,7 +93,6 @@ class MarriageTests(unittest.TestCase):
             self.assertEqual(par[3], {1, 2})
             self.assertEqual(par[4], {1, 2})
             self.assertEqual(par[7], {5, 6})          # чужая семья не тронута
-            self.assertEqual(m.list_orphans(db, CHAT), [])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM orphans").fetchone()[0], 0)
             # у ребёнка остались оба родителя: усыновить его снова нельзя
             m.create_marriage(db, CHAT, 20, 21, False)
@@ -160,7 +159,6 @@ class MarriageTests(unittest.TestCase):
             self.assertEqual(par[4], {1, 2})
             self.assertEqual(par[7], {5, 6})
             self.assertEqual(par[30], {1, 9})
-            self.assertEqual(m.list_orphans(db, CHAT), [])
 
     def test_step_parent_adoption_after_divorce(self):
         # сценарий 5: новый супруг может усыновить ребёнка от прошлого брака,
@@ -229,27 +227,29 @@ class MarriageTests(unittest.TestCase):
             self.assertEqual(row["married_at"], 777)
             self.assertIsNotNone(row["divorced_at"])
 
-    def test_orphan_registry_and_bonus(self):
-        # сценарий 6: усыновление сироты работает как раньше
+    def test_legacy_orphan_rows_still_pay_bonus(self):
+        # список старых сирот убран, но данные в таблице orphans живы:
+        # усыновление такого человека по-прежнему даёт старый бонус (не чаще раза в неделю)
+        def legacy(db, uid, ex=""):
+            db.execute("INSERT OR REPLACE INTO orphans VALUES (?, ?, 1, ?)", (CHAT, uid, ex))
+
         with m.session() as db:
-            self.family(db)
-            m.mark_orphan(db, CHAT, 40, (1, 2))            # настоящий сирота, бывшие родители 1 и 2
-            m.mark_orphan(db, CHAT, 41, ())
-            self.assertEqual([r["user_id"] for r in m.list_orphans(db, CHAT)], [40, 41])
-            self.assertIn("СИРОТЫ ЧАТА (2)", m.render_orphans(db, CHAT))
-            m.end_marriage(db, CHAT, 1)
+            legacy(db, 40, "1,2")
+            legacy(db, 41)
             m.create_marriage(db, CHAT, 1, 9, False)
             self.assertFalse(m.create_adoption(db, CHAT, 1, 9, 40))   # бывшие родители: без бонуса
             m.create_marriage(db, CHAT, 20, 21, False)
             self.assertTrue(m.create_adoption(db, CHAT, 20, 21, 41))  # чужие: бонус
-            self.assertEqual(m.list_orphans(db, CHAT), [])
-            self.assertIn("Сирот нет", m.render_orphans(db, CHAT))
-            m.mark_orphan(db, CHAT, 41, (20, 21))
             db.execute("DELETE FROM parents WHERE child_id=41")
+            legacy(db, 41, "20,21")
             m.end_marriage(db, CHAT, 20)
             m.create_marriage(db, CHAT, 30, 31, False)
             self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 41))  # неделя ещё не прошла
             self.assertFalse(m.create_adoption(db, CHAT, 30, 31, 50))  # не сирота: без бонуса
+
+    def test_orphan_list_command_is_gone(self):
+        for name in ("list_orphans", "render_orphans", "mark_orphan", "ORPHAN_LIMIT"):
+            self.assertFalse(hasattr(m, name), name)
 
     def test_force_marry_chain_keeps_kinship(self):
         # /форсбрак: расторжение прежних браков не уничтожает родство

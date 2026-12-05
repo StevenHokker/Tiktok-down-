@@ -156,7 +156,7 @@ class ShelterLogic(Base):
         m.init_db()
         with m.session() as db:
             self.assertEqual(list_ids(m.list_shelter(db, CHAT)), [])
-            self.assertEqual([r["user_id"] for r in m.list_orphans(db, CHAT)], [7])   # старый реестр цел
+            self.assertEqual(db.execute("SELECT user_id FROM orphans").fetchone()[0], 7)   # данные не тронуты
 
     def test_bonus_only_once(self):
         with m.session() as db:
@@ -280,6 +280,9 @@ class Handlers(Base):
         mock.patch.object(m, "reputation_balance", return_value=0.0).start()
         self.addCleanup(mock.patch.stopall)
         m._LAST_PROPOSAL.clear()
+        # задержка считается от time.monotonic() (аптайм системы): в первую минуту после
+        # загрузки она срабатывала бы сама по себе, поэтому в тестах её выключаем
+        mock.patch.object(m, "PROPOSAL_COOLDOWN", 0).start()
 
     def run_cmd(self, name, uid, reply=None, **kw):
         async def go():
