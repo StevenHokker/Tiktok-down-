@@ -52,7 +52,7 @@ class LightPage(unittest.TestCase):
     def test_hosted_page_is_small_and_has_no_inline_audio(self):
         hosted = fi.build_html(sample_graph(), sound_base="https://u.github.io/r/")
         self.assertFalse("data:audio" in hosted)
-        self.assertTrue("https://u.github.io/r/assets/granny_menu.mp3" in hosted)
+        self.assertTrue("https://u.github.io/r/assets/hymn_to_zagreus.mp3" in hosted)
         self.assertLess(len(hosted), 200 * 1024)
         self.assertTrue("data:audio" in self.page)        # файловая версия по-прежнему одна
 

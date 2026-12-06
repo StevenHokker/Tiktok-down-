@@ -66,12 +66,33 @@ def _build_pages():
             if not common:
                 continue
             base = f"c/{chat_slug(chat)}/"
-            pages[base + "index.html"] = build_html(common)
+            pages[base + "index.html"] = build_html(common, sound_base=SITE_URL or None)
             for pid in common["people"]:
                 graph = marriage.collect_family(db, chat, pid, theme=theme)
                 if graph:
-                    pages[base + f"u{pid}.html"] = build_html(graph)
+                    pages[base + f"u{pid}.html"] = build_html(graph, sound_base=SITE_URL or None)
     return pages
+
+
+def _sync_assets(site):
+    """Кладёт звуки в <сайт>/assets/ (страницы ссылаются на них, а не вшивают base64).
+
+    Устаревшие треки убираем, чтобы они не лежали в репозитории зря."""
+    from fun_commands.tree_pages import ASSETS, ASSET_FILES
+    out = site / "assets"
+    out.mkdir(parents=True, exist_ok=True)
+    for name in ASSET_FILES:
+        try:
+            data = (ASSETS / name).read_bytes()
+        except OSError:
+            log.warning("Нет файла звука %s: страницы будут без него", name)
+            continue
+        path = out / name
+        if not (path.is_file() and path.read_bytes() == data):
+            path.write_bytes(data)
+    for old in out.glob("*.mp3"):
+        if old.name not in ASSET_FILES:
+            old.unlink()
 
 
 def _git(site, *args):
@@ -89,6 +110,8 @@ def sync_site():
             if not (site / ".git").is_dir():
                 log.warning("Сайт не обновлён: %s не git-репозиторий", site)
                 return False
+            if SITE_URL:
+                _sync_assets(site)
             root = site / "c"
             for rel, text in pages.items():
                 path = site / rel

@@ -157,8 +157,8 @@ class PublishAndAutoUpdate(Base):
         html = self.page()
         self.assertIn("Анна", html)
         self.assertNotIn("data:audio", html)
-        self.assertIn("assets/granny_menu.mp3", html)
-        self.assertIn("assets/granny_menu.mp3", " ".join(self.gh.files))       # звуки залиты отдельно
+        self.assertIn("assets/hymn_to_zagreus.mp3", html)
+        self.assertIn("assets/hymn_to_zagreus.mp3", " ".join(self.gh.files))       # звуки залиты отдельно
 
     def test_refresh_updates_only_when_family_changes(self):
         tp.publish(CHAT, "chat")

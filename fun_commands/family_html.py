@@ -733,7 +733,7 @@ window.__ftReady=true;
 
 
 ASSETS = Path(__file__).with_name("assets")
-SOUND_FILES = {"bg": ("granny_menu.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
+SOUND_FILES = {"bg": ("hymn_to_zagreus.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
 
 
 def sound_urls(base):
