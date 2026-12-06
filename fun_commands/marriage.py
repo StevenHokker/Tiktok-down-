@@ -1051,6 +1051,23 @@ def tree_extras(db, chat_id, shown):
     return kinds, exes, notes
 
 
+def marriage_times(db, chat_id, shown):
+    """{(a, b): момент вступления в брак с точностью до секунды} для действующих и бывших браков.
+
+    Нужен только для нумерации поколений на схеме; на странице показывается дата, как раньше.
+    """
+    times = {}
+    for row in list_marriages(db, chat_id):
+        if row["user_a"] in shown and row["user_b"] in shown:
+            pair = (min(row["user_a"], row["user_b"]), max(row["user_a"], row["user_b"]))
+            times[pair] = row["since"]
+    for a, b, married, _divorced in load_exes(db, chat_id):
+        if a in shown and b in shown:
+            pair = (min(a, b), max(a, b))
+            times[pair] = min(married, times.get(pair, married))
+    return times
+
+
 def incest_kin(db, chat_id, shown):
     """{(a, b): (кем a приходится b, кем b приходится a)} для кровосмесительных браков."""
     from fun_commands.kinship import pair_kin
@@ -1179,6 +1196,7 @@ def collect_family(db, chat_id, user_id, theme=None):
         "kinds": kinds,
         "exes": exes,
         "marriage_notes": notes,
+        "marriage_ts": marriage_times(db, chat_id, shown),
         "kin": incest_kin(db, chat_id, shown),
         "labels": labels,
         "genders": {pid: gender(pid) for pid in level},
@@ -1387,6 +1405,7 @@ def collect_chat_family(db, chat_id, theme=None):
         "kinds": kinds,
         "exes": exes,
         "marriage_notes": notes,
+        "marriage_ts": marriage_times(db, chat_id, shown),
         "kin": incest_kin(db, chat_id, shown),
         "genders": {p: gender_of(db, chat_id, p) for p in shown},
         "theme": theme or normalize_tree_theme(DEFAULT_TREE_THEME),

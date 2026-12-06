@@ -259,6 +259,23 @@ class IncestVictimsAndStyles(unittest.TestCase):
         for pid, name in sample_graph()["people"].items():
             self.assertRegex(page, r'<g class="p" data-id="%d"[^>]*data-n="%s"' % (pid, re.escape(name)))
 
+    def test_generations_follow_marriage_time(self):
+        g = sample_graph()
+        day = 1_700_000_000                      # один день, разное время
+        g["marriage_ts"] = {(1, 2): day, (10, 11): day + 60, (3, 4): day + 3600, (5, 6): day + 7200}
+        n = fi.generation_numbers(g, fi.split_families(g))
+        self.assertEqual(n[1], 0)                # самый ранний брак — I
+        self.assertEqual(n[10], 1)               # минутой позже — II, хотя день тот же
+        self.assertLess(n[10], n[3])
+        self.assertLess(n[3], n[7])              # дети идут позже родителей
+        page = fi.build_html(g)
+        self.assertIn("I · СТАРШЕЕ ПОКОЛЕНИЕ", page)
+
+    def test_generations_without_timestamps_count_top_down(self):
+        g = sample_graph()
+        n = fi.generation_numbers(g, fi.split_families(g))
+        self.assertEqual((n[1], n[3], n[7]), (0, 1, 2))
+
     def test_svg_and_png_keep_old_render(self):
         svg = fi.build_svg(sample_graph())
         self.assertNotIn('class="card"', svg)

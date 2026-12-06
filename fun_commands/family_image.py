@@ -1337,6 +1337,45 @@ _same_unit = _adjacent      # прежнее имя
 LEGEND_ICON_W = {"heart": 30, "broken": 30, "warn": 30, "solid": 46, "dashed": 46}
 
 
+def generation_numbers(graph, families):
+    """{id: номер поколения − 1}: нумерация от самого раннего брака к самому позднему.
+
+    Ряд семьи получает момент самого раннего брака среди его людей (дата и время до секунды,
+    graph["marriage_ts"]). Ряд без браков (дети) идёт сразу за рядом выше: ключ (момент, сдвиг).
+    Ряды всех семей сортируются по ключам, одинаковые ключи делят номер, при равной дате решает время.
+    Семья, где ни у одного брака нет метки времени, нумеруется сверху вниз с I.
+    """
+    lv = graph.get("level") or {}
+    stamps = graph.get("marriage_ts") or {}
+    per_family = []                              # у каждой семьи: [(ключ или None, люди ряда)]
+    for fam in families:
+        prev, lag, rows = None, 0, []
+        for level in sorted({lv[p] for p in fam if p in lv}):
+            members = {p for p in fam if lv.get(p) == level}
+            own = [t for (a, b), t in stamps.items() if a in members or b in members]
+            if own:
+                moment = min(own) if prev is None else max(min(own), prev)
+                lag = lag + 1 if moment == prev else 0
+                prev = moment
+                rows.append(((moment, lag), members))
+            elif prev is not None:
+                lag += 1
+                rows.append(((prev, lag), members))
+            else:
+                rows.append((None, members))
+        first = next((k for k, _m in rows if k is not None), None)
+        if first:                                # ряды выше первого датированного не могут быть позже него
+            rows = [((first[0], 0), m) if k is None else (k, m) for k, m in rows]
+        per_family.append(rows)
+    ranks = {k: i for i, k in enumerate(sorted({k for rows in per_family for k, _m in rows if k}))}
+    out = {}
+    for rows in per_family:
+        for idx, (key, members) in enumerate(rows):
+            for p in members:
+                out[p] = ranks[key] if key else idx
+    return out
+
+
 def build_png(graph, max_side=None):
     """PNG-байты с древом. Бросает исключение, если нельзя нарисовать."""
     return _render(graph, max_side, "png")
@@ -1421,13 +1460,9 @@ def _render(graph, max_side, fmt):
         from fun_commands import family_html as fh
         lv = graph.get("level") or {}
         genders = graph.get("genders") or {}
-        # Поколения считаются внутри каждой семьи: I — верхний ряд (самые давние браки), дальше вниз
         families = split_families(graph)
-        for fam_ids in families:
-            fam_levels = sorted({lv[p] for p in fam_ids if p in lv})
-            for p in fam_ids:
-                gen_rank[p] = fam_levels.index(lv[p]) if p in lv else 0
-            ordered_levels.append(fam_levels)
+        gen_rank = generation_numbers(graph, families)
+        ordered_levels = [sorted({lv[p] for p in ids if p in lv}) for ids in families]
         for (child, parent), kind in kinds.items():
             if kind == "step" and child in names and parent in names:
                 adopt.add(child)
@@ -1566,7 +1601,7 @@ def _render(graph, max_side, fmt):
             bx, bw = ox - H_BAND_PAD_X, block["w"] + 2 * H_BAND_PAD_X
             for k, top in enumerate(tops):
                 cv.raw(fh.band(bx, oy + top - H_BAND_TOP, bw, bh + H_BAND_TOP + H_BAND_BOTTOM,
-                               fh.gen_label(k, len(tops)), oy + top - 36))
+                               fh.gen_label(k, len(tops), gen_rank.get(rows[top][0], 0) + 1), oy + top - 36))
                 if k + 1 < len(tops):
                     mid = oy + (top + bh + H_BAND_BOTTOM + tops[k + 1] - H_BAND_TOP) / 2
                     cv.raw(fh.gen_line(bx + 8, bx + bw - 8, mid))
@@ -1901,7 +1936,7 @@ def _render(graph, max_side, fmt):
 
     if html:
         cv.meta = {
-            "title": title, "people": len(names), "gens": max([len(x) for x in ordered_levels] or [1]),
+            "title": title, "people": len(names), "gens": max(list(gen_rank.values()) or [0]) + 1,
             "focus": str(graph["focus"]) if graph.get("focus") in names else "",
             "legend": [kind for kind, _text in legend],
             "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),

@@ -34,8 +34,10 @@ def roman(n):
     return out
 
 
-def gen_label(idx, total):
-    """Подпись полосы: «I · СТАРШЕЕ ПОКОЛЕНИЕ», «II · ПОКОЛЕНИЕ», «III · МЛАДШЕЕ ПОКОЛЕНИЕ»."""
+def gen_label(idx, total, num=None):
+    """Подпись полосы: «I · СТАРШЕЕ ПОКОЛЕНИЕ», «II · ПОКОЛЕНИЕ», «III · МЛАДШЕЕ ПОКОЛЕНИЕ».
+
+    idx и total — место ряда в семье (верхний ряд — «старшее»), num — номер поколения по времени браков."""
     if total <= 1:
         word = "ПОКОЛЕНИЕ"
     elif idx == 0:
@@ -44,7 +46,7 @@ def gen_label(idx, total):
         word = "МЛАДШЕЕ ПОКОЛЕНИЕ"
     else:
         word = "ПОКОЛЕНИЕ"
-    return "%s · %s" % (roman(idx + 1), word)
+    return "%s · %s" % (roman(num or idx + 1), word)
 
 
 def initials(name):
