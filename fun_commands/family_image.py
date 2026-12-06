@@ -1421,8 +1421,13 @@ def _render(graph, max_side, fmt):
         from fun_commands import family_html as fh
         lv = graph.get("level") or {}
         genders = graph.get("genders") or {}
-        ordered_levels = sorted({lv[p] for p in names if p in lv})
-        gen_rank = {v: i for i, v in enumerate(ordered_levels)}
+        # Поколения считаются внутри каждой семьи: I — верхний ряд (самые давние браки), дальше вниз
+        families = split_families(graph)
+        for fam_ids in families:
+            fam_levels = sorted({lv[p] for p in fam_ids if p in lv})
+            for p in fam_ids:
+                gen_rank[p] = fam_levels.index(lv[p]) if p in lv else 0
+            ordered_levels.append(fam_levels)
         for (child, parent), kind in kinds.items():
             if kind == "step" and child in names and parent in names:
                 adopt.add(child)
@@ -1433,7 +1438,7 @@ def _render(graph, max_side, fmt):
                 parts.append("Центр древа")
             elif pid in labels:
                 parts.append(labels[pid][:1].upper() + labels[pid][1:])
-            parts.append("%s поколение" % fh.roman(gen_rank.get(lv.get(pid), 0) + 1))
+            parts.append("%s поколение" % fh.roman(gen_rank.get(pid, 0) + 1))
             if pid in adopt:
                 parts.append({"m": "усыновлён", "f": "усыновлена"}.get(genders.get(pid), "приёмный"))
             meta_text[pid] = " · ".join(parts)
@@ -1459,7 +1464,7 @@ def _render(graph, max_side, fmt):
         gaps[(min(a, b), max(a, b))] = H_EX_GAP if html else EX_GAP
 
     blocks = [layout_block(graph, ids, box_w, bh, gaps, gap_min=H_GAP_MIN if html else GAP_MIN)
-              for ids in split_families(graph)]
+              for ids in (families if html else split_families(graph))]
     multi = len(blocks) > 1
     pad = PANEL_PAD if multi else 0
     positions, cells, (packed_w, packed_h) = pack_grid(
@@ -1560,9 +1565,8 @@ def _render(graph, max_side, fmt):
             tops = sorted(rows)
             bx, bw = ox - H_BAND_PAD_X, block["w"] + 2 * H_BAND_PAD_X
             for k, top in enumerate(tops):
-                idx = gen_rank.get(lv.get(rows[top][0]), 0)
                 cv.raw(fh.band(bx, oy + top - H_BAND_TOP, bw, bh + H_BAND_TOP + H_BAND_BOTTOM,
-                               fh.gen_label(idx, len(ordered_levels)), oy + top - 36))
+                               fh.gen_label(k, len(tops)), oy + top - 36))
                 if k + 1 < len(tops):
                     mid = oy + (top + bh + H_BAND_BOTTOM + tops[k + 1] - H_BAND_TOP) / 2
                     cv.raw(fh.gen_line(bx + 8, bx + bw - 8, mid))
@@ -1782,7 +1786,7 @@ def _render(graph, max_side, fmt):
         extra = {}
         if html:                                   # данные карточки для скрипта страницы
             extra = {"n": names[pid], "r": ("" if pid == graph.get("focus") else labels.get(pid, "")),
-                     "gi": fh.roman(gen_rank.get((graph.get("level") or {}).get(pid), 0) + 1),
+                     "gi": fh.roman(gen_rank.get(pid, 0) + 1),
                      "a": "1" if pid in adopt else ""}
         cv.begin("p", id=pid, g=(graph.get("genders") or {}).get(pid) or "", f="1" if focus else "",
                  v="1" if vic else "", **extra)
@@ -1854,18 +1858,16 @@ def _render(graph, max_side, fmt):
         else:
             _path, (mx, my), note_y = side_geo[(min(a, b), max(a, b), kind)]
         if html:
-            cv.raw(fh.marker(mx, my, kind))
+            cv.raw(fh.marker(mx, my, kind, bool(inc)))
         elif kind == "x":
             draw_broken_heart(cv, mx, my, HEART_SIZE, color, under)
         else:
             draw_heart(cv, mx, my, HEART_SIZE, color)
         note_w = width_of(note, fh.NOTE_SIZE if html else NOTE_FONT) if note else 0
-        warn_w = 26 if inc else 0
+        warn_w = 26 if inc and not html else 0       # в HTML кровосмесительный брак виден по красному сердцу
         total = note_w + warn_w + (6 if note and inc else 0)
         sx = mx - total / 2
         if html:
-            if inc:
-                cv.raw(fh.warn_icon(sx + 13, note_y))
             if note:
                 cv.raw(fh.note(sx + warn_w + (6 if inc else 0) + note_w / 2, note_y, note))
             cv.end()
@@ -1899,7 +1901,7 @@ def _render(graph, max_side, fmt):
 
     if html:
         cv.meta = {
-            "title": title, "people": len(names), "gens": len(ordered_levels) or 1,
+            "title": title, "people": len(names), "gens": max([len(x) for x in ordered_levels] or [1]),
             "focus": str(graph["focus"]) if graph.get("focus") in names else "",
             "legend": [kind for kind, _text in legend],
             "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),

@@ -247,7 +247,7 @@ class IncestVictimsAndStyles(unittest.TestCase):
 
     def test_new_look_components(self):
         page = fi.build_html(self.graph(False))
-        for part in ("Хроники рода", 'class="gen"', 'class="card"', 'class="avt"', 'class="mk"',
+        for part in ("Хроники рода", 'class="gen"', 'class="card"', 'class="avt"', 'class="hr"',
                      "СТАРШЕЕ ПОКОЛЕНИЕ", "МЛАДШЕЕ ПОКОЛЕНИЕ", 'id="info"', 'id="legend"'):
             self.assertIn(part, page)
         for gone in ("abyss", "artBase", "Бездна"):

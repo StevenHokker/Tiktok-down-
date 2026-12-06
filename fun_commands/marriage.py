@@ -434,6 +434,12 @@ def year_of(ts):
     return time.localtime(ts).tm_year
 
 
+def date_span(married_at, divorced_at):
+    """«01.03.2024–05.04.2025» (если брак и развод в один день — одна дата)."""
+    first, last = format_date(married_at), format_date(divorced_at)
+    return first if first == last else f"{first}–{last}"
+
+
 def year_span(married_at, divorced_at):
     """«2025» или «2024–2025»."""
     first, last = year_of(married_at), year_of(divorced_at)
@@ -1033,12 +1039,12 @@ def tree_extras(db, chat_id, shown):
         if pair[0] in shown and pair[1] in shown
     }
     exes = [
-        (a, b, year_span(married, divorced))
+        (a, b, date_span(married, divorced))
         for a, b, married, divorced in load_exes(db, chat_id)
         if a in shown and b in shown
     ]
     notes = {
-        (row["user_a"], row["user_b"]): f"с {year_of(row['since'])}"
+        (row["user_a"], row["user_b"]): f"с {format_date(row['since'])}"
         for row in list_marriages(db, chat_id)
         if row["user_a"] in shown and row["user_b"] in shown
     }

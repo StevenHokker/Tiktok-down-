@@ -117,15 +117,19 @@ def card(x, y, w, h, *, lines, size, meta, ini, focus, adopt, victim_text, victi
     return "".join(o)
 
 
-_INF = "M0 0C-2 -5.5 -8.5 -5.5 -8.5 0C-8.5 5.5 -2 5.5 0 0C2 -5.5 8.5 -5.5 8.5 0C8.5 5.5 2 5.5 0 0Z"
+_HEART = "M0 7C-1 6 -13 -1 -13 -8C-13 -13 -9 -15 -6 -15C-3 -15 -1 -13 0 -11C1 -13 3 -15 6 -15C9 -15 13 -13 13 -8C13 -1 1 6 0 7Z"
 
 
-def marker(cx, cy, kind):
-    """Знак брака на линии между супругами (золотая капсула с «∞»); у бывших — перечёркнутый."""
-    o = ['<rect class="mk" x="%.1f" y="%.1f" width="30" height="22" rx="8"/>' % (cx - 15, cy - 11),
-         '<path class="inf" transform="translate(%.1f %.1f)" d="%s"/>' % (cx, cy, _INF)]
+def marker(cx, cy, kind, inc=False):
+    """Знак брака на линии между супругами: светло-розовое сердце.
+
+    У кровосмесительного брака сердце ярко-красное с белым «!», у бывшего — серое и перечёркнутое.
+    """
+    o = ['<path class="hr" transform="translate(%.1f %.1f)" d="%s"/>' % (cx, cy + 4, _HEART)]
+    if inc and kind != "x":
+        o.append('<text class="hx" x="%.1f" y="%.1f">!</text>' % (cx, cy + 5.5))
     if kind == "x":
-        o.append('<path class="sl" d="M%.1f %.1fL%.1f %.1f"/>' % (cx - 7, cy + 6, cx + 7, cy - 6))
+        o.append('<path class="sl" d="M%.1f %.1fL%.1f %.1f"/>' % (cx - 8, cy + 8, cx + 8, cy - 8))
     return "".join(o)
 
 
@@ -163,16 +167,16 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .e polyline{fill:none;stroke:#83909d;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
 .e.ad polyline{stroke:#79b9d7;stroke-dasharray:7 8}
 .e.hl{opacity:1}.e.hl polyline{stroke:#e4c27e}.e.ad.hl polyline{stroke:#8fd0ed}
-.m polyline{fill:none;stroke:#d9b36c;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
+.m polyline{fill:none;stroke:#eaa9bf;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
 .m.far polyline{stroke-dasharray:7 7;opacity:.8}
-.m[data-i="1"] polyline{stroke:#ff7a85}
+.m[data-i="1"] polyline{stroke:#ff3b4f}
 .m[data-k="x"] polyline{stroke:#82909b;stroke-dasharray:3 7;opacity:.5}
-.mk{fill:#242d37;stroke:#d9b36c;stroke-width:1.5}
-.inf{fill:none;stroke:#f0d49a;stroke-width:1.8;stroke-linejoin:round}
-.sl{fill:none;stroke:#9aa7b3;stroke-width:1.8;stroke-linecap:round}
-.m[data-i="1"] .mk{stroke:#ff7a85}.m[data-i="1"] .inf{stroke:#ff9aa3}
-.m[data-k="x"] .mk{stroke:#6f7c88;stroke-dasharray:3 3}.m[data-k="x"] .inf{stroke:#8d99a5}
-.m.hl .mk{stroke:#f0d49a}.m[data-k="x"].hl .mk{stroke:#9aa7b3}
+.hr{fill:#f6bdd0;stroke:#fff1f5;stroke-width:1.2;stroke-linejoin:round}
+.hx{fill:#fff;font-size:14px;font-weight:800;text-anchor:middle}
+.sl{fill:none;stroke:#c3ccd5;stroke-width:2;stroke-linecap:round}
+.m[data-i="1"] .hr{fill:#ff1f3a;stroke:#ffd3d9}
+.m[data-k="x"] .hr{fill:#3b4553;stroke:#8190a0;stroke-width:1.4}
+.m.hl .hr{stroke:#fff}
 .mn{fill:#9ba9b8;font-size:13px;text-anchor:middle}
 .wn path{fill:#ff7a85}.wn text{fill:#fff;font-size:15px;font-weight:700;text-anchor:middle}
 .sh1{fill:#000;opacity:.2}.sh2{fill:#000;opacity:.1}
@@ -246,10 +250,10 @@ body.focus svg.dim .hl{opacity:1!important}
 .legend:empty{display:none}
 .key{display:flex;align-items:center;gap:6px}
 .sample{width:22px;height:0;border-top:2px solid #9aa8b5}
-.sample.gold{border-color:var(--gold)}
+.sample.pink{border-color:#eaa9bf}
 .sample.dashed{border-top-style:dashed;border-color:var(--blue)}
 .sample.dot{border-top-style:dotted;border-color:#82909b}
-.sample.red{border-top-style:dashed;border-color:#ff7a85}
+.sample.red{border-color:#ff3b4f}
 .zoom{position:fixed;right:16px;bottom:18px;z-index:5;display:flex;flex-direction:column;gap:5px;padding:5px;border-radius:13px;background:#18212bf0;border:1px solid #5361717a;box-shadow:var(--shadow)}
 .zoom button{font-size:18px;width:34px;padding:0}
 .zoom .sm{font-size:12px}
@@ -346,7 +350,7 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; схему можно тянуть пальцем. «⌂» — показать всё древо, «▲» и «▼» — перейти к соседнему поколению.</li>
 <li><b>Режимы:</b> «◈» — все карточки видны всегда, «⌖» — при выборе остальные тускнеют. «↺» сбрасывает вид.</li>
 <li><b>Картинка:</b> кнопка со стрелкой вниз собирает схему в PNG.</li></ol>
-<p><b>Обозначения.</b> Золотая капсула «∞» — брак, перечёркнутая серая — прежний брак, красная — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
+<p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
 """
 
@@ -486,6 +490,8 @@ function draw(F){
 var pan=$('info'),bn=$('bn'),linkFrom=null,lastId=null,narrow=window.matchMedia?window.matchMedia('(max-width:700px)'):{matches:false};
 function dock(){document.documentElement.style.setProperty('--ph',(pan.classList.contains('open')&&narrow.matches?pan.offsetHeight+16:0)+'px');}
 function setOpen(on){pan.classList.toggle('open',on);document.body.classList.toggle('sel',on);dock();}
+function applyGender(){svg.querySelectorAll('.p').forEach(function(g){g.setAttribute('data-g',gen(g.getAttribute('data-id')));});}
+applyGender();
 function chips(box,ids){ids.forEach(function(i){var c=el('span','chip'+(VIC[i]?' bad':''),NM[i]);c.onclick=function(){go(i);};box.appendChild(c);});}
 function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el('b',null,t));chips(r,ids);pan.appendChild(r);}
 function go(id){api.pick(id);api.focus(id);}
@@ -519,7 +525,7 @@ function show(id){
   var gr=el('div','row');gr.appendChild(el('b',null,'Пол для подписей'));
   [['m','мужской'],['f','женский'],['n','нейтральный']].forEach(function(o){
     var c=el('span','chip'+((gen(id)||'')===o[0]?' on':''),o[1]);
-    c.onclick=function(){if(GO[id]===o[0])delete GO[id];else GO[id]=o[0];ls('ftg',JSON.stringify(GO));show(id);draw(id);};gr.appendChild(c);});
+    c.onclick=function(){if(GO[id]===o[0])delete GO[id];else GO[id]=o[0];ls('ftg',JSON.stringify(GO));applyGender();var st=pan.scrollTop;show(id);pan.scrollTop=st;draw(id);};gr.appendChild(c);});
   pan.appendChild(gr);
   var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','по браку'));pan.appendChild(lg);
   var b=el('button','go','Показать связь с другим человеком');
@@ -539,7 +545,7 @@ function stepRole(u,v,t){var g=gen(v);
   if(t==='c')return isStep(v,u)?G(g,'пасынок','падчерица','приёмный ребёнок'):G(g,'сын','дочь','ребёнок');
   if(t==='s')return G(g,'муж','жена','супруг(а)');
   return G(g,'бывший муж','бывшая жена','бывший(ая) супруг(а)');}
-var WAY={p:'▲ на поколение вверх: к родителю',c:'▼ на поколение вниз: к ребёнку',s:'∞ в сторону: через брак',x:'⊘ в сторону: через бывший брак'};
+var WAY={p:'▲ на поколение вверх: к родителю',c:'▼ на поколение вниз: к ребёнку',s:'♥ в сторону: через брак',x:'⊘ в сторону: через бывший брак'};
 function showPath(a,b){
   var s=path(a,b,false),viaEx=false;if(!s){s=path(a,b,true);viaEx=!!s;}
   head(NM[a]+' → '+NM[b],'Связь между людьми',false,'→');
@@ -590,7 +596,7 @@ function pl(n,f){var a=n%100,b=n%10;return n+' '+(a>10&&a<20?f[2]:b===1?f[0]:b>1
 $('brandSub').textContent=META.title||'Семейное древо';
 $('foot').textContent='родословная · '+pl(META.gens,['поколение','поколения','поколений'])+' · '+pl(META.people,['человек','человека','человек'])+(META.hidden?' · не показано: '+META.hidden:'');
 (function(){var lg=$('legend'),L=META.legend||[];
-  [['solid','','Родство'],['heart','gold','Брак'],['dashed','dashed','Усыновление'],['broken','dot','Прежняя связь'],['warn','red','Кровосмесительный брак']].forEach(function(o){
+  [['solid','','Родство'],['heart','pink','Брак'],['dashed','dashed','Усыновление'],['broken','dot','Прежняя связь'],['warn','red','Кровосмесительный брак']].forEach(function(o){
     if(L.indexOf(o[0])<0)return;var k=el('span','key');k.appendChild(el('i','sample '+o[1]));k.appendChild(document.createTextNode(o[2]));lg.appendChild(k);});})();
 /* ── режимы, масштаб, поколения ── */
 var hlp=$('help');
