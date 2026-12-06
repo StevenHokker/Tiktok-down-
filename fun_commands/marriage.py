@@ -1792,10 +1792,22 @@ def is_real_user(obj):
 def register_marriage(client):
     init_db()
 
+    _SAY_TASKS = set()
+
     async def say(event, text):
-        return await event.client.send_human_message(
+        # Отправка в фоне: иначе блок with session() держит блокировку БД всю паузу отправки.
+        task = asyncio.ensure_future(event.client.send_human_message(
             event.chat_id, text, parse_mode="html", reply_to=event.id
-        )
+        ))
+        _SAY_TASKS.add(task)
+
+        def _done(t):
+            _SAY_TASKS.discard(t)
+            if not t.cancelled() and t.exception():
+                log.warning("Сообщение не отправлено: %s", t.exception())
+
+        task.add_done_callback(_done)
+        return None
 
     async def resolve_target(event, usage):
         """Участник из ответа на сообщение или @username; иначе подсказка."""
@@ -2791,6 +2803,55 @@ def register_marriage(client):
                 "\n💍 Брак больше не считается кровосмесительным: "
                 + "; ".join(fixed_names) + "."
             )
+        await say(event, text)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/форсусыновить(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def force_adopt(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        users = await pick_users(event, event.pattern_match.groups())
+        if users is None:
+            return
+        if len(users) != 2:
+            await say(
+                event,
+                "👑 Укажи родителя (он должен быть в браке) и ребёнка: "
+                "/форсусыновить @родитель @ребёнок\n"
+                "Можно ответом на сообщение родителя и @ребёнок.",
+            )
+            return
+        if any(getattr(u, "bot", False) for u in users):
+            await say(event, "🤖 Ботов не усыновляем.")
+            return
+
+        chat = event.chat_id
+        a, c = users[0].id, users[1].id
+        with session() as db:
+            for u in users:
+                remember(db, chat, u.id, user_name(u))
+            _begin_write(db)
+            info = spouse_of(db, chat, a)
+            if not info:
+                await say(event, f"👑 {plain(db, chat, a)} не состоит в браке: отдать ребёнка можно только семье.")
+                return
+            b = info[0]
+            error = adopt_error(db, chat, a, b, c)
+            if error:
+                await say(event, "👑 " + error)
+                return
+            step_by = step_parent_of_pair(db, chat, a, b, c)
+            create_adoption(db, chat, a, b, c)
+            db.execute("DELETE FROM shelter WHERE chat_id=? AND user_id=?", (chat, c))
+            ma, mb, mc = (mention(db, chat, x) for x in (a, b, c))
+            ms = mention(db, chat, step_by) if step_by else None
+        drop_related(chat, {a, b, c})
+
+        if ms:
+            text = f"👑 Указом создателя {ms} стал(а) приёмным родителем {mc} (отчим/мачеха)."
+        else:
+            text = f"👑 Указом создателя {ma} и {mb} усыновили {mc}!"
         await say(event, text)
 
     log.info("Модуль браков загружен")

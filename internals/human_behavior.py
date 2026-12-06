@@ -41,7 +41,7 @@ THINK_LONG_EXTRA = (0.8, 1.8)
 FAST_THINK = (0.05, 0.2)
 
 # Пауза между сообщениями в одном чате случайная, а не ровно секунда.
-MIN_GAP_PER_CHAT = 1.5
+MIN_GAP_PER_CHAT = 0
 GAP_JITTER = (1.0, 2.2)     # во сколько раз пауза может вырасти
 # Не больше стольких сообщений в минуту на чат (лимит Telegram ~20/мин): без FloodWait.
 MAX_PER_MINUTE = 15
@@ -52,7 +52,8 @@ READ_BEFORE_REPLY = False
 
 # Пауза перед внутренними командами владельца (/cmdlog, /botlog): их отчёт
 # уходит в «Избранное», где обычная задержка отправки не действует.
-INTERNAL_DELAY = (1.0, 2.5)
+INTERNAL_DELAY = (2.5, 2.5)
+FIXED_DELAY = 2.5  # единственная задержка перед отправкой
 
 _LOCKS_LIMIT = 500
 _VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
@@ -177,7 +178,8 @@ def install_human_behavior(client):
 
     async def human_send_message(*args, **kwargs):
         fast = kwargs.pop("fast", False)
-        custom_delay = kwargs.pop("human_delay", None)
+        kwargs.pop("human_delay", None)
+        custom_delay = None
 
         apply_default_reply(args, kwargs)
 
@@ -204,7 +206,7 @@ def install_human_behavior(client):
                 else:
                     args = (args[0], swapped) + tuple(args[2:])
 
-        delay = typing_seconds(len(text), fast=fast)
+        delay = FIXED_DELAY
         if custom_delay is not None:
             try:
                 value = float(custom_delay)
@@ -219,7 +221,7 @@ def install_human_behavior(client):
         async with get_lock(key):
             await pace(key)
             await maybe_read(entity, key, kwargs)
-            await asyncio.sleep(think_seconds(fast=fast))      # заметил, ещё не печатает
+            pass
 
             try:
                 async with client.action(entity, "typing"):
@@ -248,7 +250,7 @@ def install_human_behavior(client):
         async with get_lock(key):
             await pace(key)
             await maybe_read(entity, key, kwargs)
-            await asyncio.sleep(think_seconds())
+            await asyncio.sleep(FIXED_DELAY)
             cm = None
             try:                                   # индикатор не получился — шлём без него
                 cm = client.action(entity, action_kind(file))
