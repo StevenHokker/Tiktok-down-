@@ -1818,8 +1818,17 @@ def _render(graph, max_side, fmt, sound_base=None):
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
         cv.end()
 
+    # Аватарки из кэша (fun_commands/avatars.py): только читаем, сеть не нужна; нет фото — инициалы
+    photos = {}
+    if html:
+        try:
+            from fun_commands import avatars
+            photos = avatars.load(list(all_box))
+        except Exception:
+            photos = {}
+
     # Карточки: текст вписан в карточку и стоит строго по её центру
-    for pid, (cx, top) in all_box.items():
+    for card_no, (pid, (cx, top)) in enumerate(all_box.items()):
         w = box_w[pid]
         focus = pid == graph.get("focus")
         vic = pid in victims
@@ -1835,7 +1844,8 @@ def _render(graph, max_side, fmt, sound_base=None):
             cv.raw(fh.card(cx - w / 2, top, w, bh, lines=lines, size=size, meta=meta_fit[pid],
                            ini=fh.initials(names[pid]), focus=focus, adopt=pid in adopt,
                            victim_text=VICTIM_LABEL if vic else "", victim_w=vt_w,
-                           kin=kin_lines.get(pid, ""), kin_row=1 if vic else 0))
+                           kin=kin_lines.get(pid, ""), kin_row=1 if vic else 0,
+                           photo=photos.get(pid) or photos.get(str(pid)) or "", uid=pid, shine=card_no))
             cv.end()
             continue
         cv.rounded_rectangle(

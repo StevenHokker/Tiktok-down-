@@ -51,6 +51,11 @@ def _fingerprint():
                 continue
             h.update(t.encode())
             h.update(repr([tuple(r) for r in rows]).encode())
+    try:                                   # новая или сменившаяся аватарка тоже пересобирает сайт
+        from fun_commands import avatars
+        h.update(b"avatars" + avatars.fingerprint().encode())
+    except Exception:
+        pass
     return h.hexdigest()
 
 

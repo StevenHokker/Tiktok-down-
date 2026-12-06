@@ -1084,6 +1084,13 @@ async def main():
     from tools.site_publish import start_site_sync
     start_site_sync()
 
+    # Аватарки участников древа: фото профиля из Telegram кладутся в кэш и попадают в кружки на странице.
+    try:
+        from fun_commands.avatars import start_avatar_refresher
+        start_avatar_refresher(client)
+    except Exception:
+        log.warning("Аватарки древа не запущены", exc_info=True)
+
     # Страницы древа на GitHub Pages обновляются сами, когда меняется семья (если настроено в config.py).
     try:
         start_autoupdate = lambda *a, **k: None  # отключено: сайт ведёт tools.site_publish

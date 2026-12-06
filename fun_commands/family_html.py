@@ -10,8 +10,14 @@ fun_commands/family_image.py. Этот модуль отвечает тольк�
 (card, marker, band…), CSS схемы (TREE_CSS живёт внутри самого SVG, поэтому попадает и в PNG),
 CSS и разметка страницы, скрипт досье.
 
-Страница лёгкая для телефона: без фильтров SVG, размытия фона и постоянных анимаций — тень карточки
+Страница лёгкая для телефона: без фильтров SVG, размытия фона, canvas и requestAnimationFrame — тень карточки
 рисуется двумя полупрозрачными прямоугольниками, свечение выбранной — обводкой.
+
+Живые эффекты (все дешёвые и отключаемые кнопкой «✦», сами выключаются при prefers-reduced-motion):
+  • ветви: при входе линии «вырастают», по ним бежит светлый импульс («сок»);
+  • листья: по карточкам скользит переливающийся блик (общие градиенты с SMIL-анимацией);
+  • аватарки: фото профиля в кружке (если оно есть в кэше fun_commands/avatars.py), иначе инициалы.
+На время перетаскивания и масштабирования анимации ставятся на паузу.
 """
 
 import base64
@@ -94,18 +100,22 @@ def gen_line(x1, x2, y):
     return '<path class="gln" d="M%.1f %.1fH%.1f"/>' % (x1, y, x2)
 
 
-def card(x, y, w, h, *, lines, size, meta, ini, focus, adopt, victim_text, victim_w, kin, kin_row):
-    """Карточка человека: тень, свечение, плашка, аватар с инициалами, имя, строка «роль · поколение».
+def card(x, y, w, h, *, lines, size, meta, ini, focus, adopt, victim_text, victim_w, kin, kin_row,
+         photo="", uid="", shine=0):
+    """Карточка человека: тень, свечение, плашка, блик, аватар (фото или инициалы), имя, строка «роль · поколение».
 
-    Первой в группе идёт плашка .card: скрипты берут по ней размеры карточки.
+    photo — data:-ссылка на фото профиля (пусто → в кружке инициалы), uid — id человека (для clipPath),
+    shine — номер переливающегося градиента (0, 1, 2), чтобы блики на соседних карточках не совпадали.
+    Плашка .card всегда есть в группе: скрипты берут по ней размеры карточки.
     """
     o = []
     o.append('<rect class="sh2" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="16"/>' % (x - 3, y + 11, w + 6, h))
     o.append('<rect class="sh1" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="14"/>' % (x - 1, y + 6, w + 2, h))
     o.append('<rect class="gl" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="17"/>' % (x - 4, y - 4, w + 8, h + 8))
     o.append('<rect class="card" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="13"/>' % (x, y, w, h))
-    o.append('<circle class="av" cx="%.1f" cy="%.1f" r="21"/>' % (x + 34, y + 34))
-    o.append('<text class="avt" x="%.1f" y="%.1f">%s</text>' % (x + 34, y + 39, _x(ini)))
+    o.append('<rect class="shn" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="13" fill="url(#shn%s)"/>'
+             % (x, y, w, h, "ABC"[int(shine) % 3]))
+    o.append(avatar(x + 34, y + 34, 21, ini, photo, uid))
     tx = x + 66
     if len(lines) == 1:
         ys, meta_y = [y + 30], y + 49
@@ -131,6 +141,22 @@ def card(x, y, w, h, *, lines, size, meta, ini, focus, adopt, victim_text, victi
     if kin:
         cy = y + 70 + 22 * kin_row
         o.append('<g class="kn"><text class="kt" x="%.1f" y="%.1f">%s</text></g>' % (tx, cy + 4, _x(kin)))
+    return "".join(o)
+
+
+def avatar(cx, cy, r, ini, photo="", uid=""):
+    """Кружок-аватар. С фото: подложка, обрезанная по кругу картинка и кольцо поверх; инициалы остаются
+    в разметке скрытыми (по ним скрипт подписывает досье, если фото не загрузится)."""
+    o = ['<circle class="av" cx="%.1f" cy="%.1f" r="%s"/>' % (cx, cy, r)]
+    if photo:
+        cid = "ac" + re.sub(r"[^0-9A-Za-z_-]", "", str(uid or "%d_%d" % (cx, cy)))
+        o.append('<clipPath id="%s"><circle cx="%.1f" cy="%.1f" r="%s"/></clipPath>' % (cid, cx, cy, r))
+        o.append('<image class="avi" href="%s" x="%.1f" y="%.1f" width="%d" height="%d" '
+                 'preserveAspectRatio="xMidYMid slice" clip-path="url(#%s)"/>'
+                 % (_x(photo), cx - r, cy - r, 2 * r, 2 * r, cid))
+        o.append('<circle class="avr" cx="%.1f" cy="%.1f" r="%s"/>' % (cx, cy, r))
+    o.append('<text class="avt%s" x="%.1f" y="%.1f">%s</text>'
+             % (" ph" if photo else "", cx, cy + 5, _x(ini)))
     return "".join(o)
 
 
@@ -163,6 +189,20 @@ def note(cx, cy, text):
 
 # ───────────────────────── стили схемы (лежат внутри SVG) ─────────────────────────
 
+def _sheen(name, begin, dur, cols):
+    """Градиент-блик для «листьев»: узкая светлая полоса пробегает по карточке слева направо и отдыхает,
+    а её цвет медленно переливается (золото → голубой → розовый). Один градиент на все карточки с этим
+    номером — анимация SMIL, ни JS, ни кадров на каждую карточку. На 0 и в конце полоса вне карточки."""
+    return ('<linearGradient id="shn%s" x1="0" y1="0" x2="1" y2="0.4" gradientTransform="translate(-1.3 0)">'
+            '<stop offset="0.3" stop-color="%s" stop-opacity="0"/>'
+            '<stop offset="0.5" stop-color="%s" stop-opacity="0.2">'
+            '<animate attributeName="stop-color" values="%s" dur="%ss" begin="%ss" repeatCount="indefinite"/></stop>'
+            '<stop offset="0.7" stop-color="%s" stop-opacity="0"/>'
+            '<animateTransform attributeName="gradientTransform" type="translate" '
+            'values="-1.3 0;1.3 0;1.3 0" keyTimes="0;0.45;1" dur="%ss" begin="%ss" repeatCount="indefinite"/>'
+            '</linearGradient>' % (name, cols[0], cols[0], ";".join(cols), dur * 2, begin, cols[0], dur, begin))
+
+
 TREE_DEFS = (
     '<defs>'
     '<linearGradient id="cardFill" x1="0" y1="0" x2="1" y2="1">'
@@ -170,7 +210,11 @@ TREE_DEFS = (
     '<radialGradient id="bgGrad" cx="0.5" cy="0" r="1.05">'
     '<stop offset="0" stop-color="#283443"/><stop offset="0.42" stop-color="#171e27"/>'
     '<stop offset="1" stop-color="#10141a"/></radialGradient>'
-    '</defs>')
+    + "".join(_sheen(name, begin, dur, cols) for name, begin, dur, cols in (
+        ("A", 0.0, 7.0, ("#f0d49a", "#8fd0ed", "#eaa9bf", "#f0d49a")),
+        ("B", 2.3, 8.5, ("#8fd0ed", "#eaa9bf", "#f0d49a", "#8fd0ed")),
+        ("C", 4.7, 10.0, ("#eaa9bf", "#f0d49a", "#8fd0ed", "#eaa9bf"))))
+    + '</defs>')
 
 TREE_CSS = r"""
 svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
@@ -207,8 +251,12 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .p.rb>.card{stroke:#d9b36c;stroke-width:2.4;stroke-dasharray:9 5}
 .p.rm>.card{stroke:#79b9d7;stroke-width:2.4;stroke-dasharray:3 4}
 .av{fill:#354452;stroke:#91a1af;stroke-width:1}
-.p[data-g="m"] .av{stroke:#79b9d7}.p[data-g="f"] .av{stroke:#d99aa7}
+.avr{fill:none;stroke:#91a1af;stroke-width:1.6;pointer-events:none}
+.p[data-g="m"] .av,.p[data-g="m"] .avr{stroke:#79b9d7}.p[data-g="f"] .av,.p[data-g="f"] .avr{stroke:#d99aa7}
 .avt{fill:#eaf0f5;font-weight:700;font-size:14px;text-anchor:middle}
+.avt.ph{display:none}
+.avi{pointer-events:none}
+.shn{pointer-events:none}
 .nm{fill:#f1f3f5;font-weight:700}
 .p[data-v="1"] .nm{fill:#ff9aa3}
 .mta{fill:#aeb9c4;font-size:11px}
@@ -217,6 +265,21 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .vt{fill:#4a1d27;stroke:#b9525e;stroke-width:.8}
 .vtx{fill:#ffb3ba;font-size:9px;font-weight:700;letter-spacing:.6px;text-anchor:middle}
 .kt{fill:#c4d0d9;font-size:11px}
+/* живые эффекты: «сок» по ветвям, рост линий, листья распускаются, блик на карточках */
+.fl{fill:none;stroke:#f0d49a;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;opacity:.9;animation:sap 6s linear infinite}
+.m .fl{stroke:#ffd9e5}
+.m[data-i="1"] .fl{stroke:#ff9aa3;stroke-width:3.2}
+.e.ad .fl{stroke:#c4eafa}
+@keyframes sap{0%{stroke-dashoffset:var(--a)}60%{stroke-dashoffset:var(--b)}100%{stroke-dashoffset:var(--b)}}
+.gr{animation:grow .9s ease-out both}
+@keyframes grow{to{stroke-dashoffset:0}}
+.live .p{animation:leaf .6s ease-out backwards}
+@keyframes leaf{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+.live .p{transform-box:fill-box;transform-origin:center}
+svg.busy .fl{animation-play-state:paused}
+body.still .fl,body.still .shn{display:none}
+body.still .live .p,body.still .gr{animation:none}
+@media (prefers-reduced-motion:reduce){.fl,.shn{display:none}.live .p,.gr{animation:none}}
 @media (hover:hover){.p:hover>.card{stroke:#c8b17e;stroke-width:2}.p.sel:hover>.card{stroke:#f0d49a}}
 """
 
@@ -283,6 +346,7 @@ body.focus svg.dim .hl{opacity:1!important}
 .infoHead{display:flex;gap:11px;align-items:center;margin-bottom:12px;padding-right:30px;cursor:pointer}
 .bigAvatar{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#465b6b,#263542);border:1px solid #8da1b3;color:#f1f5f8;font-size:18px;font-weight:800}
 .bigAvatar.bad{border-color:#b9525e;background:linear-gradient(145deg,#5a2a33,#2c1a20)}
+.bigAvatar.photo{border-radius:50%;background-size:cover;background-position:center;background-repeat:no-repeat;font-size:0}
 .info h2{font-size:16px;margin:0 0 2px;line-height:1.25;word-break:break-word}
 .info .sub{font-size:11px;color:var(--muted)}
 .badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px}
@@ -357,6 +421,7 @@ body.sel .legend{display:none}
 #enter:active{background:#d9b36c44}
 .introNote{margin-top:16px;color:#718090;font-size:11px}
 .tools button.off{opacity:.45}
+#fx{font-size:15px}
 @media(prefers-reduced-motion:reduce){#intro{transition:none}}
 @media(max-height:560px){.zoom .sm{display:none}}
 @media(prefers-reduced-motion:reduce){.info,.info.open{transition:none}}
@@ -368,7 +433,7 @@ TREE_CSS = compat_colors(TREE_CSS)
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
-<div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
+<div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="fx" title="Эффекты: выключить" aria-label="Эффекты">✦</button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
 </div>
 <div id="intro"><div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1><p id="introSub">Семейное древо</p><button id="enter" type="button">Войти</button><div class="introNote">Со звуком · выключить можно кнопкой ♪ сверху</div></div></div>
 <div class="footer" id="foot"></div>
@@ -408,7 +473,7 @@ __UI__
 PAGE_JS = r"""(function(){
 var svg=document.getElementById('tree'),api=window.treeApi,NS='http://www.w3.org/2000/svg',HV=svg.getAttribute('viewBox');
 var META=__META__;
-var P={},NM={},RL={},GI={},INI={},VIC={},ADO={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,FOC='',GO={};
+var P={},NM={},RL={},GI={},INI={},PH={},VIC={},ADO={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,FOC='',GO={};
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;}
 try{localStorage.removeItem('ftg');}catch(e){}
 function W(v){return(v||'').split(' ').filter(Boolean);}
@@ -424,7 +489,7 @@ function isStep(c,p){return !!(step[c]&&step[c][p]);}
 svg.querySelectorAll('.p').forEach(function(g){
   var id=g.getAttribute('data-id'),av=g.querySelector('.avt');
   P[id]='';NM[id]=g.getAttribute('data-n')||'';RL[id]=g.getAttribute('data-r')||'';
-  GI[id]=g.getAttribute('data-gi')||'';INI[id]=av?av.textContent:'?';VIC[id]=g.getAttribute('data-v')==='1';ADO[id]=g.getAttribute('data-a')==='1';
+  GI[id]=g.getAttribute('data-gi')||'';INI[id]=av?av.textContent:'?';var im=g.querySelector('.avi');PH[id]=im?(im.getAttribute('href')||''):'';VIC[id]=g.getAttribute('data-v')==='1';ADO[id]=g.getAttribute('data-a')==='1';
   if(g.getAttribute('data-f')==='1'){hasFocus=true;FOC=id;}});
 svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');E.push({el:e,c:c,ps:W(e.getAttribute('data-p'))});
   W(e.getAttribute('data-p')).forEach(function(p){if(c in P&&p in P){add(par,c,p);add(kid,p,c);}});
@@ -564,15 +629,15 @@ function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el
 function go(id){api.pick(id);api.focus(id);}
 function sibsOf(id){var r=[];K(par,id).forEach(function(p){r=r.concat(K(kid,p));});return r.filter(function(v,i,a){return a.indexOf(v)===i&&v!==id;});}
 function cancelLink(){var was=linkFrom;linkFrom=null;bn.style.display='none';if(was&&lastId===was)show(was);}
-function head(title,sub,vic,av){pan.innerHTML='';pan.classList.remove('mini');setOpen(true);
+function head(title,sub,vic,av,ph){pan.innerHTML='';pan.classList.remove('mini');setOpen(true);
   var x=el('button','close','×');x.title='Закрыть';x.setAttribute('aria-label','Закрыть');x.onclick=function(){cancelLink();api.pick(null);};pan.appendChild(x);
   var h=el('div','infoHead');h.title='Нажмите, чтобы свернуть или развернуть';h.onclick=function(){pan.classList.toggle('mini');dock();};
-  h.appendChild(el('div','bigAvatar'+(vic?' bad':''),av||'?'));
+  var ba=el('div','bigAvatar'+(vic?' bad':'')+(ph?' photo':''),ph?'':(av||'?'));if(ph)ba.style.backgroundImage='url("'+ph+'")';h.appendChild(ba);
   var t=el('div');t.appendChild(el('h2',vic?'bad':null,title));if(sub)t.appendChild(el('div','sub',sub));h.appendChild(t);pan.appendChild(h);}
 function show(id){
   if(!id){setOpen(false);return;}
   var lead=id===FOC?'Центр древа':RL[id];
-  head(NM[id],(lead?lead+' · ':'')+GI[id]+' поколение',VIC[id],INI[id]);
+  head(NM[id],(lead?lead+' · ':'')+GI[id]+' поколение',VIC[id],INI[id],PH[id]);
   var bd=el('div','badges');
   if(VIC[id])bd.appendChild(el('span','badge bad','ЖЕРТВА ИНЦЕСТА'));
   bd.appendChild(el('span','badge',(lead||'участник древа').toUpperCase()));
@@ -686,10 +751,11 @@ document.querySelectorAll('.sheet').forEach(function(s){s.onclick=function(e){if
 /* ── PNG: картинка поверх страницы, её можно сохранить долгим нажатием ── */
 $('png').onclick=function(){
   var c=svg.cloneNode(true);c.setAttribute('viewBox',HV);
-  c.classList.remove('dim');
+  c.classList.remove('dim');c.classList.remove('live');c.classList.remove('busy');
   var v=HV.split(' '),bgr=c.querySelector('.bgr');
   [bgr].forEach(function(e){e.setAttribute('x',v[0]);e.setAttribute('y',v[1]);e.setAttribute('width',v[2]);e.setAttribute('height',v[3]);});
-  c.querySelectorAll('.rl').forEach(function(t){t.parentNode.removeChild(t);});
+  c.querySelectorAll('.rl,.fl,.shn').forEach(function(t){t.parentNode.removeChild(t);});
+  c.querySelectorAll('.gr,.live').forEach(function(e){e.classList.remove('gr');e.classList.remove('live');e.style.strokeDasharray='';e.style.strokeDashoffset='';e.style.animation='none';});
   c.querySelectorAll('.hl,.sel,.rx,.rb,.rm').forEach(function(e){['hl','sel','rx','rb','rm'].forEach(function(n){e.classList.remove(n);});});
   var sc=Math.min(2,8000/Math.max(+v[2],+v[3])),w=Math.round(v[2]*sc),h=Math.round(v[3]*sc);
   c.setAttribute('width',w);c.setAttribute('height',h);
@@ -704,6 +770,45 @@ $('png').onclick=function(){
   img.onerror=function(){alert('Не удалось собрать картинку');};
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c));
 };
+/* ── живые эффекты: рост ветвей, «сок», пауза при жестах, кнопка ✦ ── */
+var fxOn=ls('ftfx')!=='off',fxBuilt=false;
+function lines(){return Array.prototype.slice.call(svg.querySelectorAll('.e polyline,.m polyline'));}
+function plen(p){try{return p.getTotalLength();}catch(e){return 0;}}
+function buildFx(){
+  if(fxBuilt)return;fxBuilt=true;
+  var vb=HV.split(' ').map(Number),H=vb[3]||1,n=0;
+  lines().forEach(function(pl){
+    var L=plen(pl);if(!(L>12))return;n++;
+    var g=pl.parentNode,dashed=pl.getAttribute('stroke-dasharray')&&g.classList.contains('far')||g.classList.contains('ad')||g.getAttribute('data-k')==='x';
+    var yy=pl.points&&pl.points.numberOfItems?pl.points.getItem(0).y:0,delay=Math.max(0,Math.min(1,(yy-vb[1])/H))*0.9;
+    if(g.getAttribute('data-k')==='x')return;
+    if(!dashed){
+      pl.style.strokeDasharray=L+' '+L;pl.style.strokeDashoffset=L;pl.style.animationDelay=delay+'s';pl.classList.add('gr');
+      pl.addEventListener('animationend',function(){pl.classList.remove('gr');pl.style.strokeDasharray='';pl.style.strokeDashoffset='';pl.style.animationDelay='';},{once:true});
+    }
+    var f=document.createElementNS(NS,'path'),pulse=Math.max(14,Math.min(34,L*0.12));
+    f.setAttribute('d','M'+(pl.getAttribute('points')||'').trim().replace(/\s+/g,'L'));
+    f.setAttribute('class','fl');
+    f.style.setProperty('--a',pulse+'px');f.style.setProperty('--b',(-L)+'px');
+    f.style.strokeDasharray=pulse+' '+(L+pulse);
+    f.style.animationDuration=Math.max(3.6,Math.min(12,L/70/0.6))+'s';
+    f.style.animationDelay=(1.6+delay+(n*0.53)%4)+'s';
+    g.appendChild(f);
+  });
+  svg.querySelectorAll('.p').forEach(function(g,i){
+    var c=g.querySelector('.card'),y=c?+c.getAttribute('y'):0;
+    g.style.animationDelay=(Math.max(0,Math.min(1,(y-vb[1])/H))*0.7+(i%4)*0.05)+'s';});
+}
+function fxApply(){
+  document.body.classList.toggle('still',!fxOn||!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+  var b=$('fx');b.classList.toggle('off',!fxOn);b.title=fxOn?'Эффекты: выключить':'Эффекты: включить';
+  try{if(fxOn)svg.unpauseAnimations();else svg.pauseAnimations();}catch(e){}}
+function fxStart(){if(fxOn){buildFx();svg.classList.add('live');}fxApply();}
+$('fx').onclick=function(){fxOn=!fxOn;ls('ftfx',fxOn?'on':'off');if(fxOn&&!fxBuilt)buildFx();fxApply();};
+(function(){var t=0;function on(){if(!fxOn)return;svg.classList.add('busy');try{svg.pauseAnimations();}catch(e){}clearTimeout(t);}
+  function off(){clearTimeout(t);t=setTimeout(function(){svg.classList.remove('busy');try{if(fxOn)svg.unpauseAnimations();}catch(e){}},350);}
+  svg.addEventListener('pointerdown',on);svg.addEventListener('wheel',function(){on();off();},{passive:true});
+  window.addEventListener('pointerup',off);window.addEventListener('pointercancel',off);})();
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
 setMode(ls('ftm')==='focus');
@@ -722,11 +827,12 @@ sndUi();
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest&&t.closest('button,.chip,.it,a,#bn'))click();},true);
 document.addEventListener('visibilitychange',function(){if(document.hidden){if(bgm)bgm.pause();}else playBg();});
 $('introSub').textContent=META.title||'Семейное древо';
-function enter(){if(entered)return;entered=true;$('intro').classList.add('gone');initAudio();playBg();
+function enter(){if(entered)return;entered=true;$('intro').classList.add('gone');initAudio();playBg();fxStart();
   if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
   setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
 $('enter').onclick=enter;
 try{$('enter').focus();}catch(e){}
+fxApply();
 window.__ftReady=true;
 })();
 """
