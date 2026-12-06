@@ -18,6 +18,7 @@ config.API_HASH = "test"
 config.SESSION_NAME = "test"
 config.DOWNLOAD_DIR = str(Path(_TMP) / "downloads")
 config.MAX_FILE_SIZE = 10 * 1024 * 1024
+config.HOMOGLYPHS_ENABLED = False  # старые тесты сравнивают текст дословно
 sys.modules["config"] = config
 
 # Тяжёлые библиотеки подставляем, только если они не установлены.

@@ -2369,8 +2369,39 @@ def register_marriage(client):
 
         await say(event, f"📄 {ma} и {mb} больше не пара.")
 
+    async def send_tree_html_file(event, graph):
+        """HTML-страница с древом документом (открывать в браузере). True, если отправлена."""
+        try:
+            from fun_commands.family_image import build_html
+            page = await asyncio.get_running_loop().run_in_executor(None, build_html, graph)
+            bio = io.BytesIO(page.encode("utf-8"))
+            bio.name = "family_tree.html"
+            caption = "🌳 " + graph["title"]
+            if graph.get("hidden"):
+                caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+            caption += ("\n🔍 Открой файл в браузере: щипок или кнопки — масштаб, "
+                        "нажми на человека — подсветятся родители, дети и супруг.")
+            await event.client.send_file(
+                event.chat_id, bio, reply_to=event.id, caption=caption, force_document=True)
+            return True
+        except Exception:
+            log.warning("HTML древа не отправлен", exc_info=True)
+            return False
+
     async def send_tree_html(event, graph):
-        """Вместо HTML-файла шлёт ссылку на страницу сайта. True, если ссылка отправлена."""
+        """Древо HTML-страницей. По умолчанию файлом без ссылки (TREE_SEND_LINK = False в config.py);
+        со ссылкой на сайт, если включена. True, если отправлено."""
+        try:
+            import config as _cfg
+            send_link = bool(getattr(_cfg, "TREE_SEND_LINK", False))
+        except Exception:
+            send_link = False
+        if not send_link:
+            return await send_tree_html_file(event, graph)
+        return await send_tree_html_link(event, graph)
+
+    async def send_tree_html_link(event, graph):
+        """Шлёт ссылку на страницу сайта. True, если ссылка отправлена."""
         try:
             from tools.site_publish import tree_url, PUBLISH_SITE
             if not PUBLISH_SITE:

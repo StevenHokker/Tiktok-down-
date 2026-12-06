@@ -5,6 +5,7 @@ import random
 import time
 
 from administration.bot_logging import get_logger
+from internals import homoglyphs
 
 log = get_logger("human")
 
@@ -193,6 +194,15 @@ def install_human_behavior(client):
         entity_id = entity_ids(entity)
         if is_self_target(entity, entity_id):
             return await original_send_message(*args, **kwargs)
+
+        # Подмена пары случайных символов на похожие (только для строк).
+        if isinstance(message, str):
+            swapped = homoglyphs.apply(message)
+            if swapped != message:
+                if "message" in kwargs:
+                    kwargs["message"] = swapped
+                else:
+                    args = (args[0], swapped) + tuple(args[2:])
 
         delay = typing_seconds(len(text), fast=fast)
         if custom_delay is not None:
