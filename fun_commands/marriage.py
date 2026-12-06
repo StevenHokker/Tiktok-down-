@@ -1629,6 +1629,30 @@ def find_for(chat_id, user_id):
     return best
 
 
+def busy_with(chat_id, user_id, skip_proposer=None):
+    """Живое предложение, в котором уже участвует user_id (кроме предложений skip_proposer), иначе None."""
+    for prop in list(_PENDING.values()):
+        if prop.chat_id != chat_id or prop.proposer == skip_proposer:
+            continue
+        if prop.expired():
+            drop(prop)
+            continue
+        if user_id in prop.pending or user_id in (prop.proposer, prop.target, prop.spouse):
+            return prop
+    return None
+
+
+def busy_text(chat_id, user_id, mention_text, skip_proposer=None):
+    """Текст отказа, если у участника уже есть неразрешённое предложение, иначе None."""
+    prop = busy_with(chat_id, user_id, skip_proposer)
+    if prop is None:
+        return None
+    if user_id in prop.pending:
+        return (f"⏳ {mention_text} сначала должен(на) разобраться с предыдущим предложением: "
+                "ответить /да или /нет.")
+    return f"⏳ {mention_text} сейчас занят(а) другим предложением. Подожди, пока оно решится."
+
+
 # ═══════════ Даты и сроки ═══════════
 
 def format_date(ts):
@@ -1867,6 +1891,11 @@ def register_marriage(client):
                 await say(event, f"💍 {mb} уже состоит в браке.")
                 return
 
+            busy = busy_text(chat, b, mb, skip_proposer=a)
+            if busy:
+                await say(event, busy)
+                return
+
             wait = _LAST_PROPOSAL.get((chat, a), 0) + PROPOSAL_COOLDOWN - time.monotonic()
             if wait > 0:
                 await say(event, f"⏳ {ma}, не так быстро: следующее предложение через {int(wait) + 1} сек.")
@@ -1955,6 +1984,11 @@ def register_marriage(client):
                 return
             step_by = step_parent_of_pair(db, chat, a, b, c)
             ms = mention(db, chat, step_by) if step_by else None
+
+            busy = busy_text(chat, c, mc, skip_proposer=a) or busy_text(chat, b, mb, skip_proposer=a)
+            if busy:
+                await say(event, busy)
+                return
 
             wait = _LAST_PROPOSAL.get((chat, a), 0) + PROPOSAL_COOLDOWN - time.monotonic()
             if wait > 0:
