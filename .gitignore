@@ -96,3 +96,5 @@ __pycache__/
 *.pyo
 .git-rewrite/
 *.mp4
+*.bak_*
+*.bak[0-9]

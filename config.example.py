@@ -16,3 +16,14 @@ LOG_LEVEL = "INFO"
 # DEVICE_MODEL = "Pixel 8"
 # SYSTEM_VERSION = "Android 15"
 # APP_VERSION = "Telethon 1.46.0"
+
+# ── Страницы древа на GitHub Pages (необязательно) ──────────────────────────
+# Без этих настроек древо уходит HTML-файлом (на iPhone он часто открывается в просмотрщике без JavaScript).
+# С ними /семья и /родословная присылают ссылку, а страница обновляется сама, когда в чате
+# появляются новые браки, дети и другие ветви. Первичная настройка: python -m tools.setup_pages
+# GITHUB_TOKEN = ""                 # fine-grained токен: Contents + Pages (read/write)
+# GITHUB_REPO = "владелец/репозиторий"
+# PAGES_SECRET = ""                 # любая длинная случайная строка: из неё считаются адреса страниц
+# GITHUB_BRANCH = "gh-pages"        # ветка сайта
+# PAGES_BASE_URL = ""               # свой домен вместо https://владелец.github.io/репозиторий
+# PAGES_REFRESH_SEC = 30            # как часто проверять, изменилась ли семья

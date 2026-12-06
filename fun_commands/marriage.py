@@ -2336,26 +2336,57 @@ def register_marriage(client):
         await say(event, f"📄 {ma} и {mb} больше не пара.")
 
     async def send_tree_html(event, graph):
-        """HTML-страница с древом документом (открывать в браузере). True, если отправлена."""
+        """Вместо HTML-файла шлёт ссылку на страницу сайта. True, если ссылка отправлена."""
         try:
-            from fun_commands.family_image import build_html
-            page = await asyncio.get_running_loop().run_in_executor(None, build_html, graph)
-            bio = io.BytesIO(page.encode("utf-8"))
-            bio.name = "family_tree.html"
-            caption = "🌳 " + graph["title"]
+            from tools.site_publish import tree_url, PUBLISH_SITE
+            if not PUBLISH_SITE:
+                return False
+            url = tree_url(event.chat_id, graph.get("focus"))
+            if not url:
+                return False
+            text = "🌳 " + html.escape(graph["title"])
             if graph.get("hidden"):
-                caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
-            caption += ("\n🔍 Открой файл в браузере: щипок или кнопки — масштаб, "
-                        "нажми на человека — подсветятся родители, дети и супруг.")
-            await event.client.send_file(
-                event.chat_id, bio, reply_to=event.id, caption=caption, force_document=True)
+                text += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+            text += f'\n🔗 <a href="{url}">Открыть древо</a>\nСайт обновляется сам, свежие правки видны через 1-2 минуты.'
+            await say(event, text)
             return True
         except Exception:
-            log.warning("HTML древа не отправлен", exc_info=True)
+            log.warning("Ссылка на древо не отправлена", exc_info=True)
             return False
 
-    async def send_tree(event, text, graph):
-        """Картинка древа (большую шлём файлом, чтобы не сжалась), иначе текст."""
+    async def send_tree_link(event, graph, key, user_id):
+        """Публикует страницу древа на GitHub Pages и отвечает ссылкой. True, если вышло.
+
+        Страница запоминается: дальше её сама обновляет фоновая задача, когда семья меняется."""
+        from fun_commands import tree_pages
+        if not tree_pages.enabled():
+            return False
+        try:
+            url = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: tree_pages.publish(event.chat_id, key, user_id, graph))
+        except tree_pages.PagesError as e:
+            log.warning("Страница древа не опубликована: %s", e)
+            return False
+        except Exception:
+            log.warning("Страница древа не опубликована", exc_info=True)
+            return False
+        text = "🌳 " + graph["title"]
+        if graph.get("hidden"):
+            text += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+        text += (f"\n🔗 {url}\n"
+                 "Страница обновляется сама, когда в чате появляются новые браки и ветви "
+                 "(сайт подхватывает изменения за 1–2 минуты). Нажми на человека — подсветится его родня.")
+        try:
+            await event.client.send_message(event.chat_id, text, reply_to=event.id, link_preview=False)
+        except Exception:
+            log.warning("Ссылка на древо не отправлена", exc_info=True)
+            return False
+        return True
+
+    async def send_tree(event, text, graph, page=None):
+        """Ссылка на страницу GitHub Pages; если не вышло — HTML файлом, затем картинка, затем текст.
+
+        page — (ключ страницы, id участника): «chat» для общего древа, «u<id>» для личного."""
         if graph and SEND_HTML_TREE and await send_tree_html(event, graph):  # HTML_ONLY_V2
             return
         png = None
@@ -2428,7 +2459,7 @@ def register_marriage(client):
             graph = collect_family(
                 db, event.chat_id, user.id, theme=tree_theme(db, getattr(event, "sender_id", None), word))
 
-        await send_tree(event, text, graph)
+        await send_tree(event, text, graph, page=("u%s" % user.id, user.id))
 
     # ── /родословная ──
 
@@ -2448,7 +2479,7 @@ def register_marriage(client):
                 db, event.chat_id, theme=tree_theme(db, getattr(event, "sender_id", None), word))
             text = render_chat_tree(graph)
 
-        await send_tree(event, text, graph)
+        await send_tree(event, text, graph, page=("chat", None))
 
     # ── /пол ──
 

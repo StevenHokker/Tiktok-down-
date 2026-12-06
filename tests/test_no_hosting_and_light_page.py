@@ -1,25 +1,11 @@
 # -*- coding: utf-8 -*-
-"""HTML древа уходит только файлом в чат (без публикации в сеть); страница лёгкая для телефона."""
+"""Страница древа лёгкая для телефона и не зависит от сети; хостинг-версия не тянет звук внутрь файла."""
 import re
 import unittest
 
 from tests import _stubs  # noqa: F401
 
 ROOT = _stubs.ROOT
-
-
-class NoHosting(unittest.TestCase):
-    def test_hosting_modules_are_gone(self):
-        self.assertFalse((ROOT / "fun_commands" / "tree_pages.py").exists())
-        self.assertFalse((ROOT / "tools" / "setup_pages.py").exists())
-
-    def test_no_github_pages_traces_in_code_and_config(self):
-        for path in list(ROOT.rglob("*.py")) + [ROOT / "config.example.py"]:
-            if path.name == "test_no_hosting_and_light_page.py" or "__pycache__" in path.parts:
-                continue
-            text = path.read_text(encoding="utf-8")
-            for word in ("tree_pages", "GITHUB_PAGES", "api.github.com", "github.io"):
-                self.assertFalse(word in text, "%s: %s" % (path.relative_to(ROOT), word))
 
 
 try:
@@ -49,6 +35,26 @@ class LightPage(unittest.TestCase):
     def test_no_per_frame_background_resync(self):
         self.assertFalse("syncArt" in self.page)
         self.assertFalse("scene(" in self.page)
+
+    def test_no_eight_digit_hex_colors(self):
+        # #rrggbbaa не понимают Chrome/WebView до 62 и старый Samsung Internet
+        self.assertNotRegex(self.page, r"#[0-9a-fA-F]{8}(?![0-9a-fA-F])")
+
+    def test_intro_cannot_trap_the_page(self):
+        # без JS заставка скрыта, а если скрипт упал — через несколько секунд убирается сама
+        self.assertTrue("html:not(.js) #intro" in self.page)
+        self.assertTrue("__ftReady" in self.page)
+
+    def test_audio_is_created_only_after_enter(self):
+        self.assertFalse("var bgm=mkAudio" in self.page)
+        self.assertTrue("initAudio();playBg()" in self.page)
+
+    def test_hosted_page_is_small_and_has_no_inline_audio(self):
+        hosted = fi.build_html(sample_graph(), sound_base="https://u.github.io/r/")
+        self.assertFalse("data:audio" in hosted)
+        self.assertTrue("https://u.github.io/r/assets/granny_menu.mp3" in hosted)
+        self.assertLess(len(hosted), 200 * 1024)
+        self.assertTrue("data:audio" in self.page)        # файловая версия по-прежнему одна
 
     def test_palette_matches_demo(self):
         for color in ("#d9b36c", "#79b9d7", "#11151b"):                        # золото, голубой, фон

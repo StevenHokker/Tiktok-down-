@@ -646,7 +646,7 @@ class SvgCanvas:
             '<text x="%.1f" y="%.1f" font-size="%s" fill="%s" text-anchor="%s">%s</text>'
             % (xy[0], xy[1] + size * 0.35, size, _hex(fill), horiz, _xml(text)))
 
-    def to_svg(self, title="", html=False):
+    def to_svg(self, title="", html=False, sound_base=None):
         head = (
             '<svg xmlns="http://www.w3.org/2000/svg" id="tree" viewBox="0 0 %d %d" '
             'width="100%%" height="100%%" preserveAspectRatio="xMidYMid meet" '
@@ -657,7 +657,8 @@ class SvgCanvas:
             inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), family_html.TREE_CSS)
                      + family_html.TREE_DEFS
                      + '<rect class="bgr" width="100%" height="100%" fill="url(#bgGrad)"/>' + body)
-            return family_html.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes(), self.meta)
+            return family_html.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes(), self.meta,
+                                          sound_base=sound_base)
         inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
                  + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg) + body)
         return ('<?xml version="1.0" encoding="UTF-8"?>\n' + inner
@@ -1381,10 +1382,14 @@ def build_png(graph, max_side=None):
     return _render(graph, max_side, "png")
 
 
-def build_html(graph):
+def build_html(graph, sound_base=None):
     """Одна HTML-страница с древом: открывается в любом браузере, есть кнопки масштаба,
-    нажатие на человека подсвечивает его родню. Внешних файлов и сети не нужно."""
-    return _render(graph, None, "html")
+    нажатие на человека подсвечивает его родню.
+
+    По умолчанию страница самодостаточна (звук внутри файла). Для хостинга передай sound_base
+    (адрес сайта без «/» в конце): тогда звуки берутся с <sound_base>/assets/*.mp3 и страница
+    весит в разы меньше."""
+    return _render(graph, None, "html", sound_base)
 
 
 def build_svg(graph):
@@ -1393,7 +1398,7 @@ def build_svg(graph):
     return _render(graph, None, "svg")
 
 
-def _render(graph, max_side, fmt):
+def _render(graph, max_side, fmt, sound_base=None):
     from PIL import Image, ImageDraw
     svg = fmt in ("svg", "html")
     html = fmt == "html"
@@ -1942,7 +1947,7 @@ def _render(graph, max_side, fmt):
             "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),
         }
     if svg:
-        return cv.to_svg(title, html=(fmt == "html"))
+        return cv.to_svg(title, html=(fmt == "html"), sound_base=sound_base)
     final = (max(1, int(round(img_w * zoom))), max(1, int(round(img_h * zoom))))
     if img.size != final:
         img = img.resize(final, Image.Resampling.LANCZOS)

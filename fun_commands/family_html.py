@@ -69,6 +69,18 @@ def _x(text):
     return _esc(str(text))
 
 
+_HEX8 = re.compile(r"#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})(?![0-9a-fA-F])")
+
+
+def compat_colors(css):
+    """#rrggbbaa → rgba(r,g,b,a): 8-значный hex не знают Chrome/WebView до 62 и старый Samsung Internet
+    (панели становятся прозрачными). rgba() понимают все."""
+    def conv(m):
+        r, g, b, a = (int(m.group(i), 16) for i in range(1, 5))
+        return "rgba(%d,%d,%d,%s)" % (r, g, b, ("%.3f" % (a / 255.0)).rstrip("0").rstrip("."))
+    return _HEX8.sub(conv, css)
+
+
 # ───────────────────────── разметка элементов схемы ─────────────────────────
 
 def band(x, y, w, h, label, text_y):
@@ -350,6 +362,9 @@ body.sel .legend{display:none}
 @media(prefers-reduced-motion:reduce){.info,.info.open{transition:none}}
 """
 
+PAGE_CSS = compat_colors(PAGE_CSS) + "\nhtml:not(.js) #intro{display:none}\n"
+TREE_CSS = compat_colors(TREE_CSS)
+
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
@@ -379,7 +394,9 @@ PAGE_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#11151b">
+<link rel="icon" href="data:,">
 <title>__TITLE__</title>
+<script>document.documentElement.className+=' js';setTimeout(function(){if(window.__ftReady)return;var i=document.getElementById('intro');if(i)i.style.display='none';},4000);</script>
 <style>__CSS__</style></head><body>
 <div id="wrap">__SVG__</div>
 __UI__
@@ -693,28 +710,36 @@ setMode(ls('ftm')==='focus');
 /* ── звук: фоновая музыка и щелчок; включаются кнопкой «Войти» ── */
 var SND=__SND__,entered=false,sndOn=ls('ftsnd')!=='off',lastClk=0;
 function mkAudio(src,vol,loop){if(!src)return null;try{var a=new Audio(src);a.preload='auto';a.volume=vol;a.loop=!!loop;return a;}catch(e){return null;}}
-var bgm=mkAudio(SND.bg,0.35,true),clk=mkAudio(SND.click,0.8,false);
+var bgm=null,clk=null;
+function initAudio(){if(bgm||clk)return;bgm=mkAudio(SND.bg,0.35,true);clk=mkAudio(SND.click,0.8,false);}
 function playBg(){if(!bgm||!sndOn||!entered||document.hidden)return;try{var p=bgm.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
 function click(){if(!clk||!sndOn)return;var n=Date.now();if(n-lastClk<120)return;lastClk=n;
   try{clk.currentTime=0;var p=clk.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
 function sndUi(){var b=$('snd');b.classList.toggle('off',!sndOn);b.title=sndOn?'Звук: выключить':'Звук: включить';}
 $('snd').onclick=function(){sndOn=!sndOn;ls('ftsnd',sndOn?'on':'off');sndUi();if(sndOn){playBg();}else if(bgm){bgm.pause();}};
-if(!bgm&&!clk)$('snd').style.display='none';
+if(!SND.bg&&!SND.click)$('snd').style.display='none';
 sndUi();
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest&&t.closest('button,.chip,.it,a,#bn'))click();},true);
 document.addEventListener('visibilitychange',function(){if(document.hidden){if(bgm)bgm.pause();}else playBg();});
 $('introSub').textContent=META.title||'Семейное древо';
-function enter(){if(entered)return;entered=true;$('intro').classList.add('gone');playBg();
+function enter(){if(entered)return;entered=true;$('intro').classList.add('gone');initAudio();playBg();
   if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
   setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
 $('enter').onclick=enter;
 try{$('enter').focus();}catch(e){}
+window.__ftReady=true;
 })();
 """
 
 
 ASSETS = Path(__file__).with_name("assets")
 SOUND_FILES = {"bg": ("granny_menu.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
+
+
+def sound_urls(base):
+    """Звуки на хостинге: <base>/assets/<файл> (грузятся только после «Войти», страница остаётся лёгкой)."""
+    base = str(base).rstrip("/")
+    return {key: "%s/assets/%s" % (base, name) for key, (name, _mime) in SOUND_FILES.items()}
 
 
 @functools.lru_cache(maxsize=1)
@@ -734,14 +759,15 @@ def _json_for_script(data):
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def build_page(title, svg_markup, svg_js, themes=None, meta=None):
+def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=None):
     """Собирает страницу. title уже экранирован; svg_markup — готовый <svg>.
 
     themes оставлен ради совместимости со старым вызовом: оформление одно, цвета лежат в CSS.
     meta — сведения для шапки и легенды (family_image кладёт их в SvgCanvas.meta).
     """
     # сначала звуки (в base64 нет «__»), потом сведения о людях: имена не должны подменяться как метки
-    js = PAGE_JS.replace("__SND__", _json_for_script(sounds())).replace("__META__", _json_for_script(meta or {}))
+    snd = sound_urls(sound_base) if sound_base else sounds()
+    js = PAGE_JS.replace("__SND__", _json_for_script(snd)).replace("__META__", _json_for_script(meta or {}))
     parts = {"TITLE": title, "CSS": PAGE_CSS, "SVG": svg_markup, "UI": PAGE_UI, "SVGJS": svg_js, "JS": js}
     # один проход: имена людей внутри svg_markup не должны подменяться как шаблонные метки
     return re.sub(r"__(TITLE|CSS|SVG|UI|SVGJS|JS)__", lambda m: parts[m.group(1)], PAGE_TEMPLATE)

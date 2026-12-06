@@ -1081,6 +1081,15 @@ async def main():
 
     from tools.auto_backup import start_auto_backup
     start_auto_backup()
+    from tools.site_publish import start_site_sync
+    start_site_sync()
+
+    # Страницы древа на GitHub Pages обновляются сами, когда меняется семья (если настроено в config.py).
+    try:
+        start_autoupdate = lambda *a, **k: None  # отключено: сайт ведёт tools.site_publish
+        start_autoupdate()
+    except Exception:
+        log.warning("Автообновление страниц древа не запущено", exc_info=True)
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
 
     # Чистим права на команды, которых больше нет в коде.
