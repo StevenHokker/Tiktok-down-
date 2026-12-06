@@ -106,6 +106,16 @@ def _git(site, *args):
                           capture_output=True, text=True, timeout=180)
 
 
+def _needs_push(site):
+    """Есть коммиты, которых нет в origin/main (или origin/main ещё ни разу не пушили)."""
+    if _git(site, "rev-parse", "--verify", "-q", "HEAD").returncode != 0:
+        return False                               # коммитов ещё нет
+    ahead = _git(site, "rev-list", "--count", "origin/main..HEAD")
+    if ahead.returncode != 0:
+        return True                                # origin/main нет: первый push
+    return ahead.stdout.strip() not in ("", "0")
+
+
 def sync_site():
     with _lock:
         try:
@@ -137,6 +147,7 @@ def sync_site():
                 if done.returncode != 0:
                     log.warning("git commit: %s", (done.stderr or done.stdout).strip()[:300])
                     return False
+            if _needs_push(site):                  # и свежий коммит, и недопушенный после сбоя
                 pushed = _git(site, "push", "origin", "main")
                 if pushed.returncode != 0:
                     log.warning("git push не удался: %s",
