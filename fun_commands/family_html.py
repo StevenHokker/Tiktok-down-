@@ -351,6 +351,7 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <li><b>Связь между людьми:</b> в досье нажмите «Показать связь…», затем на втором человеке.</li>
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; схему можно тянуть пальцем. «⌂» — показать всё древо, «▲» и «▼» — перейти к соседнему поколению.</li>
 <li><b>Режимы:</b> «◈» — все карточки видны всегда, «⌖» — при выборе остальные тускнеют. «↺» сбрасывает вид.</li>
+<li><b>Пол:</b> в досье человека выберите «мужской», «женский» или «нейтральный»: подписи родственников на схеме поменяются сразу, а выбор запомнится в этом браузере для каждого человека отдельно.</li>
 <li><b>Картинка:</b> кнопка со стрелкой вниз собирает схему в PNG.</li></ol>
 <p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
@@ -381,7 +382,8 @@ function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null
 function add(o,k,v){(o[k]=o[k]||{})[v]=1;}
 function K(o,x){return Object.keys(o[x]||{});}
 function G(g,m,f,n){return g==='m'?m:g==='f'?f:n;}
-function gen(id){return GO[id]||P[id]||'';}
+var IGN=false;
+function gen(id){return(IGN?'':GO[id])||P[id]||'';}
 function isStep(c,p){return !!(step[c]&&step[c][p]);}
 svg.querySelectorAll('.p').forEach(function(g){
   var id=g.getAttribute('data-id'),av=g.querySelector('.avt');
@@ -493,7 +495,34 @@ var pan=$('info'),bn=$('bn'),linkFrom=null,lastId=null,narrow=window.matchMedia?
 function dock(){document.documentElement.style.setProperty('--ph',(pan.classList.contains('open')&&narrow.matches?pan.offsetHeight+16:0)+'px');}
 function setOpen(on){pan.classList.toggle('open',on);document.body.classList.toggle('sel',on);dock();}
 function applyGender(){svg.querySelectorAll('.p').forEach(function(g){g.setAttribute('data-g',gen(g.getAttribute('data-id')));});}
-applyGender();
+var META0={},RL0={},ROOM={};
+svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id'),t=g.querySelector('.mta'),c=g.querySelector('.card');
+  META0[id]=t?t.textContent:'';RL0[id]=RL[id]||'';ROOM[id]=c?(+c.getAttribute('width'))-82:0;});
+function cap(s){return s?s.charAt(0).toUpperCase()+s.slice(1):s;}
+function metaFor(id,lab,g){var a=[];
+  if(id===FOC)a.push('Центр древа');else if(lab)a.push(cap(lab));
+  a.push(GI[id]+' поколение');
+  if(ADO[id])a.push(g==='m'?'усыновлён':g==='f'?'усыновлена':'приёмный');
+  return a.join(' · ');}
+function fitMeta(t,s,room){t.textContent=s;t.style.fontSize='';
+  if(!room||!t.getComputedTextLength)return;
+  var fs=11;while(fs>9&&t.getComputedTextLength()>room){fs-=0.5;t.style.fontSize=fs+'px';}
+  var n=s.length;while(n>1&&t.getComputedTextLength()>room){n--;t.textContent=s.slice(0,n).replace(/\s+$/,'')+'…';}}
+function refresh(){
+  applyGender();
+  var R=null,B=null;
+  if(hasFocus&&Object.keys(GO).length){R=roles(FOC).L;IGN=true;try{B=roles(FOC).L;}finally{IGN=false;}}
+  svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id'),t=g.querySelector('.mta');
+    var lab=RL0[id];if(R&&id!==FOC&&(R[id]||'')!==(B[id]||''))lab=R[id]||'';
+    if(id!==FOC)RL[id]=lab;
+    if(!t)return;
+    if(lab===RL0[id]&&gen(id)===P[id]){t.textContent=META0[id];t.style.fontSize='';}else fitMeta(t,metaFor(id,lab,gen(id)),ROOM[id]);});}
+function setGender(id,v){
+  if(v===null||v===(P[id]||'n'))delete GO[id];else GO[id]=v;
+  ls('ftg',JSON.stringify(GO));refresh();
+  var st=pan.scrollTop;show(id);pan.scrollTop=st;
+  if(!hasFocus)draw(id);}
+refresh();
 function chips(box,ids){ids.forEach(function(i){var c=el('span','chip'+(VIC[i]?' bad':''),NM[i]);c.onclick=function(){go(i);};box.appendChild(c);});}
 function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el('b',null,t));chips(r,ids);pan.appendChild(r);}
 function go(id){api.pick(id);api.focus(id);}
@@ -526,8 +555,9 @@ function show(id){
     bx.appendChild(el('div',null,NM[o]+' — '+KIN[o+'|'+id]+' участника «'+NM[id]+'»'));pan.appendChild(bx);});
   var gr=el('div','row');gr.appendChild(el('b',null,'Пол для подписей'));
   [['m','мужской'],['f','женский'],['n','нейтральный']].forEach(function(o){
-    var c=el('span','chip'+((gen(id)||'')===o[0]?' on':''),o[1]);
-    c.onclick=function(){if(GO[id]===o[0])delete GO[id];else GO[id]=o[0];ls('ftg',JSON.stringify(GO));applyGender();var st=pan.scrollTop;show(id);pan.scrollTop=st;draw(id);};gr.appendChild(c);});
+    var c=el('span','chip'+((gen(id)||'n')===o[0]?' on':''),o[1]);
+    c.onclick=function(){setGender(id,o[0]);};gr.appendChild(c);});
+  if(GO[id]){var rs=el('span','chip','сбросить');rs.title='Вернуть пол, который знает бот';rs.onclick=function(){setGender(id,null);};gr.appendChild(rs);}
   pan.appendChild(gr);
   var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','по браку'));pan.appendChild(lg);
   var b=el('button','go','Показать связь с другим человеком');
