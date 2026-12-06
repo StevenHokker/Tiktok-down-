@@ -2412,7 +2412,7 @@ def register_marriage(client):
             text = "🌳 " + html.escape(graph["title"])
             if graph.get("hidden"):
                 text += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
-            text += f'\n🔗 <a href="{url}">Открыть древо</a>\nСайт обновляется сам, свежие правки видны через 1-2 минуты.'
+            text += f'\n🔗 <a href="{url}">Открыть</a>\nСайт обновляется сам, свежие правки видны через 1-2 минуты.'
             await say(event, text)
             return True
         except Exception:
