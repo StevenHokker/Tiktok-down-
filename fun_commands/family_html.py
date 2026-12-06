@@ -276,7 +276,6 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .live .p{animation:leaf .6s ease-out backwards}
 @keyframes leaf{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
 .live .p{transform-box:fill-box;transform-origin:center}
-svg.busy .fl{animation-play-state:paused}
 body.still .fl,body.still .shn{display:none}
 body.still .live .p,body.still .gr{animation:none}
 @media (prefers-reduced-motion:reduce){.fl,.shn{display:none}.live .p,.gr{animation:none}}
@@ -805,10 +804,6 @@ function fxApply(){
   try{if(fxOn)svg.unpauseAnimations();else svg.pauseAnimations();}catch(e){}}
 function fxStart(){if(fxOn){buildFx();svg.classList.add('live');}fxApply();}
 $('fx').onclick=function(){fxOn=!fxOn;ls('ftfx',fxOn?'on':'off');if(fxOn&&!fxBuilt)buildFx();fxApply();};
-(function(){var t=0;function on(){if(!fxOn)return;svg.classList.add('busy');try{svg.pauseAnimations();}catch(e){}clearTimeout(t);}
-  function off(){clearTimeout(t);t=setTimeout(function(){svg.classList.remove('busy');try{if(fxOn)svg.unpauseAnimations();}catch(e){}},350);}
-  svg.addEventListener('pointerdown',on);svg.addEventListener('wheel',function(){on();off();},{passive:true});
-  window.addEventListener('pointerup',off);window.addEventListener('pointercancel',off);})();
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
 setMode(ls('ftm')==='focus');
