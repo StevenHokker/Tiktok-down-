@@ -50,12 +50,8 @@ class LightPage(unittest.TestCase):
         self.assertFalse("syncArt" in self.page)
         self.assertFalse("scene(" in self.page)
 
-    def test_art_is_drawn_once_not_in_loop(self):
-        self.assertEqual(len(re.findall(r"artBase\(w,h\)", self.page)), 2)   # определение + один вызов
-        self.assertTrue("ori=o" in self.page)                                    # перерисовка только при смене ориентации
-
-    def test_palette_matches_reference(self):
-        for color in ("#2de6d6", "#c8203f", "#6b2bd1"):                        # бирюза, малина, фиолет
+    def test_palette_matches_demo(self):
+        for color in ("#d9b36c", "#79b9d7", "#11151b"):                        # золото, голубой, фон
             self.assertTrue(color in self.page, color)
 
 

@@ -108,6 +108,24 @@ CORNER_R = 10          # скругление углов линий родств
 DASH = 12              # пунктир приёмного родителя: штрих и пробел
 DASH_GAP = 8
 
+# Оформление HTML-страницы («Хроники рода»). Раскладка прежняя, меняются только размеры карточек
+H_BOX_H = 68           # высота карточки без дополнительных строк
+H_ROW_H = 22           # дополнительная строка в карточке («жертва инцеста», «кем приходится»)
+H_TEXT_X = 66          # где начинается текст справа от аватара
+H_NAME_MAX = 16        # кегль имени: от большого к малому
+H_NAME_MIN = 11
+H_META_FONT = 11       # кегль строки «роль · поколение»
+H_TAG_FONT = 9         # кегль красной метки
+H_BOX_MIN_W = 200
+H_BOX_MAX_W = 300
+H_BOLD_K = 1.1         # жирный шрифт шире обычного, по которому мы замеряем
+H_SPOUSE_GAP = 46      # между супругами помещается знак брака (30 px)
+H_EX_GAP = 46
+H_GAP_MIN = 132        # просвет между рядами: помещаются подписи полос поколений и шины связей
+H_BAND_PAD_X = 20      # полоса поколения шире ряда карточек на столько с каждой стороны
+H_BAND_TOP = 52        # полоса начинается над карточками (там подпись поколения и годы брака)
+H_BAND_BOTTOM = 12
+
 # Цвета по темам. Линии «родитель → ребёнок» у каждой семьи своего цвета: так видно, куда что идёт
 THEMES = {
     "light": {
@@ -525,7 +543,7 @@ svg.addEventListener('pointercancel',function(e){delete ptrs[e.pointerId];pinch=
 function reset(){clear();fly(home.slice());}
 svg.addEventListener('dblclick',reset);
 function view(cx,cy,w){var h=w*home[3]/home[2];return[cx-w/2,cy-h/2,w,h];}
-function focusOn(id){var r=svg.querySelector('.p[data-id="'+id+'"] rect');if(!r)return;
+function focusOn(id){var r=svg.querySelector('.p[data-id="'+id+'"] .card')||svg.querySelector('.p[data-id="'+id+'"] rect');if(!r)return;
   var to=view(+r.getAttribute('x')+r.getAttribute('width')/2,+r.getAttribute('y')+r.getAttribute('height')/2,home[2]/3);
   var far=Math.hypot(to[0]+to[2]/2-vb[0]-vb[2]/2,to[1]+to[3]/2-vb[1]-vb[3]/2)/to[2];
   fly(to,far>1.2&&vb[2]<home[2]*.7?Math.min(.8,far*.25):0);}
@@ -575,6 +593,11 @@ class SvgCanvas:
         self.w, self.h, self.bg = width, height, bg
         self.parts = []
         self.depth = 0
+        self.meta = {}                    # сведения для HTML-страницы: легенда, число поколений…
+
+    def raw(self, markup):
+        """Готовая SVG-разметка как есть (карточки и знаки новой HTML-страницы)."""
+        self.parts.append(markup)
 
     @staticmethod
     def _pts(pts):
@@ -629,11 +652,14 @@ class SvgCanvas:
             'width="100%%" height="100%%" preserveAspectRatio="xMidYMid meet" '
             'font-family=%s>' % (self.w, self.h, _attr(SVG_FONT_STACK)))
         body = "".join(self.parts) + "</g>" * self.depth
-        inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
-                 + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg) + body)
         if html:
             from fun_commands import family_html
-            return family_html.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes())
+            inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), family_html.TREE_CSS)
+                     + family_html.TREE_DEFS
+                     + '<rect class="bgr" width="100%" height="100%" fill="url(#bgGrad)"/>' + body)
+            return family_html.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes(), self.meta)
+        inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
+                 + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg) + body)
         return ('<?xml version="1.0" encoding="UTF-8"?>\n' + inner
                 + "<script><![CDATA[" + SVG_JS + "]]></script></svg>\n")
 
@@ -838,7 +864,7 @@ def _order_lanes(seglist):
     return order
 
 
-def layout_block(graph, ids, box_w, bh, gaps=None):
+def layout_block(graph, ids, box_w, bh, gaps=None, gap_min=GAP_MIN):
     """Раскладка одной семьи. Координаты локальные: (0, 0) — левый верхний угол.
 
     gaps — {(a, b): просвет между соседями-супругами}, по умолчанию SPOUSE_GAP.
@@ -1167,7 +1193,7 @@ def layout_block(graph, ids, box_w, bh, gaps=None):
             count = len(ends)
         count = max(1, count)
         gap_lanes.append(count)
-        gap_h.append(max(GAP_MIN, 2 * GAP_PAD + (count - 1) * LANE_STEP))
+        gap_h.append(max(gap_min, 2 * GAP_PAD + (count - 1) * LANE_STEP))
 
     row_top = [float(TOP_EXTRA)]
     for g in range(nrows - 1):
@@ -1331,6 +1357,7 @@ def build_svg(graph):
 def _render(graph, max_side, fmt):
     from PIL import Image, ImageDraw
     svg = fmt in ("svg", "html")
+    html = fmt == "html"
 
     if not find_font_path():
         raise RuntimeError(
@@ -1388,13 +1415,51 @@ def _render(graph, max_side, fmt):
     for pid, name in names.items():
         fitted[pid] = fit_text_block(probe, name, box_w[pid] - 2 * BOX_PAD - 2, name_h, S)
 
+    # ── HTML-страница: карточка с аватаром; считаем поколения, усыновлённых и подписи заново ──
+    meta_fit, adopt, gen_rank, ordered_levels, vt_w = {}, set(), {}, [], 0
+    if html:
+        from fun_commands import family_html as fh
+        lv = graph.get("level") or {}
+        genders = graph.get("genders") or {}
+        ordered_levels = sorted({lv[p] for p in names if p in lv})
+        gen_rank = {v: i for i, v in enumerate(ordered_levels)}
+        for (child, parent), kind in kinds.items():
+            if kind == "step" and child in names and parent in names:
+                adopt.add(child)
+        meta_text = {}
+        for pid in names:
+            parts = []
+            if pid == graph.get("focus"):
+                parts.append("Центр древа")
+            elif pid in labels:
+                parts.append(labels[pid][:1].upper() + labels[pid][1:])
+            parts.append("%s поколение" % fh.roman(gen_rank.get(lv.get(pid), 0) + 1))
+            if pid in adopt:
+                parts.append({"m": "усыновлён", "f": "усыновлена"}.get(genders.get(pid), "приёмный"))
+            meta_text[pid] = " · ".join(parts)
+        vt_w = int(width_of(VICTIM_LABEL, H_TAG_FONT) * 1.3 + 16)
+        for pid, name in names.items():
+            need = H_TEXT_X + 20 + max(width_of(name, H_NAME_MAX) * H_BOLD_K,
+                                       width_of(meta_text[pid], H_META_FONT))
+            if pid in victims:
+                need = max(need, H_TEXT_X + 14 + vt_w)
+            if pid in kin_lines:
+                need = max(need, H_TEXT_X + 20 + width_of(kin_lines[pid], H_META_FONT))
+            box_w[pid] = int(math.ceil(max(H_BOX_MIN_W, min(H_BOX_MAX_W, need))))
+        bh = H_BOX_H + H_ROW_H * ((1 if victims else 0) + (1 if kin_lines else 0))
+        for pid, name in names.items():
+            room = box_w[pid] - H_TEXT_X - 16
+            fitted[pid] = fit_text_block(probe, name, room / H_BOLD_K, 32, S, H_NAME_MAX, H_NAME_MIN)
+            meta_fit[pid] = ellipsize(probe, meta_text[pid], get_font(int(round(H_META_FONT * S))), room, S)
+
     gaps = {}
     for a, b, *_rest in marriages:
-        gaps[(min(a, b), max(a, b))] = SPOUSE_GAP
+        gaps[(min(a, b), max(a, b))] = H_SPOUSE_GAP if html else SPOUSE_GAP
     for a, b, _span in exes:
-        gaps[(min(a, b), max(a, b))] = EX_GAP
+        gaps[(min(a, b), max(a, b))] = H_EX_GAP if html else EX_GAP
 
-    blocks = [layout_block(graph, ids, box_w, bh, gaps) for ids in split_families(graph)]
+    blocks = [layout_block(graph, ids, box_w, bh, gaps, gap_min=H_GAP_MIN if html else GAP_MIN)
+              for ids in split_families(graph)]
     multi = len(blocks) > 1
     pad = PANEL_PAD if multi else 0
     positions, cells, (packed_w, packed_h) = pack_grid(
@@ -1463,14 +1528,18 @@ def _render(graph, max_side, fmt):
     f_big, f_small = get_font(int(round(TITLE_FONT * rs))), get_font(int(round(LEGEND_FONT * rs)))
     f_label, f_tiny = get_font(int(round(LABEL_FONT * rs))), get_font(int(round(NOTE_FONT * rs)))
     f_warn = get_font(int(round(WARN_FONT * rs)))
-    cv.text((img_w / 2, TITLE_H / 2 + 6), title, fill=th["text"], font=f_big)
+    if not html:
+        cv.text((img_w / 2, TITLE_H / 2 + 6), title, fill=th["text"], font=f_big)
     under = th["panel_fill"] if multi else th["bg"]      # фон под сердечками (для «трещины»)
 
     # Ячейки сетки и положение коробок всех семей
     all_box, offsets, block_of = {}, [], {}
     for bi, (block, (px, py), (cw, ch)) in enumerate(zip(blocks, positions, cells)):
         cell_x, cell_y = origin_x + px, origin_y + py
-        if multi:
+        if multi and html:
+            cv.raw('<rect class="panel" x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="26"/>'
+                   % (cell_x, cell_y, cw, ch))
+        elif multi:
             cv.rounded_rectangle(
                 [cell_x, cell_y, cell_x + cw, cell_y + ch],
                 radius=26, fill=th["panel_fill"], outline=th["panel_line"], width=2)
@@ -1480,6 +1549,23 @@ def _render(graph, max_side, fmt):
         for pid, (cx, top) in block["boxes"].items():
             all_box[pid] = (cx + ox, top + oy)
             block_of[pid] = bi
+
+    if html:
+        # Полосы поколений: подпись «I · СТАРШЕЕ ПОКОЛЕНИЕ» слева, пунктир в просвете между рядами
+        lv = graph.get("level") or {}
+        for block, (ox, oy) in zip(blocks, offsets):
+            rows = {}
+            for pid, (_cx, top) in block["boxes"].items():
+                rows.setdefault(round(top, 1), []).append(pid)
+            tops = sorted(rows)
+            bx, bw = ox - H_BAND_PAD_X, block["w"] + 2 * H_BAND_PAD_X
+            for k, top in enumerate(tops):
+                idx = gen_rank.get(lv.get(rows[top][0]), 0)
+                cv.raw(fh.band(bx, oy + top - H_BAND_TOP, bw, bh + H_BAND_TOP + H_BAND_BOTTOM,
+                               fh.gen_label(idx, len(ordered_levels)), oy + top - 36))
+                if k + 1 < len(tops):
+                    mid = oy + (top + bh + H_BAND_BOTTOM + tops[k + 1] - H_BAND_TOP) / 2
+                    cv.raw(fh.gen_line(bx + 8, bx + bw - 8, mid))
 
     def link_color(kind, inc):
         if kind == "x":
@@ -1492,7 +1578,7 @@ def _render(graph, max_side, fmt):
 
     # Подложка пары: общий скруглённый прямоугольник, оттенок берётся от цвета линий пары
     for a, b, kind, _inc, _note in all_links:
-        if kind != "m" or a not in all_box or b not in all_box or not _adjacent(blocks, a, b):
+        if html or kind != "m" or a not in all_box or b not in all_box or not _adjacent(blocks, a, b):
             continue
         left_id, right_id = sorted((a, b), key=lambda p: all_box[p][0])
         top = all_box[left_id][1]
@@ -1537,7 +1623,8 @@ def _render(graph, max_side, fmt):
                 child_colors.setdefault(child, [])
                 if color not in child_colors[child]:
                     child_colors[child].append(color)
-                cv.begin("e long" if is_long else "e", c=child, p=" ".join(str(m) for m in members),
+                cv.begin(("e long" if is_long else "e") + (" ad" if html and dashed else ""),
+                         c=child, p=" ".join(str(m) for m in members),
                          s=" ".join(str(m) for m in members if kinds.get((child, m)) == "step"))
                 stroke(round_corners(shift(pts)), color, dashed)
                 cv.end()
@@ -1683,7 +1770,7 @@ def _render(graph, max_side, fmt):
         if total_w:
             occupied.append((mx - total_w / 2 - 3, ny - 12, mx + total_w / 2 + 3, ny + 12))
         side_geo[(min(a, b), max(a, b), kind)] = (path, (mx, my), ny)
-        cv.begin("m", a=a, b=b, k=kind, i="1" if inc else "")
+        cv.begin("m far" if html else "m", a=a, b=b, k=kind, i="1" if inc else "")
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
         cv.end()
 
@@ -1692,8 +1779,21 @@ def _render(graph, max_side, fmt):
         w = box_w[pid]
         focus = pid == graph.get("focus")
         vic = pid in victims
+        extra = {}
+        if html:                                   # данные карточки для скрипта страницы
+            extra = {"n": names[pid], "r": ("" if pid == graph.get("focus") else labels.get(pid, "")),
+                     "gi": fh.roman(gen_rank.get((graph.get("level") or {}).get(pid), 0) + 1),
+                     "a": "1" if pid in adopt else ""}
         cv.begin("p", id=pid, g=(graph.get("genders") or {}).get(pid) or "", f="1" if focus else "",
-                 v="1" if vic else "")
+                 v="1" if vic else "", **extra)
+        if html:
+            size, lines = fitted[pid]
+            cv.raw(fh.card(cx - w / 2, top, w, bh, lines=lines, size=size, meta=meta_fit[pid],
+                           ini=fh.initials(names[pid]), focus=focus, adopt=pid in adopt,
+                           victim_text=VICTIM_LABEL if vic else "", victim_w=vt_w,
+                           kin=kin_lines.get(pid, ""), kin_row=1 if vic else 0))
+            cv.end()
+            continue
         cv.rounded_rectangle(
             [cx - w / 2, top, cx + w / 2, top + bh], radius=14,
             fill=th["focus_fill"] if focus else th["box_fill"],
@@ -1753,14 +1853,23 @@ def _render(graph, max_side, fmt):
             note_y = top - PAIR_VPAD - 12
         else:
             _path, (mx, my), note_y = side_geo[(min(a, b), max(a, b), kind)]
-        if kind == "x":
+        if html:
+            cv.raw(fh.marker(mx, my, kind))
+        elif kind == "x":
             draw_broken_heart(cv, mx, my, HEART_SIZE, color, under)
         else:
             draw_heart(cv, mx, my, HEART_SIZE, color)
-        note_w = width_of(note, NOTE_FONT) if note else 0
+        note_w = width_of(note, fh.NOTE_SIZE if html else NOTE_FONT) if note else 0
         warn_w = 26 if inc else 0
         total = note_w + warn_w + (6 if note and inc else 0)
         sx = mx - total / 2
+        if html:
+            if inc:
+                cv.raw(fh.warn_icon(sx + 13, note_y))
+            if note:
+                cv.raw(fh.note(sx + warn_w + (6 if inc else 0) + note_w / 2, note_y, note))
+            cv.end()
+            continue
         if inc:
             draw_warning(cv, sx + 13, note_y, 26, f_warn, th["danger"])
         if note:
@@ -1770,7 +1879,7 @@ def _render(graph, max_side, fmt):
 
     # Легенда
     top_y = img_h - legend_h + 18
-    for r, row in enumerate(legend_rows):
+    for r, row in enumerate([] if html else legend_rows):      # в HTML легенда — часть страницы
         cy = top_y + r * 40
         lx = MARGIN
         for kind, text in row:
@@ -1788,6 +1897,13 @@ def _render(graph, max_side, fmt):
             cv.text((lx + icon_w + 8, cy), text, fill=th["muted"], font=f_small, anchor="lm")
             lx += icon_w + 8 + int(width_of(text, LEGEND_FONT)) + 34
 
+    if html:
+        cv.meta = {
+            "title": title, "people": len(names), "gens": len(ordered_levels) or 1,
+            "focus": str(graph["focus"]) if graph.get("focus") in names else "",
+            "legend": [kind for kind, _text in legend],
+            "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),
+        }
     if svg:
         return cv.to_svg(title, html=(fmt == "html"))
     final = (max(1, int(round(img_w * zoom))), max(1, int(round(img_h * zoom))))

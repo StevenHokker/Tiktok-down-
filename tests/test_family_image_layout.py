@@ -245,11 +245,24 @@ class IncestVictimsAndStyles(unittest.TestCase):
         for word in ("свояченица", "золовка", "шурин", "деверь", "тёща", "свекровь", "сватья"):
             self.assertNotIn(word, page)
 
-    def test_only_one_style(self):
+    def test_new_look_components(self):
         page = fi.build_html(self.graph(False))
-        self.assertIn("id:'abyss'", page)
-        for sid in ("light", "dark", "parchment", "forest", "space", "sakura", "sea", "neon"):
-            self.assertNotIn("id:'%s'" % sid, page)
+        for part in ("Хроники рода", 'class="gen"', 'class="card"', 'class="avt"', 'class="mk"',
+                     "СТАРШЕЕ ПОКОЛЕНИЕ", "МЛАДШЕЕ ПОКОЛЕНИЕ", 'id="info"', 'id="legend"'):
+            self.assertIn(part, page)
+        for gone in ("abyss", "artBase", "Бездна"):
+            self.assertNotIn(gone, page)
+
+    def test_cards_carry_data_for_page_script(self):
+        import re
+        page = fi.build_html(sample_graph())
+        for pid, name in sample_graph()["people"].items():
+            self.assertRegex(page, r'<g class="p" data-id="%d"[^>]*data-n="%s"' % (pid, re.escape(name)))
+
+    def test_svg_and_png_keep_old_render(self):
+        svg = fi.build_svg(sample_graph())
+        self.assertNotIn('class="card"', svg)
+        self.assertTrue(fi.build_png(sample_graph()).startswith(b"\x89PNG"))
 
     def test_png_grows_for_victim_label(self):
         from PIL import Image
