@@ -54,7 +54,6 @@ PROPOSAL_COOLDOWN = 60    # сек между предложениями одн�
 INCEST_COOLDOWN = 3600    # сек до новой попытки после неудачного «кровосмешения»
 MAX_PARENTS = 2           # максимум основных родителей (пара, усыновившая первой)
 MAX_STEP_PARENTS = 2      # максимум приёмных родителей (отчим/мачеха) сверх основных
-GUESS_GENDER_BY_NAME = True    # если пол не задан командой /пол, угадывать по имени (False — не угадывать)
 DEFAULT_TREE_THEME = "light"   # тема картинок древа по умолчанию: light или dark
 LABEL_DEPTH = 8           # на сколько поколений считать подписи родства
 # Базовый шанс (%) регистрации кровосмесительного брака при репутации 0.
@@ -185,6 +184,23 @@ def init_db():
         migrated = migrate_marriage_history(db)
         if migrated:
             log.info("Действующие браки перенесены в историю: %s", migrated)
+        reset = reset_all_genders_once(db)
+        if reset:
+            log.info("Пол сброшен у участников (один раз): %s", reset)
+
+
+def reset_all_genders_once(db):
+    """Один раз за всё время сбрасывает заданный пол у всех участников (все подписи — нейтральные).
+
+    Сколько человек сброшено, столько и возвращает. Отметка об этом лежит в таблице app_flags, поэтому
+    при следующих запусках бота пол, который люди задают командой /пол, уже не трогается.
+    """
+    db.execute("CREATE TABLE IF NOT EXISTS app_flags (name TEXT PRIMARY KEY)")
+    if db.execute("SELECT 1 FROM app_flags WHERE name='gender_reset_v1'").fetchone():
+        return 0
+    cur = db.execute("UPDATE user_prefs SET gender=NULL WHERE gender IS NOT NULL")
+    db.execute("INSERT INTO app_flags (name) VALUES ('gender_reset_v1')")
+    return cur.rowcount
 
 
 def migrate_marriage_history(db):
@@ -364,34 +380,6 @@ GENDER_WORDS = {
 }
 GENDER_TITLE = {"m": "мужской", "f": "женский", "n": "не указывать"}
 
-_MALE_A_NAMES = {
-    "никита", "илья", "данила", "савва", "фома", "кузьма", "лёва", "лева", "миша",
-    "вова", "коля", "толя", "петя", "ваня", "дима", "лёша", "леша", "гоша", "жора",
-    "витя", "сеня", "костя", "юра", "вася", "гриша", "паша", "рома", "стёпа", "степа",
-    "федя", "тёма", "тема", "андрюша", "серёжа", "сережа", "саня", "боря",
-}
-_AMBIGUOUS_NAMES = {"саша", "женя", "валя", "слава", "шура"}
-_CONSONANTS = "бвгджзклмнпрстфхцчшщй"
-
-
-def guess_gender(name):
-    """«m», «f» или None по первому слову имени (только кириллица, без гарантий)."""
-    text = str(name or "")
-    cyr = re.findall(r"[а-яё]+", text.lower())
-    if not cyr or len(re.findall(r"[a-z]", text.lower())) > len("".join(cyr)):
-        return None
-    word = cyr[0]
-    if word in _AMBIGUOUS_NAMES:
-        return None
-    if word in _MALE_A_NAMES:
-        return "m"
-    if word[-1] in "ая":
-        return "f"
-    if word[-1] in _CONSONANTS:
-        return "m"
-    return None
-
-
 def get_prefs(db, user_id):
     """(пол, тема): пол m|f|n или None, тема light|dark или None."""
     row = db.execute(
@@ -411,15 +399,9 @@ def set_pref(db, user_id, field_name, value):
 
 
 def gender_of(db, chat_id, user_id):
-    """«m», «f» или None: заданный командой /пол, иначе догадка по имени (если включена)."""
+    """«m», «f» или None: только то, что человек сам задал командой /пол; по имени пол не угадывается."""
     stored, _theme = get_prefs(db, user_id)
-    if stored in ("m", "f"):
-        return stored
-    if stored == "n":
-        return None
-    if GUESS_GENDER_BY_NAME:
-        return guess_gender(name_of(db, chat_id, user_id))
-    return None
+    return stored if stored in ("m", "f") else None
 
 
 def tree_theme(db, user_id, word=None):
@@ -2417,11 +2399,7 @@ def register_marriage(client):
                 if stored in GENDER_TITLE:
                     now = f"👤 Твой пол в древе: {GENDER_TITLE[stored]}."
                 else:
-                    guess = gender_of(db, event.chat_id, sender.id)
-                    now = (
-                        f"👤 Пол не задан, по имени выходит: {GENDER_TITLE[guess]}."
-                        if guess else "👤 Пол не задан: подписи будут нейтральными."
-                    )
+                    now = "👤 Пол не задан: подписи будут нейтральными."
                 await say(event, now + "\nМеняется так: /пол м, /пол ж, /пол нет, /пол сброс")
                 return
             value = GENDER_WORDS.get(word.lower())
@@ -2429,10 +2407,8 @@ def register_marriage(client):
                 await say(event, "❓ Напиши /пол м, /пол ж, /пол нет (без подписей по полу) или /пол сброс")
                 return
             set_pref(db, sender.id, "gender", None if value == "reset" else value)
-            now = gender_of(db, event.chat_id, sender.id)
         if value == "reset":
-            text = "🔄 Пол сброшен: " + (
-                f"по имени выходит {GENDER_TITLE[now]}." if now else "подписи будут нейтральными.")
+            text = "🔄 Пол сброшен: подписи будут нейтральными."
         elif value == "n":
             text = "👤 Принято: подписи в древе будут нейтральными (супруг(а), родитель, ребёнок)."
         else:

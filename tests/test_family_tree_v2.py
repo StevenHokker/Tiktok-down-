@@ -118,11 +118,10 @@ class Labels(Base):
         self.assertEqual(g["level"][2], g["level"][1])       # бывший в одном ряду со мной
 
     def test_neutral_forms_without_gender(self):
-        with mock.patch.object(m, "GUESS_GENDER_BY_NAME", False):
-            with m.session() as db:
-                scenario(db)
-                m.create_adoption(db, CHAT, 1, 3, 4)
-                g = m.collect_family(db, CHAT, 1)
+        with m.session() as db:
+            scenario(db)
+            m.create_adoption(db, CHAT, 1, 3, 4)
+            g = m.collect_family(db, CHAT, 1)
         self.assertEqual(g["labels"], {2: "бывший(ая) супруг(а)", 3: "супруг(а)", 4: "ребёнок"})
 
     def test_role_labels_distant_relatives(self):
@@ -139,23 +138,28 @@ class Labels(Base):
         self.assertEqual(labels[7], "внук")
         self.assertNotIn(3, labels)
 
-    def test_guess_gender(self):
-        self.assertEqual(m.guess_gender("Антвор"), "m")
-        self.assertEqual(m.guess_gender("Моча"), "f")
-        self.assertEqual(m.guess_gender("Никита"), "m")
-        self.assertIsNone(m.guess_gender("Говно"))
-        self.assertIsNone(m.guess_gender("Саша"))
-        self.assertIsNone(m.guess_gender("John"))
-        self.assertIsNone(m.guess_gender("🙂"))
 
-    def test_explicit_gender_beats_guess(self):
+    def test_gender_only_from_explicit_choice(self):
         with m.session() as db:
             scenario(db)
-            self.assertEqual(m.gender_of(db, CHAT, 3), "f")        # по имени «Моча»
+            self.assertIsNone(m.gender_of(db, CHAT, 3))        # по имени не угадывается
             m.set_pref(db, 3, "gender", "m")
             self.assertEqual(m.gender_of(db, CHAT, 3), "m")
             m.set_pref(db, 3, "gender", "n")
             self.assertIsNone(m.gender_of(db, CHAT, 3))
+
+    def test_gender_reset_runs_once(self):
+        with m.session() as db:
+            scenario(db)
+            m.set_pref(db, 3, "gender", "f")
+            m.set_pref(db, 4, "gender", "m")
+            db.execute("DROP TABLE IF EXISTS app_flags")
+            self.assertEqual(m.reset_all_genders_once(db), 2)
+            self.assertIsNone(m.gender_of(db, CHAT, 3))
+            self.assertIsNone(m.gender_of(db, CHAT, 4))
+            m.set_pref(db, 3, "gender", "f")                   # после сброса выбор людей сохраняется
+            self.assertEqual(m.reset_all_genders_once(db), 0)
+            self.assertEqual(m.gender_of(db, CHAT, 3), "f")
 
 
 class Rendering(Base):

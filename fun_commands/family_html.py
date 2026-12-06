@@ -14,8 +14,11 @@ CSS и разметка страницы, скрипт досье.
 рисуется двумя полупрозрачными прямоугольниками, свечение выбранной — обводкой.
 """
 
+import base64
+import functools
 import json
 import re
+from pathlib import Path
 from xml.sax.saxutils import escape as _esc
 
 NOTE_SIZE = 13        # кегль подписи брака («с 2026»); по нему же family_image меряет ширину
@@ -330,6 +333,19 @@ body.sel .legend{display:none}
 .footer{top:calc(116px + env(safe-area-inset-top,0px));font-size:8px}
 #bn{top:calc(120px + env(safe-area-inset-top,0px))}
 }
+#intro{position:fixed;top:0;left:0;right:0;bottom:0;z-index:60;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(24px + env(safe-area-inset-top,0px)) 24px calc(24px + env(safe-area-inset-bottom,0px));text-align:center;background:radial-gradient(ellipse at 50% 0%,#283443 0,#171e27 46%,#10141a 100%);transition:opacity .45s,visibility 0s .45s}
+#intro.gone{opacity:0;visibility:hidden;pointer-events:none}
+.introBox{width:100%;max-width:420px}
+.introSigil{width:76px;height:76px;margin:0 auto 22px;border-radius:22px;display:grid;place-items:center;background:linear-gradient(145deg,#5b4b32,#292e36);color:var(--gold2);font-size:40px;border:1px solid #c9a96b88;box-shadow:var(--shadow)}
+.introBox h1{margin:0 0 8px;font-size:26px;letter-spacing:.14em;text-transform:uppercase}
+.introBox p{margin:0 0 30px;color:var(--muted);font-size:14px;letter-spacing:.04em;overflow-wrap:anywhere}
+#enter{min-width:210px;padding:14px 34px;border-radius:14px;border:1px solid #d9b36c88;background:#d9b36c24;color:var(--gold2);font-size:17px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;box-shadow:var(--shadow)}
+#enter{outline:0}
+#enter:focus-visible{box-shadow:0 0 0 3px #d9b36c66,var(--shadow)}
+#enter:active{background:#d9b36c44}
+.introNote{margin-top:16px;color:#718090;font-size:11px}
+.tools button.off{opacity:.45}
+@media(prefers-reduced-motion:reduce){#intro{transition:none}}
 @media(max-height:560px){.zoom .sm{display:none}}
 @media(prefers-reduced-motion:reduce){.info,.info.open{transition:none}}
 """
@@ -337,8 +353,9 @@ body.sel .legend{display:none}
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
-<div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
+<div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
 </div>
+<div id="intro"><div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1><p id="introSub">Семейное древо</p><button id="enter" type="button">Войти</button><div class="introNote">Со звуком · выключить можно кнопкой ♪ сверху</div></div></div>
 <div class="footer" id="foot"></div>
 <div id="bn"></div>
 <aside class="info" id="info" aria-live="polite"></aside>
@@ -350,8 +367,9 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <li><b>Поиск</b> сверху: начните вводить имя и выберите человека из списка.</li>
 <li><b>Связь между людьми:</b> в досье нажмите «Показать связь…», затем на втором человеке.</li>
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; схему можно тянуть пальцем. «⌂» — показать всё древо, «▲» и «▼» — перейти к соседнему поколению.</li>
+<li><b>Звук:</b> фоновая музыка и щелчки включаются при входе; кнопка «♪» сверху выключает и включает звук.</li>
 <li><b>Режимы:</b> «◈» — все карточки видны всегда, «⌖» — при выборе остальные тускнеют. «↺» сбрасывает вид.</li>
-<li><b>Пол:</b> в досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол действует на выбранного человека и остаётся при выборе других; нигде не записывается, «сбросить» возвращает пол из бота.</li>
+<li><b>Пол:</b> по умолчанию ни у кого не задан, подписи нейтральные. В досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол запоминается для каждого человека отдельно, пока открыта страница, и нигде не записывается; «сбросить всё» возвращает нейтральные подписи.</li>
 <li><b>Картинка:</b> кнопка со стрелкой вниз собирает схему в PNG.</li></ol>
 <p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
@@ -382,12 +400,13 @@ function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null
 function add(o,k,v){(o[k]=o[k]||{})[v]=1;}
 function K(o,x){return Object.keys(o[x]||{});}
 function G(g,m,f,n){return g==='m'?m:g==='f'?f:n;}
-var IGN=false,VG='',SEL=null;
-function gen(id){return(IGN?'':(VG&&id===SEL?VG:''))||P[id]||'';}
+var IGN=false;
+/* пол нигде не определяется сам: только то, что выбрали вручную в досье (по человеку) */
+function gen(id){return(IGN?'':GO[id])||'';}
 function isStep(c,p){return !!(step[c]&&step[c][p]);}
 svg.querySelectorAll('.p').forEach(function(g){
   var id=g.getAttribute('data-id'),av=g.querySelector('.avt');
-  P[id]=g.getAttribute('data-g')||'';NM[id]=g.getAttribute('data-n')||'';RL[id]=g.getAttribute('data-r')||'';
+  P[id]='';NM[id]=g.getAttribute('data-n')||'';RL[id]=g.getAttribute('data-r')||'';
   GI[id]=g.getAttribute('data-gi')||'';INI[id]=av?av.textContent:'?';VIC[id]=g.getAttribute('data-v')==='1';ADO[id]=g.getAttribute('data-a')==='1';
   if(g.getAttribute('data-f')==='1'){hasFocus=true;FOC=id;}});
 svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');E.push({el:e,c:c,ps:W(e.getAttribute('data-p'))});
@@ -511,16 +530,18 @@ function fitMeta(t,s,room){t.textContent=s;t.style.fontSize='';
 function refresh(){
   applyGender();
   var R=null,B=null;
-  if(hasFocus&&VG&&SEL!==null){R=roles(FOC).L;IGN=true;try{B=roles(FOC).L;}finally{IGN=false;}}
+  if(hasFocus&&Object.keys(GO).length){R=roles(FOC).L;IGN=true;try{B=roles(FOC).L;}finally{IGN=false;}}
   svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id'),t=g.querySelector('.mta');
     var lab=RL0[id];if(R&&id!==FOC&&(R[id]||'')!==(B[id]||''))lab=R[id]||'';
     if(id!==FOC)RL[id]=lab;
     if(!t)return;
     if(lab===RL0[id]&&gen(id)===P[id]){t.textContent=META0[id];t.style.fontSize='';}else fitMeta(t,metaFor(id,lab,gen(id)),ROOM[id]);});}
 function setGender(id,v){
-  VG=v||'';SEL=id;refresh();
+  if(v&&v!=='n')GO[id]=v;else delete GO[id];
+  refresh();
   var st=pan.scrollTop;show(id);pan.scrollTop=st;
   if(!hasFocus)draw(id);}
+function resetGenders(id){GO={};refresh();var st=pan.scrollTop;show(id);pan.scrollTop=st;if(!hasFocus)draw(id);}
 function chips(box,ids){ids.forEach(function(i){var c=el('span','chip'+(VIC[i]?' bad':''),NM[i]);c.onclick=function(){go(i);};box.appendChild(c);});}
 function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el('b',null,t));chips(r,ids);pan.appendChild(r);}
 function go(id){api.pick(id);api.focus(id);}
@@ -555,7 +576,7 @@ function show(id){
   [['m','мужской'],['f','женский'],['n','нейтральный']].forEach(function(o){
     var c=el('span','chip'+((gen(id)||'n')===o[0]?' on':''),o[1]);
     c.onclick=function(){setGender(id,o[0]);};gr.appendChild(c);});
-  if(VG){var rs=el('span','chip','сбросить');rs.title='Вернуть пол, который знает бот';rs.onclick=function(){setGender(id,'');};gr.appendChild(rs);}
+  if(Object.keys(GO).length){var rs=el('span','chip','сбросить всё');rs.title='Вернуть всем нейтральные подписи';rs.onclick=function(){resetGenders(id);};gr.appendChild(rs);}
   pan.appendChild(gr);
   var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','по браку'));pan.appendChild(lg);
   var b=el('button','go','Показать связь с другим человеком');
@@ -600,8 +621,8 @@ function showPath(a,b){
 function onSel(){
   var s=svg.querySelector('.p.sel'),id=s?s.getAttribute('data-id'):null;
   if(id===lastId)return;lastId=id;
-  if(linkFrom&&id&&id!==linkFrom){var a=linkFrom;cancelLink();SEL=null;refresh();showPath(a,id);return;}
-  SEL=id;refresh();cancelLink();show(id);if(!hasFocus)draw(id);
+  if(linkFrom&&id&&id!==linkFrom){var a=linkFrom;cancelLink();showPath(a,id);return;}
+  click();cancelLink();show(id);if(!hasFocus)draw(id);
 }
 new MutationObserver(onSel).observe(svg,{attributes:true,attributeFilter:['class'],subtree:true});
 bn.onclick=cancelLink;
@@ -669,9 +690,43 @@ $('png').onclick=function(){
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
 setMode(ls('ftm')==='focus');
-if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
+/* ── звук: фоновая музыка и щелчок; включаются кнопкой «Войти» ── */
+var SND=__SND__,entered=false,sndOn=ls('ftsnd')!=='off',lastClk=0;
+function mkAudio(src,vol,loop){if(!src)return null;try{var a=new Audio(src);a.preload='auto';a.volume=vol;a.loop=!!loop;return a;}catch(e){return null;}}
+var bgm=mkAudio(SND.bg,0.35,true),clk=mkAudio(SND.click,0.8,false);
+function playBg(){if(!bgm||!sndOn||!entered||document.hidden)return;try{var p=bgm.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
+function click(){if(!clk||!sndOn)return;var n=Date.now();if(n-lastClk<120)return;lastClk=n;
+  try{clk.currentTime=0;var p=clk.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
+function sndUi(){var b=$('snd');b.classList.toggle('off',!sndOn);b.title=sndOn?'Звук: выключить':'Звук: включить';}
+$('snd').onclick=function(){sndOn=!sndOn;ls('ftsnd',sndOn?'on':'off');sndUi();if(sndOn){playBg();}else if(bgm){bgm.pause();}};
+if(!bgm&&!clk)$('snd').style.display='none';
+sndUi();
+document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest&&t.closest('button,.chip,.it,a,#bn'))click();},true);
+document.addEventListener('visibilitychange',function(){if(document.hidden){if(bgm)bgm.pause();}else playBg();});
+$('introSub').textContent=META.title||'Семейное древо';
+function enter(){if(entered)return;entered=true;$('intro').classList.add('gone');playBg();
+  if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
+  setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
+$('enter').onclick=enter;
+try{$('enter').focus();}catch(e){}
 })();
 """
+
+
+ASSETS = Path(__file__).with_name("assets")
+SOUND_FILES = {"bg": ("granny_menu.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
+
+
+@functools.lru_cache(maxsize=1)
+def sounds():
+    """Звуки страницы как data:-ссылки (страница остаётся одним файлом). Нет файла — звука нет, страница работает."""
+    out = {}
+    for key, (name, mime) in SOUND_FILES.items():
+        try:
+            out[key] = "data:%s;base64,%s" % (mime, base64.b64encode((ASSETS / name).read_bytes()).decode("ascii"))
+        except OSError:
+            out[key] = ""
+    return out
 
 
 def _json_for_script(data):
@@ -685,7 +740,8 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None):
     themes оставлен ради совместимости со старым вызовом: оформление одно, цвета лежат в CSS.
     meta — сведения для шапки и легенды (family_image кладёт их в SvgCanvas.meta).
     """
-    js = PAGE_JS.replace("__META__", _json_for_script(meta or {}))
+    # сначала звуки (в base64 нет «__»), потом сведения о людях: имена не должны подменяться как метки
+    js = PAGE_JS.replace("__SND__", _json_for_script(sounds())).replace("__META__", _json_for_script(meta or {}))
     parts = {"TITLE": title, "CSS": PAGE_CSS, "SVG": svg_markup, "UI": PAGE_UI, "SVGJS": svg_js, "JS": js}
     # один проход: имена людей внутри svg_markup не должны подменяться как шаблонные метки
     return re.sub(r"__(TITLE|CSS|SVG|UI|SVGJS|JS)__", lambda m: parts[m.group(1)], PAGE_TEMPLATE)
