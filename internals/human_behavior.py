@@ -25,23 +25,23 @@ def _peer_id(entity):
         return getattr(entity, "id", None)
 
 # Баланс «бот / человек»: быстро, но не мгновенно и не одинаково.
-BASE_DELAY = 0.35          # минимальная пауза перед печатью
-DELAY_PER_CHAR = 0.012     # +1.2 сек на каждые 100 символов
-MIN_DELAY = 0.5
-MAX_DELAY = 2.2
+BASE_DELAY = 0.8          # минимальная пауза перед печатью
+DELAY_PER_CHAR = 0.03
+MIN_DELAY = 1.2
+MAX_DELAY = 5.0
 NORMAL_MIN_DELAY = MIN_DELAY  # для самотеста
 NORMAL_MAX_DELAY = MAX_DELAY
 FAST_DELAY = 0.3
 DELAY_JITTER = (0.75, 1.35)  # разброс, чтобы паузы не повторялись
 
 # «Заметил сообщение»: пауза до появления «печатает…» (индикатора ещё нет).
-THINK_DELAY = (0.25, 0.9)
+THINK_DELAY = (0.6, 2.0)
 THINK_LONG_CHANCE = 0.1     # изредка человек отвлёкся и отвечает позже
 THINK_LONG_EXTRA = (0.8, 1.8)
 FAST_THINK = (0.05, 0.2)
 
 # Пауза между сообщениями в одном чате случайная, а не ровно секунда.
-MIN_GAP_PER_CHAT = 1.0
+MIN_GAP_PER_CHAT = 2.0
 GAP_JITTER = (1.0, 2.2)     # во сколько раз пауза может вырасти
 # Не больше стольких сообщений в минуту на чат (лимит Telegram ~20/мин): без FloodWait.
 MAX_PER_MINUTE = 15
