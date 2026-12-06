@@ -542,11 +542,49 @@ def end_marriage(db, chat_id, user_id):
     return partner
 
 
+def generations_from(db, chat_id, start, parents=None):
+    """{участник: поколение относительно start} по родству и бракам (в том числе бывшим).
+
+    Родители на поколение выше (-1), дети ниже (+1), супруги в том же ряду.
+    Берутся только те, кто связан с start семейными связями.
+    """
+    if parents is None:
+        parents = load_parents(db, chat_id)
+    links = {}
+
+    def link(a, b, shift):
+        links.setdefault(a, []).append((b, shift))
+        links.setdefault(b, []).append((a, -shift))
+
+    for child, plist in parents.items():
+        for parent in plist:
+            link(child, parent, -1)
+    for table in ("marriages", "marriage_history"):
+        for row in db.execute(
+            f"SELECT user_a, user_b FROM {table} WHERE chat_id=?", (chat_id,)
+        ):
+            link(row["user_a"], row["user_b"], 0)
+    level = {start: 0}
+    queue = [start]
+    while queue:
+        person = queue.pop()
+        for other, shift in links.get(person, ()):
+            if other not in level:
+                level[other] = level[person] + shift
+                queue.append(other)
+    return level
+
+
 def adopt_error(db, chat_id, p1, p2, child):
     """Почему усыновление невозможно (текст) или None, если можно."""
     if child in (p1, p2):
         return "Усыновить самого себя или супруга нельзя."
     parents = load_parents(db, chat_id)
+    if child in ancestors(parents, p1) or child in ancestors(parents, p2):
+        return "Нельзя усыновить собственного предка."
+    for parent in (p1, p2):
+        if generations_from(db, chat_id, parent, parents).get(child, 0) < 0:
+            return "Нельзя усыновить представителя старшего поколения."
     existing = parents.get(child, set())
     spouse = spouse_of(db, chat_id, child)
     if spouse and existing:
@@ -562,8 +600,6 @@ def adopt_error(db, chat_id, p1, p2, child):
         main_now = len(existing) - step_now
         if main_now > MAX_PARENTS or step_now + 1 > MAX_STEP_PARENTS:
             return "У этого участника уже максимум родителей."
-    if child in ancestors(parents, p1) or child in ancestors(parents, p2):
-        return "Нельзя усыновить собственного предка."
     if ever_married(db, chat_id, p1, child) or ever_married(db, chat_id, p2, child):
         return "Нельзя усыновить бывшего супруга или супругу."
     if spouse:
