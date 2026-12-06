@@ -1063,6 +1063,10 @@ def _guard_sends(c):
 
 _guard_sends(client)
 
+# TREE_SHORTENER
+from tree_shortener import install as _install_tree_shortener
+_install_tree_shortener(client)
+
 
 async def main():
     global OWNER_ID, START_TIME
