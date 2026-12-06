@@ -107,8 +107,8 @@ RESTRICTED_COMMANDS = {
 # Команды, ответы которых идут без реплая на сообщение вызвавшего.
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
-# Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/antispam")
+# Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/antispam")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}

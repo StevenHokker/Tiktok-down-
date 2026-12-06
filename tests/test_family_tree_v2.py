@@ -326,5 +326,86 @@ class TextTree(Base):
         self.assertIn("Антвор 💔 Я", chat)
 
 
+class Unadopt(Base):
+    def setUp(self):
+        super().setUp()
+        with m.session() as db:
+            for uid, name in ((1, "Мама"), (2, "Папа"), (5, "Брат"), (6, "Сестра"), (7, "Внук")):
+                m.remember(db, CHAT, uid, name)
+            m.create_marriage(db, CHAT, 1, 2, False)
+            m.create_adoption(db, CHAT, 1, 2, 5)
+            m.create_adoption(db, CHAT, 1, 2, 6)
+            m.create_marriage(db, CHAT, 5, 6, True)          # брат и сестра: кровосмешение
+            m.create_adoption(db, CHAT, 5, 6, 7)
+
+    def test_parents_removed_marriage_stays_and_incest_flag_rewritten(self):
+        with m.session() as db:
+            self.assertEqual(m.remove_parents(db, CHAT, 6), [1, 2])
+            self.assertEqual(m.refresh_incest_flags(db, CHAT), [(5, 6)])
+            self.assertEqual(m.spouse_of(db, CHAT, 5), (6, False))      # брак остался, уже не инцест
+            self.assertNotIn(6, m.load_parents(db, CHAT))
+            self.assertEqual(m.load_parents(db, CHAT)[5], {1, 2})       # у брата родители на месте
+            self.assertEqual(m.load_parents(db, CHAT)[7], {5, 6})       # свои дети остаются
+
+    def test_incest_stays_when_relation_remains(self):
+        with m.session() as db:
+            m.end_marriage(db, CHAT, 5)
+            m.end_marriage(db, CHAT, 1)
+            m.create_marriage(db, CHAT, 1, 5, True)                    # мать и сын
+            m.remove_parents(db, CHAT, 6)
+            self.assertEqual(m.refresh_incest_flags(db, CHAT), [])
+            self.assertEqual(m.spouse_of(db, CHAT, 1), (5, True))
+
+    def test_step_kinds_are_removed_too(self):
+        with m.session() as db:
+            m.create_marriage(db, CHAT, 5, 9, False)
+            m.create_adoption(db, CHAT, 5, 9, 6)                       # приёмный у 6: 9 (если пара подходит)
+            m.remove_parents(db, CHAT, 6)
+            self.assertEqual(m.load_parent_kinds(db, CHAT), {})
+
+    def test_command_is_owner_only(self):
+        source = (_stubs.ROOT / "main.py").read_text(encoding="utf-8")
+        owner_line = next(x for x in source.splitlines() if x.startswith("OWNER_ONLY_COMMANDS"))
+        self.assertIn('"/разусыновить"', owner_line)
+
+
+class UnadoptCommand(Base):
+    def setUp(self):
+        super().setUp()
+        self.users = {i: make_user(i, f"U{i}") for i in (1, 2, 5, 6)}
+        self.bot = FakeClient(self.users)
+        m.register_marriage(self.bot)
+        with m.session() as db:
+            for uid in self.users:
+                m.remember(db, CHAT, uid, f"U{uid}")
+            m.create_marriage(db, CHAT, 1, 2, False)
+            m.create_adoption(db, CHAT, 1, 2, 5)
+            m.create_adoption(db, CHAT, 1, 2, 6)
+            m.create_marriage(db, CHAT, 5, 6, True)
+
+    def run_cmd(self, out, target=6):
+        ev = FakeEvent(self.bot, self.users[1], self.users[target], out=out)
+        asyncio.run(self.bot.handlers["force_unadopt"](ev))
+
+    def test_only_creator_can_use_it(self):
+        self.run_cmd(out=False)
+        self.assertEqual(self.bot.sent, [])
+        with m.session() as db:
+            self.assertEqual(m.load_parents(db, CHAT)[6], {1, 2})
+
+    def test_creator_unadopts_and_incest_is_rewritten(self):
+        self.run_cmd(out=True)
+        self.assertEqual(len(self.bot.sent), 1)
+        self.assertIn("разусыновл", self.bot.sent[0])
+        self.assertIn("больше не считается кровосмесительным", self.bot.sent[0])
+        with m.session() as db:
+            self.assertNotIn(6, m.load_parents(db, CHAT))
+            self.assertEqual(m.spouse_of(db, CHAT, 5), (6, False))
+
+    def test_no_parents_nothing_to_do(self):
+        self.run_cmd(out=True, target=1)
+        self.assertIn("нет родителей", self.bot.sent[0])
+
+
 if __name__ == "__main__":
     unittest.main()

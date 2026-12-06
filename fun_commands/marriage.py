@@ -6,6 +6,7 @@
   /да, /нет          ответ на предложение
   /развод            расторгнуть брак (достаточно желания одного)
   /усыновить [@user] супружеская пара усыновляет участника (нужно согласие только усыновляемого)
+  /разусыновить      только создатель: снять с участника всех родителей (брак остаётся)
   /семья [@user]     семейное древо
   /родословная       общее древо чата: все семьи на одной картинке
   /браки             список всех браков чата: дата и срок в днях/часах
@@ -638,6 +639,38 @@ def create_adoption(db, chat_id, p1, p2, child):
         (chat_id, child, now),
     )
     return True
+
+
+def remove_parents(db, chat_id, child):
+    """Разусыновление: убирает у участника всех родителей (основных и приёмных).
+
+    Возвращает список id бывших родителей. Браки, дети самого участника и история не трогаются.
+    """
+    old = sorted(load_parents(db, chat_id).get(child, ()))
+    db.execute("DELETE FROM parents WHERE chat_id=? AND child_id=?", (chat_id, child))
+    db.execute("DELETE FROM parent_kinds WHERE chat_id=? AND child_id=?", (chat_id, child))
+    return old
+
+
+def refresh_incest_flags(db, chat_id):
+    """Брак, который без этих родственных связей уже не кровосмесительный, переписывается в обычный.
+
+    Смотрит все браки чата с пометкой о кровосмешении (родство могло оборваться и у других людей).
+    Возвращает список (user_a, user_b) переписанных браков. Обратного не делает: обычные браки
+    кровосмесительными не становятся.
+    """
+    parents = load_parents(db, chat_id)
+    fixed = []
+    for row in db.execute(
+        "SELECT user_a, user_b FROM marriages WHERE chat_id=? AND incest=1", (chat_id,)
+    ).fetchall():
+        if not relation(parents, row["user_a"], row["user_b"]):
+            db.execute(
+                "UPDATE marriages SET incest=0 WHERE chat_id=? AND user_a=? AND user_b=?",
+                (chat_id, row["user_a"], row["user_b"]),
+            )
+            fixed.append((row["user_a"], row["user_b"]))
+    return fixed
 
 
 # ═══════════ Приют (добровольное сиротство) ═══════════
@@ -2585,5 +2618,47 @@ def register_marriage(client):
         drop_related(chat, {a, partner})
 
         await say(event, f"👑 Указом создателя брак {ma} и {mb} расторгнут.")
+
+    @client.on(events.NewMessage(
+        pattern=r"^/разусыновить(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def force_unadopt(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        users = await pick_users(event, event.pattern_match.groups())
+        if users is None:
+            return
+        if len(users) != 1:
+            await say(
+                event,
+                "👑 Укажи одного участника: ответом на сообщение или @username.\n"
+                "/разусыновить @user",
+            )
+            return
+
+        chat = event.chat_id
+        child = users[0].id
+        with session() as db:
+            remember(db, chat, child, user_name(users[0]))
+            mc = mention(db, chat, child)
+            if not load_parents(db, chat).get(child):
+                await say(event, f"👑 У {plain(db, chat, child)} нет родителей, разусыновлять нечего.")
+                return
+            _begin_write(db)
+            old = remove_parents(db, chat, child)
+            fixed = refresh_incest_flags(db, chat)
+            old_names = ", ".join(plain(db, chat, x) for x in old)
+            fixed_names = [
+                f"{plain(db, chat, a)} и {plain(db, chat, b)}" for a, b in fixed
+            ]
+        drop_related(chat, {child})
+
+        text = f"👑 Указом создателя {mc} разусыновлён(а): родители убраны ({old_names})."
+        if fixed_names:
+            text += (
+                "\n💍 Брак больше не считается кровосмесительным: "
+                + "; ".join(fixed_names) + "."
+            )
+        await say(event, text)
 
     log.info("Модуль браков загружен")
