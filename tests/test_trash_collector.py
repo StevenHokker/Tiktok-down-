@@ -1,0 +1,254 @@
+import os
+import shutil
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+from internals import download_naming as dn
+from tools import trash_collector as tc
+
+HOUR = 3600
+DAY = 86400
+
+
+def touch(path, size=1, age_s=0, now=None):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * size)
+    t = (now or time.time()) - age_s
+    os.utime(path, (t, t))
+    return path
+
+
+def args(*extra):
+    return tc.build_parser().parse_args(["--no-git", "--no-system", *extra])
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
+        self.now = time.time()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def scan(self, cfg=None):
+        return tc.scan(self.root, self.now, cfg)
+
+    def cats(self, cfg=None):
+        return {(i.cat, i.path.name, i.action) for i in self.scan(cfg)}
+
+    def run_main(self, *extra):
+        out = StringIO()
+        a = args(*extra)
+        with redirect_stdout(out):
+            tc.run(self.root, a)
+        return out.getvalue()
+
+
+class ScanTests(Base):
+    def test_pycache_and_old_temp_found_fresh_temp_kept(self):
+        touch(self.root / "pkg" / "__pycache__" / "a.pyc", 10)
+        touch(self.root / "old.swp", age_s=2 * DAY)
+        touch(self.root / "fresh.swp", age_s=60)
+        found = self.cats()
+        self.assertIn(("pycache", "__pycache__", "rm"), found)
+        self.assertIn(("temp", "old.swp", "rm"), found)
+        self.assertFalse(any(n == "fresh.swp" for _c, n, _a in found))
+
+    def test_skips_venv_git_and_node_modules(self):
+        for d in ("venv", ".venv", "node_modules", ".git", "auto_backups"):
+            touch(self.root / d / "__pycache__" / "x.pyc", 10)
+            touch(self.root / d / "x.swp", age_s=3 * DAY)
+        self.assertEqual(self.scan(), [])
+
+    def test_downloads_by_age_and_temp_dirs(self):
+        d = self.root / "downloads"
+        name = dn.OUTTMPL_NAME % {"id": "7312345678901234567", "epoch": 1733650000, "ext": "mp4"}
+        self.assertRegex(name, dn.FILE_RE)
+        touch(d / name, age_s=7 * HOUR)
+        touch(d / "7312345678901234568_1733650001.mp4", age_s=HOUR)
+        touch(d / "7312345678901234569_1733650002.mp4.part", age_s=2 * HOUR)
+        touch(d / "notes.txt", age_s=9 * DAY)
+        touch(d / (dn.YOUTUBE_TMP_PREFIX + "abc") / "v.mp4", age_s=2 * HOUR, now=self.now)
+        touch(d / (dn.TIKTOK_PHOTOS_TMP_PREFIX + "fresh") / "p.jpg", age_s=60)
+        found = {i.path.name for i in self.scan() if i.cat == "downloads"}
+        self.assertEqual(found, {name, "7312345678901234569_1733650002.mp4.part",
+                                 dn.YOUTUBE_TMP_PREFIX + "abc"})
+
+    def test_downloads_thresholds_from_config(self):
+        (self.root / "config.py").write_text("DOWNLOAD_DIR = 'dl'\nTRASH_DL_HOURS = 1  # час\n")
+        touch(self.root / "dl" / "7312345678901234567_1733650000.mp4", age_s=2 * HOUR)
+        cfg = tc.make_cfg(self.root, args())
+        self.assertEqual(cfg.dl_h, 1)
+        self.assertEqual(len(self.scan(cfg)), 1)
+        # флаг важнее config.py
+        cfg = tc.make_cfg(self.root, args("--dl-hours", "5"))
+        self.assertEqual(cfg.dl_h, 5)
+        self.assertEqual(self.scan(cfg), [])
+
+    def test_downloads_dir_outside_project_ignored(self):
+        (self.root / "config.py").write_text("DOWNLOAD_DIR = '/sdcard/dl'\n")
+        self.assertIsNone(tc.downloads_dir(self.root))
+
+
+class BackupTests(Base):
+    def make(self):
+        touch(self.root / "m.py.bak_roles", 5, age_s=30 * DAY)
+        touch(self.root / "m.py.bak2", 5, age_s=1 * DAY)
+        touch(self.root / "config.py.bak", 5, age_s=90 * DAY)
+        touch(self.root / "bot.db.bak", 5, age_s=90 * DAY)
+        touch(self.root / "x.session.bak", 5, age_s=90 * DAY)
+
+    def test_default_is_report_only(self):
+        self.make()
+        bak = {(i.path.name, i.action) for i in self.scan() if i.cat == "bak"}
+        self.assertEqual(bak, {("m.py.bak_roles", "keep"), ("m.py.bak2", "keep")})
+
+    def test_old_baks_go_to_trash_when_asked(self):
+        self.make()
+        cfg = tc.Cfg(bak_days=14)
+        bak = {(i.path.name, i.action) for i in self.scan(cfg) if i.cat == "bak"}
+        self.assertEqual(bak, {("m.py.bak_roles", "mv"), ("m.py.bak2", "keep")})
+
+    def test_run_never_touches_kept_baks(self):
+        self.make()
+        out = self.run_main()
+        self.assertIn("не трогаю", out)
+        self.assertTrue((self.root / "m.py.bak_roles").exists())
+
+
+class TrashTests(Base):
+    def legacy(self):
+        touch(self.root / "randomizer_state.json", 10)
+        touch(self.root / "randomizer_state.sqlite3", 70 * 1024)
+
+    def test_legacy_goes_to_trash_and_can_be_restored(self):
+        self.legacy()
+        self.run_main()
+        self.assertFalse((self.root / "randomizer_state.json").exists())
+        moved = list((self.root / tc.TRASH_DIR).glob("*/randomizer_state.json"))
+        self.assertEqual(len(moved), 1)
+        shutil.move(str(moved[0]), str(self.root / "randomizer_state.json"))
+        self.assertTrue((self.root / "randomizer_state.json").exists())
+
+    def test_hard_deletes_immediately(self):
+        self.legacy()
+        self.run_main("--hard")
+        self.assertFalse((self.root / "randomizer_state.json").exists())
+        self.assertFalse((self.root / tc.TRASH_DIR).exists())
+
+    def test_dry_changes_nothing(self):
+        self.legacy()
+        touch(self.root / "p" / "__pycache__" / "a.pyc", 10)
+        out = self.run_main("--dry")
+        self.assertIn("найдено", out.lower())
+        self.assertTrue((self.root / "randomizer_state.json").exists())
+        self.assertTrue((self.root / "p" / "__pycache__").exists())
+        self.assertFalse((self.root / tc.TRASH_DIR).exists())
+
+    def test_purge_removes_only_old_batches(self):
+        base = self.root / tc.TRASH_DIR
+        old = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.now - 72 * HOUR))
+        new = time.strftime("%Y%m%d-%H%M%S", time.localtime(self.now - 1 * HOUR))
+        touch(base / old / "a.txt", 5)
+        touch(base / new / "b.txt", 5)
+        touch(base / "not-a-batch" / "c.txt", 5)
+        n, size = tc.purge_trash(self.root, self.now, 48)
+        self.assertEqual((n, size), (1, 5))
+        self.assertFalse((base / old).exists())
+        self.assertTrue((base / new).exists())
+        self.assertTrue((base / "not-a-batch").exists())
+
+    def test_trash_itself_is_not_scanned(self):
+        touch(self.root / tc.TRASH_DIR / "20200101-000000" / "__pycache__" / "a.pyc", 3)
+        self.assertEqual(self.scan(), [])
+
+
+class LogTests(Base):
+    def log(self, size=200, age_s=3600, name="bot.log"):
+        p = touch(self.root / name, 0)
+        p.write_bytes(b"".join(b"line %04d\n" % i for i in range(size // 10)))
+        t = self.now - age_s
+        os.utime(p, (t, t))
+        return p
+
+    def test_big_log_is_trimmed_to_tail_on_line_boundary(self):
+        p = self.log(1000)
+        with mock.patch.object(tc, "open_mode", return_value=None):
+            self.assertTrue(tc.trim_log(p, log_max=500, log_keep=200, now=self.now))
+        data = p.read_bytes()
+        self.assertLessEqual(len(data), 200)
+        self.assertTrue(data.startswith(b"line "))
+        self.assertTrue(data.endswith(b"line 0099\n"))
+
+    def test_plain_writer_is_left_alone(self):
+        p = self.log(1000)
+        before = p.read_bytes()
+        with mock.patch.object(tc, "open_mode", return_value="plain"):
+            self.assertFalse(tc.trim_log(p, log_max=500, log_keep=200, now=self.now))
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_unknown_writer_only_idle_logs_are_trimmed(self):
+        busy = self.log(1000, age_s=10, name="busy.log")
+        idle = self.log(1000, age_s=tc.LOG_IDLE_S + 60, name="idle.log")
+        with mock.patch.object(tc, "open_mode", return_value="unknown"):
+            self.assertFalse(tc.trim_log(busy, 500, 200, self.now))
+            self.assertTrue(tc.trim_log(idle, 500, 200, self.now))
+
+    def test_open_mode_unknown_when_proc_unreadable(self):
+        p = self.log(10)
+        with mock.patch.object(tc.os, "listdir") as ls:
+            def fake(path):
+                if path == "/proc":
+                    return ["123", "456"]
+                raise PermissionError(path)
+            ls.side_effect = fake
+            self.assertEqual(tc.open_mode(p), "unknown")
+
+
+class RuntimeTests(Base):
+    def test_watch_survives_pass_errors(self):
+        a = args("--watch", "1")
+        with mock.patch.object(tc, "run", side_effect=[RuntimeError("boom"), None]) as r, \
+                mock.patch.object(tc.time, "sleep", side_effect=[None, KeyboardInterrupt]), \
+                mock.patch("sys.stderr", new=StringIO()) as err:
+            tc.loop(self.root, a, tc.Cfg())
+        self.assertEqual(r.call_count, 2)
+        self.assertIn("boom", err.getvalue())
+
+    def test_single_pass_still_raises(self):
+        with mock.patch.object(tc, "run", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                tc.loop(self.root, args(), tc.Cfg())
+
+    @unittest.skipUnless(hasattr(os, "fork"), "нужен POSIX")
+    def test_second_instance_is_refused(self):
+        first = tc.acquire_lock(self.root)
+        try:
+            with self.assertRaises(BlockingIOError):
+                tc.acquire_lock(self.root)
+        finally:
+            first.close()
+        tc.acquire_lock(self.root).close()  # после освобождения снова можно
+
+    def test_git_gc_not_more_than_once_a_day(self):
+        git = self.root / ".git"
+        git.mkdir()
+        self.assertTrue(tc.gc_due(self.root, self.now))
+        touch(git / tc.GC_MARK, 0, age_s=2 * HOUR, now=self.now)
+        self.assertFalse(tc.gc_due(self.root, self.now))
+        touch(git / tc.GC_MARK, 0, age_s=30 * HOUR, now=self.now)
+        self.assertTrue(tc.gc_due(self.root, self.now))
+
+    def test_clean_project_prints_nothing_when_quiet(self):
+        self.assertEqual(self.run_main("-q"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

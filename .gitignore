@@ -98,3 +98,7 @@ __pycache__/
 *.mp4
 *.bak_*
 *.bak[0-9]
+
+# ===== Мусоросборник =====
+.trash/
+.trash_collector.lock

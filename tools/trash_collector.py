@@ -6,9 +6,19 @@
   python trash_collector.py --dry        только показать, что найдено
   python trash_collector.py --watch 360  работать в цикле, проверка раз в 360 минут
   python trash_collector.py -v           подробный список
+  python trash_collector.py --bak-days 14  убирать ручные .bak-файлы старше 14 дней
+  python trash_collector.py --hard       удалять сразу, без корзины .trash/
+
+Спорное (старый randomizer_state.json, случайный файл `e`, старые .bak) не удаляется
+сразу, а переносится в .trash/<дата-время>/ и лежит там 48 часов.
+
+Пороги можно задать флагами (--dl-hours, --tmp-hours, --log-max-mb, --bak-days,
+--trash-hours) или в config.py: TRASH_DL_HOURS, TRASH_TMP_HOURS, TRASH_LOG_MAX_MB,
+TRASH_BAK_DAYS, TRASH_KEEP_HOURS. Приоритет: флаг > config.py > значение по умолчанию.
 
 Не трогает: .git, config.py, cookies.txt, *.session*, рабочие базы (*.db, *.sqlite*),
-исходники. Бэкапы не трогает совсем: их делает auto_backup.py.
+исходники, auto_backups/ (их делает auto_backup.py). Ручные .bak-файлы исходников
+по умолчанию только показывает.
 """
 import argparse
 import os
@@ -20,16 +30,43 @@ import time
 from collections import namedtuple
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # сам сборщик не должен плодить кэш, который потом чистит
+
+try:  # единые правила имён загрузок: internals/download_naming.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from internals.download_naming import FILE_RE as DL_FILE
+    from internals.download_naming import TEMP_DIR_PREFIXES
+except ImportError:  # запуск на чужом проекте: запасные значения
+    DL_FILE = re.compile(r"^\d{6,}_\d{9,}\.[A-Za-z0-9]+(\.(part|ytdl|temp))?$")
+    TEMP_DIR_PREFIXES = ("youtube_", "tiktok_photos_")
+
 DL_H = 6                 # файлы в downloads старше этого - мусор
 TMP_H = 1                # недокачанное и временные папки загрузок
 LOG_MAX = 5 * 1024 * 1024    # лог больше этого размера обрезается
 LOG_KEEP = 512 * 1024        # ...до последних N байт
+LOG_IDLE_S = 300         # если нельзя узнать, кто пишет в лог: трогаем только простаивающий
 GIT_LOOSE = 1000         # столько "рассыпанных" объектов git - пора паковать
+GIT_GC_MIN_H = 24        # git gc не чаще раза в сутки
+TRASH_KEEP_H = 48        # сколько часов лежит содержимое .trash/
 
 TEMP_H = 24             # временные файлы моложе этого не трогаем (их может держать редактор)
 TEMP_END = re.compile(r"(\.(swp|swo|tmp)|~)$", re.I)
-DL_FILE = re.compile(r"^\d{6,}_\d{9,}\.[A-Za-z0-9]+(\.(part|ytdl|temp))?$")
-DL_TMP_DIR = re.compile(r"^(youtube_|tiktok_photos_)")
+
+# Ручные бэкапы исходников: foo.py.bak, foo.py.bak2, foo.py.bak_roles ...
+# Только для текстовых исходников: базы, конфиги и сессии сюда не попадают.
+BAK_RE = re.compile(r"\.(py|html|js|css|json|md|txt|sh)\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
+
+# Бэкапы секретов и сессий не трогаем никогда, даже если они похожи на исходники.
+SENSITIVE_RE = re.compile(r"config|cookie|session|secret|token|credential|\.env|\.key|\.pem", re.I)
+
+TRASH_DIR = ".trash"
+TRASH_STAMP = re.compile(r"^\d{8}-\d{6}$")
+LOCK_NAME = ".trash_collector.lock"
+GC_MARK = "trash_collector_last_gc"
+
+# Эти папки не обходим вообще: там нечего чистить, а обход на телефоне долгий.
+SKIP_DIRS = {".git", "auto_backups", TRASH_DIR, "venv", ".venv", "node_modules",
+             "site-packages", ".tox", ".mypy_cache"}
 
 LABELS = {
     "pycache": "кэш Python",
@@ -38,10 +75,31 @@ LABELS = {
     "downloads": "старые загрузки",
     "legacy": "устаревшие данные",
     "stray": "случайный мусор",
+    "bak": "ручные .bak",
     "termux-cache": "кэши Termux",
 }
 
+# action: rm - удалить, mv - в корзину .trash/, trim - обрезать лог, keep - только показать
 Item = namedtuple("Item", "cat path size action", defaults=("rm",))
+Ctx = namedtuple("Ctx", "root stamp cfg now")
+
+
+class Cfg:
+    """Пороги очистки. По умолчанию - константы модуля."""
+
+    def __init__(self, dl_h=DL_H, tmp_h=TMP_H, log_max=LOG_MAX, log_keep=LOG_KEEP,
+                 bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False):
+        self.dl_h = dl_h
+        self.tmp_h = tmp_h
+        self.log_max = log_max
+        self.log_keep = min(log_keep, max(1, log_max // 2))
+        self.bak_days = bak_days        # 0 - .bak-файлы только показывать
+        self.trash_keep_h = trash_keep_h
+        self.hard = hard                # True - без корзины
+
+
+def stamp_now():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def fmt(n):
@@ -83,15 +141,44 @@ def tree_mtime(path):
     return newest or os.lstat(path).st_mtime
 
 
+def config_text(root):
+    try:
+        return (root / "config.py").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def config_number(root, name):
+    """Число из строки `NAME = 12` в config.py (без импорта config.py) или None."""
+    m = re.search(rf"^\s*{re.escape(name)}\s*=\s*(\d+(?:\.\d+)?)\s*(?:#.*)?$",
+                  config_text(root), re.M)
+    return float(m.group(1)) if m else None
+
+
+def make_cfg(root, args):
+    def pick(cli, name, default):
+        if cli is not None:
+            return cli
+        value = config_number(root, name)
+        return default if value is None else value
+
+    return Cfg(
+        dl_h=pick(getattr(args, "dl_hours", None), "TRASH_DL_HOURS", DL_H),
+        tmp_h=pick(getattr(args, "tmp_hours", None), "TRASH_TMP_HOURS", TMP_H),
+        log_max=int(pick(getattr(args, "log_max_mb", None), "TRASH_LOG_MAX_MB",
+                         LOG_MAX / 1048576) * 1048576),
+        bak_days=pick(getattr(args, "bak_days", None), "TRASH_BAK_DAYS", 0),
+        trash_keep_h=pick(getattr(args, "trash_hours", None), "TRASH_KEEP_HOURS",
+                          TRASH_KEEP_H),
+        hard=bool(getattr(args, "hard", False)),
+    )
+
+
 def downloads_dir(root):
     name = "downloads"
-    try:
-        text = (root / "config.py").read_text(encoding="utf-8")
-        m = re.search(r"""^\s*DOWNLOAD_DIR\s*=\s*["']([^"']+)["']""", text, re.M)
-        if m:
-            name = m.group(1)
-    except OSError:
-        pass
+    m = re.search(r"""^\s*DOWNLOAD_DIR\s*=\s*["']([^"']+)["']""", config_text(root), re.M)
+    if m:
+        name = m.group(1)
     path = (root / name).resolve()
     # Папку вне проекта (например, /sdcard) не трогаем никогда.
     return path if root in path.parents else None
@@ -106,7 +193,9 @@ def looks_like_less_dump(path):
     return "SUMMARY OF LESS COMMANDS" in re.sub(r".\x08", "", head)
 
 
-def scan(root, now):
+def scan(root, now, cfg=None):
+    cfg = cfg or Cfg()
+    soft = "rm" if cfg.hard else "mv"      # спорное уходит в корзину
     items = []
     dl = downloads_dir(root)
 
@@ -115,7 +204,7 @@ def scan(root, now):
         keep = []
         for d in dirs:
             p = cur / d
-            if d in (".git", "auto_backups") or p.is_symlink() or p == dl:
+            if d in SKIP_DIRS or p.is_symlink() or p == dl:
                 continue
             if d == "__pycache__":
                 items.append(Item("pycache", p, tree_size(p)))
@@ -137,15 +226,18 @@ def scan(root, now):
             elif TEMP_END.search(f):
                 if now - st.st_mtime >= TEMP_H * 3600:
                     items.append(Item("temp", p, st.st_size))
-            elif f.endswith((".log", ".jsonl")) and st.st_size > LOG_MAX:
-                items.append(Item("log", p, st.st_size - LOG_KEEP, "trim"))
+            elif BAK_RE.search(f) and not SENSITIVE_RE.search(f):
+                old = cfg.bak_days and now - st.st_mtime >= cfg.bak_days * 86400
+                items.append(Item("bak", p, st.st_size, soft if old else "keep"))
+            elif f.endswith((".log", ".jsonl")) and st.st_size > cfg.log_max:
+                items.append(Item("log", p, st.st_size - cfg.log_keep, "trim"))
             elif f == "randomizer_state.json":
                 # Старый JSON-формат: мусор, если рядом уже есть заполненная sqlite-база.
                 db = cur / "randomizer_state.sqlite3"
                 if db.is_file() and db.stat().st_size > 64 * 1024:
-                    items.append(Item("legacy", p, st.st_size))
+                    items.append(Item("legacy", p, st.st_size, soft))
             elif cur == root and f == "e" and looks_like_less_dump(p):
-                items.append(Item("stray", p, st.st_size))
+                items.append(Item("stray", p, st.st_size, soft))
 
     if dl and dl.is_dir():
         for e in os.scandir(dl):
@@ -155,10 +247,10 @@ def scan(root, now):
             if e.is_file() and DL_FILE.match(e.name):
                 temp = e.name.endswith((".part", ".ytdl", ".temp"))
                 st = e.stat()
-                if now - st.st_mtime >= (TMP_H if temp else DL_H) * 3600:
+                if now - st.st_mtime >= (cfg.tmp_h if temp else cfg.dl_h) * 3600:
                     items.append(Item("downloads", p, st.st_size))
-            elif e.is_dir() and DL_TMP_DIR.match(e.name):
-                if now - tree_mtime(p) >= TMP_H * 3600:
+            elif e.is_dir() and e.name.startswith(TEMP_DIR_PREFIXES):
+                if now - tree_mtime(p) >= cfg.tmp_h * 3600:
                     items.append(Item("downloads", p, tree_size(p)))
     return items
 
@@ -188,18 +280,27 @@ def termux_items():
 
 
 def open_mode(path):
-    """None - файл никем не открыт; 'append' - открыт на дозапись; 'plain' - открыт иначе."""
+    """Кто держит файл открытым.
+
+    None      - никто;
+    'append'  - открыт на дозапись;
+    'plain'   - открыт иначе (писатель со своим смещением);
+    'unknown' - есть другие процессы, но их /proc/<pid>/fd не читаются
+                (так на новых Android), узнать нельзя.
+    """
     target, mode, me = str(path.resolve()), None, str(os.getpid())
     try:
         pids = [x for x in os.listdir("/proc") if x.isdigit() and x != me]
     except OSError:
         return None
+    readable = 0
     for pid in pids:
         fd_dir = f"/proc/{pid}/fd"
         try:
             fds = os.listdir(fd_dir)
         except OSError:
             continue
+        readable += 1
         for fd in fds:
             try:
                 if os.readlink(f"{fd_dir}/{fd}") != target:
@@ -211,19 +312,26 @@ def open_mode(path):
             if not flags & os.O_APPEND:
                 return "plain"
             mode = "append"
+    if mode is None and pids and not readable:
+        return "unknown"
     return mode
 
 
-def trim_log(path):
+def trim_log(path, log_max=LOG_MAX, log_keep=LOG_KEEP, now=None):
+    now = time.time() if now is None else now
+    mode = open_mode(path)
     # Писатель без O_APPEND держит своё смещение: после обрезки он дописал бы
     # файл с дырой из нулей, поэтому такой лог не трогаем.
-    if open_mode(path) == "plain":
+    if mode == "plain":
+        return False
+    # Не видим, кто пишет: обрезаем только лог, в который давно ничего не писали.
+    if mode == "unknown" and now - path.stat().st_mtime < LOG_IDLE_S:
         return False
     with open(path, "r+b") as f:
         size = f.seek(0, 2)
-        if size <= LOG_MAX:
+        if size <= log_max:
             return True
-        f.seek(size - LOG_KEEP)
+        f.seek(size - log_keep)
         data = f.read()
         cut = data.find(b"\n")
         data = data[cut + 1:] if cut >= 0 else data
@@ -243,13 +351,56 @@ def is_safe(path, bases):
             and any(b in real.parents for b in bases))
 
 
-def remove(item, bases):
+def to_trash(path, root, stamp):
+    """Переносит файл в root/.trash/<stamp>/<тот же относительный путь>."""
+    try:
+        dest = root / TRASH_DIR / stamp / path.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(path), str(dest))
+    except (OSError, ValueError, shutil.Error):
+        return False
+    return True
+
+
+def purge_trash(root, now, keep_h, dry=False):
+    """Удаляет из .trash/ партии старше keep_h часов. Возвращает (шт, байт)."""
+    base = root / TRASH_DIR
+    if base.is_symlink() or not base.is_dir():
+        return 0, 0
+    count = size = 0
+    for e in os.scandir(base):
+        if e.is_symlink() or not e.is_dir() or not TRASH_STAMP.match(e.name):
+            continue
+        try:
+            born = time.mktime(time.strptime(e.name, "%Y%m%d-%H%M%S"))
+        except (ValueError, OverflowError):
+            continue
+        if now - born < keep_h * 3600:
+            continue
+        s = tree_size(e.path)
+        try:
+            if not dry:
+                shutil.rmtree(e.path)
+        except OSError:
+            continue
+        count += 1
+        size += s
+    return count, size
+
+
+def remove(item, bases, ctx=None):
     p = item.path
     if not is_safe(p, bases):
         return False
     try:
         if item.action == "trim":
-            return trim_log(p)
+            cfg = ctx.cfg if ctx else Cfg()
+            now = ctx.now if ctx else None
+            return trim_log(p, cfg.log_max, cfg.log_keep, now)
+        if item.action == "mv":
+            return bool(ctx) and to_trash(p, ctx.root, ctx.stamp)
+        if item.action == "keep":
+            return True
         if p.is_dir() and not p.is_symlink():
             shutil.rmtree(p)
         else:
@@ -274,6 +425,14 @@ def git_loose(root):
         return None
 
 
+def gc_due(root, now):
+    """git gc не чаще раза в GIT_GC_MIN_H часов (метка - файл в .git)."""
+    try:
+        return now - (root / ".git" / GC_MARK).stat().st_mtime >= GIT_GC_MIN_H * 3600
+    except OSError:
+        return True
+
+
 def git_gc(root):
     if (root / ".git" / "index.lock").exists():
         return False
@@ -284,12 +443,19 @@ def git_gc(root):
             capture_output=True, text=True, timeout=900)
     except (OSError, subprocess.SubprocessError):
         return False
-    return r.returncode == 0
+    if r.returncode != 0:
+        return False
+    try:
+        (root / ".git" / GC_MARK).touch()
+    except OSError:
+        pass
+    return True
 
 
-def run(root, args):
+def run(root, args, cfg=None):
+    cfg = cfg or make_cfg(root, args)
     now = time.time()
-    items = scan(root, now)
+    items = scan(root, now, cfg)
     if args.system:
         items += termux_items()
 
@@ -298,43 +464,60 @@ def run(root, args):
     for it in items:
         groups.setdefault(it.cat, []).append(it)
 
+    purged_n, purged_size = purge_trash(root, now, cfg.trash_keep_h, dry=args.dry)
+
     loose = None if args.no_git else git_loose(root)
-    need_gc = loose is not None and loose >= GIT_LOOSE
+    need_gc = (loose is not None and loose >= GIT_LOOSE
+               and (args.dry or args.git_now or gc_due(root, now)))
     git_before = tree_size(root / ".git") if need_gc else 0
 
-    if not items and not need_gc:
+    if not items and not need_gc and not purged_n:
         if not args.quiet:
-            print("🧹 Мусора нет.")
+            print(f"🧹 {stamp_now()} Мусора нет.")
         return
 
+    ctx = Ctx(root, time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), cfg, now)
     word = "найдено" if args.dry else "убрано"
-    print(f"🧹 Мусоросборник ({'проверка' if args.dry else 'очистка'}): {root}")
+    print(f"🧹 Мусоросборник ({'проверка' if args.dry else 'очистка'}) "
+          f"{stamp_now()}: {root}")
 
-    total, failed = 0, 0
+    total, failed, moved = 0, 0, 0
     for cat, label in LABELS.items():
         group = groups.get(cat)
         if not group:
             continue
+        work = [it for it in group if it.action != "keep"]
+        kept = [it for it in group if it.action == "keep"]
         done = size = 0
-        for it in sorted(group, key=lambda x: str(x.path)):
-            ok = True if args.dry else remove(it, bases)
+        for it in sorted(work, key=lambda x: str(x.path)):
+            ok = True if args.dry else remove(it, bases, ctx)
             if ok:
                 done += 1
                 size += it.size
+                moved += it.action == "mv" and not args.dry
             else:
                 failed += 1
             if args.verbose:
-                try:
-                    shown = it.path.relative_to(root)
-                except ValueError:
-                    shown = it.path
+                shown = _shown(it.path, root)
                 mark = "·" if args.dry else ("✓" if ok else "✗")
                 print(f"   {mark} {shown} ({fmt(it.size)})")
-        total += size
-        print(f" {label:<18} {done:>4} шт  {fmt(size):>9}")
+        if work:
+            total += size
+            print(f" {label:<18} {done:>4} шт  {fmt(size):>9}")
+        if kept:
+            if args.verbose:
+                for it in sorted(kept, key=lambda x: str(x.path)):
+                    print(f"   ○ {_shown(it.path, root)} ({fmt(it.size)})")
+            print(f" {label:<18} {len(kept):>4} шт  {fmt(sum(i.size for i in kept)):>9}"
+                  "  не трогаю (--bak-days N - убирать старые)")
 
     print(f" {'-' * 34}")
     print(f" {word.capitalize()} всего: {fmt(total)}")
+    if moved:
+        print(f" В корзине {TRASH_DIR}/ (хранится {cfg.trash_keep_h:g} ч): {moved} шт")
+    if purged_n:
+        print(f" Корзина: {'будет очищено' if args.dry else 'очищено'} партий: "
+              f"{purged_n} ({fmt(purged_size)})")
     if failed:
         print(f" Пропущено (занято/защищено): {failed}")
 
@@ -351,7 +534,47 @@ def run(root, args):
                 print(" git: пропущено (репозиторий занят или gc не удался)")
 
 
-def main():
+def _shown(path, root):
+    try:
+        return path.relative_to(root)
+    except ValueError:
+        return path
+
+
+def acquire_lock(root):
+    """Блокировка от двойного запуска. BlockingIOError - уже запущен; None - не поддерживается."""
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    fh = open(root / LOCK_NAME, "a")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        raise BlockingIOError("уже запущен")
+    return fh
+
+
+def loop(root, args, cfg):
+    """Один проход или цикл --watch; ошибка прохода не убивает цикл."""
+    while True:
+        try:
+            run(root, args, cfg)
+        except Exception as e:  # noqa: BLE001 - цикл должен жить
+            if not args.watch:
+                raise
+            print(f"⚠️ {stamp_now()} ошибка прохода: {type(e).__name__}: {e}",
+                  file=sys.stderr, flush=True)
+        if not args.watch:
+            return
+        try:
+            time.sleep(max(1, args.watch) * 60)
+        except KeyboardInterrupt:
+            return
+
+
+def build_parser():
     ap = argparse.ArgumentParser(description="Мусоросборник проекта и Termux")
     ap.add_argument("--dry", action="store_true", help="только показать, что найдено")
     ap.add_argument("-v", "--verbose", action="store_true", help="список всех файлов")
@@ -360,21 +583,42 @@ def main():
     ap.add_argument("--no-system", dest="system", action="store_false",
                     help="не чистить кэши Termux (pip, npm, apt)")
     ap.add_argument("--no-git", action="store_true", help="не упаковывать .git")
+    ap.add_argument("--git-now", action="store_true",
+                    help="упаковать .git, даже если gc уже был за последние сутки")
+    ap.add_argument("--hard", action="store_true", help="удалять сразу, без корзины .trash/")
+    ap.add_argument("--dl-hours", type=float, metavar="Ч",
+                    help=f"возраст готовых загрузок, часов (по умолчанию {DL_H})")
+    ap.add_argument("--tmp-hours", type=float, metavar="Ч",
+                    help=f"возраст недокачанного и временных папок (по умолчанию {TMP_H})")
+    ap.add_argument("--log-max-mb", type=float, metavar="МБ",
+                    help=f"размер лога, после которого он обрезается (по умолчанию {LOG_MAX >> 20})")
+    ap.add_argument("--bak-days", type=float, metavar="ДНЕЙ",
+                    help="убирать ручные .bak-файлы старше N дней (по умолчанию только показ)")
+    ap.add_argument("--trash-hours", type=float, metavar="Ч",
+                    help=f"сколько хранить .trash/ (по умолчанию {TRASH_KEEP_H})")
     ap.add_argument("--root", type=Path, help="корень проекта (по умолчанию - папка выше скрипта)")
-    args = ap.parse_args()
+    return ap
+
+
+def main():
+    args = build_parser().parse_args()
 
     root = (args.root or Path(__file__).resolve().parent.parent).resolve()
     if not root.is_dir():
         sys.exit(f"Нет такой папки: {root}")
 
-    while True:
-        run(root, args)
-        if not args.watch:
-            break
+    cfg = make_cfg(root, args)
+    lock = None
+    if not args.dry:  # проверка ничего не меняет, ей блокировка не нужна
         try:
-            time.sleep(max(1, args.watch) * 60)
-        except KeyboardInterrupt:
-            break
+            lock = acquire_lock(root)
+        except BlockingIOError:
+            sys.exit("Мусоросборник уже запущен (--watch?). Для проверки используй --dry.")
+    try:
+        loop(root, args, cfg)
+    finally:
+        if lock:
+            lock.close()
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from telethon import events, errors
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 from administration.bot_logging import get_logger
+from internals.download_naming import YOUTUBE_TMP_PREFIX
 
 log = get_logger("youtube")
 
@@ -474,7 +475,7 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
     _validate(url, height)
 
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    directory = tempfile.mkdtemp(prefix="youtube_", dir=DOWNLOAD_DIR)
+    directory = tempfile.mkdtemp(prefix=YOUTUBE_TMP_PREFIX, dir=DOWNLOAD_DIR)
 
     # res считается по меньшей стороне: Shorts и ролики без точного
     # разрешения находятся. H.264/AAC в приоритете: играют везде.

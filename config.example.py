@@ -40,3 +40,11 @@ TREE_SEND_LINK = False
 # GITHUB_BRANCH = "gh-pages"        # ветка сайта
 # PAGES_BASE_URL = ""               # свой домен вместо https://владелец.github.io/репозиторий
 # PAGES_REFRESH_SEC = 30            # как часто проверять, изменилась ли семья
+
+
+# Мусоросборник (tools/trash_collector.py), необязательно; флаги командной строки важнее:
+# TRASH_DL_HOURS = 6        # возраст готовых загрузок, часов
+# TRASH_TMP_HOURS = 1       # возраст недокачанного и временных папок, часов
+# TRASH_LOG_MAX_MB = 5      # лог больше этого размера обрезается
+# TRASH_BAK_DAYS = 0        # убирать ручные .bak старше N дней (0 - только показывать)
+# TRASH_KEEP_HOURS = 48     # сколько хранить корзину .trash/
