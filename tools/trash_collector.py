@@ -8,13 +8,17 @@
   python trash_collector.py -v           подробный список
   python trash_collector.py --bak-days 14  убирать ручные .bak-файлы старше 14 дней
   python trash_collector.py --hard       удалять сразу, без корзины .trash/
+  python trash_collector.py --log-hours 12   в логах оставить только последние 12 часов
 
 Спорное (старый randomizer_state.json, случайный файл `e`, старые .bak) не удаляется
 сразу, а переносится в .trash/<дата-время>/ и лежит там 48 часов.
 
-Пороги можно задать флагами (--dl-hours, --tmp-hours, --log-max-mb, --bak-days,
---trash-hours) или в config.py: TRASH_DL_HOURS, TRASH_TMP_HOURS, TRASH_LOG_MAX_MB,
-TRASH_BAK_DAYS, TRASH_KEEP_HOURS. Приоритет: флаг > config.py > значение по умолчанию.
+Логи (*.log, *.jsonl): если в строках есть дата (2026-12-08 12:00:00 ...), всё, что старше
+последних 36 часов, обрезается. Если дат нет - лог больше 1,5 МБ обрезается до последних ~1 МБ.
+
+Пороги можно задать флагами (--dl-hours, --tmp-hours, --log-hours, --log-max-mb,
+--bak-days, --trash-hours) или в config.py: TRASH_DL_HOURS, TRASH_TMP_HOURS,
+TRASH_LOG_HOURS, TRASH_LOG_MAX_MB, TRASH_BAK_DAYS, TRASH_KEEP_HOURS. Приоритет: флаг > config.py > значение по умолчанию.
 
 Не трогает: .git, config.py, cookies.txt, *.session*, рабочие базы (*.db, *.sqlite*),
 исходники, auto_backups/ (их делает auto_backup.py). Ручные .bak-файлы исходников
@@ -42,14 +46,18 @@ except ImportError:  # запуск на чужом проекте: запасн
 
 DL_H = 6                 # файлы в downloads старше этого - мусор
 TMP_H = 1                # недокачанное и временные папки загрузок
-LOG_MAX = 5 * 1024 * 1024    # лог больше этого размера обрезается
-LOG_KEEP = 512 * 1024        # ...до последних N байт
+LOG_HOURS = 36           # в логах с датами оставляем только последние N часов
+LOG_MAX = int(1.5 * 1024 * 1024)   # лог БЕЗ дат больше этого размера обрезается
+LOG_KEEP = 1024 * 1024             # ...до последних N байт
 LOG_IDLE_S = 300         # если нельзя узнать, кто пишет в лог: трогаем только простаивающий
 GIT_LOOSE = 1000         # столько "рассыпанных" объектов git - пора паковать
 GIT_GC_MIN_H = 24        # git gc не чаще раза в сутки
 TRASH_KEEP_H = 48        # сколько часов лежит содержимое .trash/
 
 TEMP_H = 24             # временные файлы моложе этого не трогаем (их может держать редактор)
+# Начало строки лога: 2026-12-08 12:00:00 / 2026-12-08T12:00:00 / [2026-12-08 12:00:00]
+LOG_TS = re.compile(rb"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
+LOG_TS_PROBE = 50       # столько первых строк смотрим, прежде чем решить, что дат в логе нет
 TEMP_END = re.compile(r"(\.(swp|swo|tmp)|~)$", re.I)
 
 # Ручные бэкапы исходников: foo.py.bak, foo.py.bak2, foo.py.bak_roles ...
@@ -88,11 +96,12 @@ class Cfg:
     """Пороги очистки. По умолчанию - константы модуля."""
 
     def __init__(self, dl_h=DL_H, tmp_h=TMP_H, log_max=LOG_MAX, log_keep=LOG_KEEP,
-                 bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False):
+                 bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False, log_hours=LOG_HOURS):
         self.dl_h = dl_h
         self.tmp_h = tmp_h
         self.log_max = log_max
-        self.log_keep = min(log_keep, max(1, log_max // 2))
+        self.log_keep = min(log_keep, max(1, log_max * 3 // 4))
+        self.log_hours = log_hours      # 0 - по времени логи не обрезать
         self.bak_days = bak_days        # 0 - .bak-файлы только показывать
         self.trash_keep_h = trash_keep_h
         self.hard = hard                # True - без корзины
@@ -165,6 +174,7 @@ def make_cfg(root, args):
     return Cfg(
         dl_h=pick(getattr(args, "dl_hours", None), "TRASH_DL_HOURS", DL_H),
         tmp_h=pick(getattr(args, "tmp_hours", None), "TRASH_TMP_HOURS", TMP_H),
+        log_hours=pick(getattr(args, "log_hours", None), "TRASH_LOG_HOURS", LOG_HOURS),
         log_max=int(pick(getattr(args, "log_max_mb", None), "TRASH_LOG_MAX_MB",
                          LOG_MAX / 1048576) * 1048576),
         bak_days=pick(getattr(args, "bak_days", None), "TRASH_BAK_DAYS", 0),
@@ -229,8 +239,13 @@ def scan(root, now, cfg=None):
             elif BAK_RE.search(f) and not SENSITIVE_RE.search(f):
                 old = cfg.bak_days and now - st.st_mtime >= cfg.bak_days * 86400
                 items.append(Item("bak", p, st.st_size, soft if old else "keep"))
-            elif f.endswith((".log", ".jsonl")) and st.st_size > cfg.log_max:
-                items.append(Item("log", p, st.st_size - cfg.log_keep, "trim"))
+            elif f.endswith((".log", ".jsonl")):
+                try:
+                    cut = log_cut(p, cfg, now)
+                except OSError:
+                    cut = 0
+                if cut > 0:
+                    items.append(Item("log", p, cut, "trim"))
             elif f == "randomizer_state.json":
                 # Старый JSON-формат: мусор, если рядом уже есть заполненная sqlite-база.
                 db = cur / "randomizer_state.sqlite3"
@@ -317,7 +332,55 @@ def open_mode(path):
     return mode
 
 
-def trim_log(path, log_max=LOG_MAX, log_keep=LOG_KEEP, now=None):
+def line_time(line):
+    """Время из начала строки лога (локальное, как пишет logging) или None."""
+    m = LOG_TS.match(line)
+    if not m:
+        return None
+    try:
+        y, mo, d, h, mi, sec = map(int, m.groups())
+        return time.mktime((y, mo, d, h, mi, sec, 0, 0, -1))
+    except (ValueError, OverflowError):
+        return None
+
+
+def log_cut(path, cfg, now):
+    """Сколько байт с начала лога пора убрать (0 - ничего).
+
+    Лог с датами: убираем всё, что старше cfg.log_hours часов. Строки без даты
+    (трейсбеки) идут вместе с предыдущей строкой с датой.
+    Лог без дат: если он больше cfg.log_max, оставляем последние cfg.log_keep байт.
+    """
+    size = path.stat().st_size
+    if cfg.log_hours:
+        cutoff = now - cfg.log_hours * 3600
+        pos = lines = 0
+        dated = False
+        with open(path, "rb") as f:
+            for line in f:
+                t = line_time(line)
+                if t is not None:
+                    dated = True
+                    if t >= cutoff:
+                        return pos
+                lines += 1
+                if not dated and lines >= LOG_TS_PROBE:
+                    break
+                pos += len(line)
+            else:
+                if dated:
+                    return pos      # весь лог старше границы
+    if size <= cfg.log_max:
+        return 0
+    cut = size - cfg.log_keep
+    with open(path, "rb") as f:
+        f.seek(cut)
+        first = f.readline()        # доходим до конца строки, чтобы не рвать её
+    return cut + len(first) if first.endswith(b"\n") else cut
+
+
+def trim_log(path, cfg=None, now=None):
+    cfg = cfg or Cfg()
     now = time.time() if now is None else now
     mode = open_mode(path)
     # Писатель без O_APPEND держит своё смещение: после обрезки он дописал бы
@@ -327,17 +390,21 @@ def trim_log(path, log_max=LOG_MAX, log_keep=LOG_KEEP, now=None):
     # Не видим, кто пишет: обрезаем только лог, в который давно ничего не писали.
     if mode == "unknown" and now - path.stat().st_mtime < LOG_IDLE_S:
         return False
+    cut = log_cut(path, cfg, now)
+    if cut <= 0:
+        return True
     with open(path, "r+b") as f:
-        size = f.seek(0, 2)
-        if size <= log_max:
-            return True
-        f.seek(size - log_keep)
-        data = f.read()
-        cut = data.find(b"\n")
-        data = data[cut + 1:] if cut >= 0 else data
-        f.seek(0)
-        f.write(data)
-        f.truncate()
+        src, dst = cut, 0
+        while True:                 # двигаем хвост в начало кусками, память не раздуваем
+            f.seek(src)
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            f.seek(dst)
+            f.write(chunk)
+            src += len(chunk)
+            dst += len(chunk)
+        f.truncate(dst)
     return True
 
 
@@ -394,9 +461,7 @@ def remove(item, bases, ctx=None):
         return False
     try:
         if item.action == "trim":
-            cfg = ctx.cfg if ctx else Cfg()
-            now = ctx.now if ctx else None
-            return trim_log(p, cfg.log_max, cfg.log_keep, now)
+            return trim_log(p, ctx.cfg if ctx else None, ctx.now if ctx else None)
         if item.action == "mv":
             return bool(ctx) and to_trash(p, ctx.root, ctx.stamp)
         if item.action == "keep":
@@ -590,8 +655,10 @@ def build_parser():
                     help=f"возраст готовых загрузок, часов (по умолчанию {DL_H})")
     ap.add_argument("--tmp-hours", type=float, metavar="Ч",
                     help=f"возраст недокачанного и временных папок (по умолчанию {TMP_H})")
+    ap.add_argument("--log-hours", type=float, metavar="Ч",
+                    help=f"в логах с датами оставлять последние N часов (по умолчанию {LOG_HOURS}, 0 - выкл.)")
     ap.add_argument("--log-max-mb", type=float, metavar="МБ",
-                    help=f"размер лога, после которого он обрезается (по умолчанию {LOG_MAX >> 20})")
+                    help=f"лог без дат больше этого размера обрезается (по умолчанию {LOG_MAX / 1048576:g})")
     ap.add_argument("--bak-days", type=float, metavar="ДНЕЙ",
                     help="убирать ручные .bak-файлы старше N дней (по умолчанию только показ)")
     ap.add_argument("--trash-hours", type=float, metavar="Ч",

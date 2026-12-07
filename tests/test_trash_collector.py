@@ -171,38 +171,113 @@ class TrashTests(Base):
 
 
 class LogTests(Base):
-    def log(self, size=200, age_s=3600, name="bot.log"):
-        p = touch(self.root / name, 0)
+    def stamp(self, hours_ago):
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.now - hours_ago * HOUR))
+
+    def dated_log(self, name="bot.log", hours=(60, 40, 30, 1), age_s=3600):
+        """Лог в формате бота: строки с датой, у второй - трейсбек без даты."""
+        p = self.root / name
+        lines = []
+        for i, h in enumerate(hours):
+            lines.append(f"{self.stamp(h)} | INFO  | main | событие {i}\n")
+            if i == 1:
+                lines.append("Traceback (most recent call last):\n  File x\n")
+        p.write_text("".join(lines), encoding="utf-8")
+        t = self.now - age_s
+        os.utime(p, (t, t))
+        return p
+
+    def plain_log(self, size=1000, age_s=3600, name="plain.log"):
+        p = self.root / name
         p.write_bytes(b"".join(b"line %04d\n" % i for i in range(size // 10)))
         t = self.now - age_s
         os.utime(p, (t, t))
         return p
 
-    def test_big_log_is_trimmed_to_tail_on_line_boundary(self):
-        p = self.log(1000)
-        with mock.patch.object(tc, "open_mode", return_value=None):
-            self.assertTrue(tc.trim_log(p, log_max=500, log_keep=200, now=self.now))
+    def trim(self, p, cfg=None, mode=None):
+        with mock.patch.object(tc, "open_mode", return_value=mode):
+            return tc.trim_log(p, cfg or tc.Cfg(), self.now)
+
+    def test_defaults(self):
+        cfg = tc.Cfg()
+        self.assertEqual(cfg.log_hours, 36)
+        self.assertEqual(cfg.log_max, int(1.5 * 1024 * 1024))
+
+    def test_dated_log_keeps_only_last_36_hours(self):
+        p = self.dated_log()
+        self.assertTrue(self.trim(p))
+        text = p.read_text(encoding="utf-8")
+        self.assertNotIn("событие 0", text)
+        self.assertNotIn("событие 1", text)
+        self.assertNotIn("Traceback", text)      # трейсбек старой строки ушёл вместе с ней
+        self.assertIn("событие 2", text)
+        self.assertIn("событие 3", text)
+        self.assertTrue(text.startswith(self.stamp(30)))
+
+    def test_fresh_log_is_untouched_and_not_listed(self):
+        p = self.dated_log(hours=(20, 10, 1))
+        before = p.read_bytes()
+        self.assertEqual(tc.log_cut(p, tc.Cfg(), self.now), 0)
+        self.assertEqual([i for i in self.scan() if i.cat == "log"], [])
+        self.trim(p)
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_hours_setting_changes_the_window(self):
+        p = self.dated_log()
+        self.trim(p, tc.Cfg(log_hours=12))
+        text = p.read_text(encoding="utf-8")
+        self.assertIn("событие 3", text)
+        self.assertNotIn("событие 2", text)
+
+    def test_log_entirely_older_than_window_is_emptied(self):
+        p = self.dated_log(hours=(100, 90, 80))
+        self.trim(p)
+        self.assertEqual(p.read_bytes(), b"")
+
+    def test_log_without_dates_falls_back_to_size(self):
+        p = self.plain_log(1000)
+        cfg = tc.Cfg(log_max=500, log_keep=200)
+        self.assertTrue(self.trim(p, cfg))
         data = p.read_bytes()
         self.assertLessEqual(len(data), 200)
-        self.assertTrue(data.startswith(b"line "))
+        self.assertTrue(data.startswith(b"line "))      # режем по границе строки
         self.assertTrue(data.endswith(b"line 0099\n"))
 
+    def test_small_log_without_dates_is_untouched(self):
+        p = self.plain_log(100)
+        self.assertEqual(tc.log_cut(p, tc.Cfg(), self.now), 0)
+
+    def test_time_trim_can_be_switched_off(self):
+        p = self.dated_log()
+        self.assertEqual(tc.log_cut(p, tc.Cfg(log_hours=0), self.now), 0)
+
+    def test_scan_lists_stale_log_with_trim_action(self):
+        self.dated_log()
+        logs = [i for i in self.scan() if i.cat == "log"]
+        self.assertEqual([(i.path.name, i.action) for i in logs], [("bot.log", "trim")])
+        self.assertGreater(logs[0].size, 0)
+
+    def test_config_and_flag_for_hours(self):
+        (self.root / "config.py").write_text("TRASH_LOG_HOURS = 12\n")
+        self.assertEqual(tc.make_cfg(self.root, args()).log_hours, 12)
+        self.assertEqual(tc.make_cfg(self.root, args("--log-hours", "5")).log_hours, 5)
+
     def test_plain_writer_is_left_alone(self):
-        p = self.log(1000)
+        p = self.dated_log()
         before = p.read_bytes()
-        with mock.patch.object(tc, "open_mode", return_value="plain"):
-            self.assertFalse(tc.trim_log(p, log_max=500, log_keep=200, now=self.now))
+        self.assertFalse(self.trim(p, mode="plain"))
         self.assertEqual(p.read_bytes(), before)
 
     def test_unknown_writer_only_idle_logs_are_trimmed(self):
-        busy = self.log(1000, age_s=10, name="busy.log")
-        idle = self.log(1000, age_s=tc.LOG_IDLE_S + 60, name="idle.log")
-        with mock.patch.object(tc, "open_mode", return_value="unknown"):
-            self.assertFalse(tc.trim_log(busy, 500, 200, self.now))
-            self.assertTrue(tc.trim_log(idle, 500, 200, self.now))
+        busy = self.dated_log("busy.log", age_s=10)
+        idle = self.dated_log("idle.log", age_s=tc.LOG_IDLE_S + 60)
+        self.assertFalse(self.trim(busy, mode="unknown"))
+        self.assertTrue(self.trim(idle, mode="unknown"))
+        self.assertNotIn("событие 0", idle.read_text(encoding="utf-8"))
+        self.assertIn("событие 0", busy.read_text(encoding="utf-8"))
 
     def test_open_mode_unknown_when_proc_unreadable(self):
-        p = self.log(10)
+        p = self.plain_log(10)
         with mock.patch.object(tc.os, "listdir") as ls:
             def fake(path):
                 if path == "/proc":
