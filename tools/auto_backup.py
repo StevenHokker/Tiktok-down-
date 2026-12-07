@@ -2,6 +2,9 @@
 # -*- coding: utf-8 -*-
 """Автобэкап: раз в 12 часов кладёт в auto_backups/ zip с данными и кодом бота.
 
+Хранится только самый свежий архив: после каждого нового бэкапа все старые удаляются.
+Старые удаляются лишь когда новый архив готов и прошёл проверку целостности.
+
   python auto_backup.py          сделать один бэкап сейчас
   python auto_backup.py --watch  работать в цикле, бэкап раз в 12 часов
 
@@ -26,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BACKUP_DIR = ROOT / "auto_backups"
 PREFIX = "autobackup_"
 INTERVAL_H = 12          # как часто делать бэкап
-KEEP = 14                # сколько последних архивов хранить (14 = 7 суток)
+KEEP = 1                 # сколько последних архивов хранить (1 - только самый свежий)
 RETRY_S = 600            # пауза после неудачной попытки
 MAX_FILE = 50 * 1024 * 1024   # файлы крупнее этого в архив не берём
 
@@ -94,6 +97,19 @@ def list_backups():
     return sorted(BACKUP_DIR.glob(f"{PREFIX}*.zip"), key=lambda p: p.stat().st_mtime)
 
 
+def _verify(path, expected):
+    """None, если архив цел и в нём все файлы; иначе короткое описание проблемы."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            if zf.testzip() is not None:
+                return "ошибка CRC"
+            if len(zf.namelist()) != expected:
+                return "не хватает файлов"
+    except (OSError, zipfile.BadZipFile) as error:
+        return str(error)
+    return None
+
+
 def make_backup():
     """Делает один бэкап, чистит старые. Возвращает путь к архиву."""
     BACKUP_DIR.mkdir(exist_ok=True)
@@ -121,6 +137,12 @@ def make_backup():
     finally:
         part.unlink(missing_ok=True)
 
+    # Старые бэкапы удаляем только после проверки нового: битый архив не должен
+    # стоить нам последней рабочей копии.
+    problem = _verify(final, count)
+    if problem:
+        final.unlink(missing_ok=True)
+        raise RuntimeError(f"новый бэкап не прошёл проверку ({problem}), старые сохранены")
     for old in list_backups()[:-KEEP]:
         old.unlink(missing_ok=True)
 
@@ -155,7 +177,7 @@ def start_auto_backup():
     if _task is not None and not _task.done():
         return
     _task = asyncio.get_running_loop().create_task(_loop())
-    log.info("Автобэкап включён: раз в %d ч, хранится последних %d", INTERVAL_H, KEEP)
+    log.info("Автобэкап включён: раз в %d ч, хранится архивов: %d", INTERVAL_H, KEEP)
 
 
 def main():
