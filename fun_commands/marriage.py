@@ -7,6 +7,7 @@
   /развод            расторгнуть брак (достаточно желания одного)
   /усыновить [@user] супружеская пара усыновляет участника (нужно согласие только усыновляемого)
   /разусыновить      только создатель: снять с участника всех родителей (брак остаётся)
+  /стереть           только создатель: полностью стереть участника из родословной чата
   /семья [@user]     семейное древо
   /родословная       общее древо чата: все семьи на одной картинке
   /браки             список всех браков чата: дата и срок в днях/часах
@@ -33,6 +34,7 @@ import html
 import io
 import random
 import re
+import shutil
 import sqlite3
 import time
 from collections import namedtuple
@@ -59,7 +61,7 @@ DEFAULT_TREE_THEME = "light"   # тема картинок древа по ум�
 LABEL_DEPTH = 8           # на сколько поколений считать подписи родства
 # Базовый шанс (%) регистрации кровосмесительного брака при репутации 0.
 # Уровень родства: 3 — самое близкое, 1 — дальнее.
-INCEST_BASE = {3: 6, 2: 15, 1: 30}
+INCEST_BASE = {3: 20, 2: 20, 1: 20}
 REP_STEP = 1.5            # +/- к шансу за каждый пункт репутации (ниже репутация → выше шанс)
 REP_CLAMP = 30            # репутация учитывается в пределах ±этого значения
 CHANCE_MIN = 1            # шанс всегда в этих пределах, %
@@ -80,6 +82,8 @@ FREE_CHILDREN = 3         # сколько детей у пары можно у�
 LARGE_BASE = 30           # базовый шанс (%) усыновить ещё одного, если детей уже FREE_CHILDREN и больше
 LARGE_REP_STEP = 1.5      # +/- к шансу за пункт репутации пары (выше репутация → выше шанс, ниже → ниже)
 LARGE_COOLDOWN = 3600     # сек до новой попытки после неудачного броска
+MAX_CHILDREN = 11         # максимум детей у одного участника (в том числе приёмных)
+LARGE_DROP = 3            # на сколько % падает шанс за каждого следующего ребёнка после FREE_CHILDREN
 # ────────────────────────────────────────────────────────
 
 Relation = namedtuple("Relation", "label tier")
@@ -358,10 +362,11 @@ def incest_chance(tier, balance):
     return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
 
 
-def large_family_chance(balance):
-    """Шанс (%) усыновить ещё одного ребёнка: чем выше репутация пары, тем выше."""
+def large_family_chance(balance, kids=FREE_CHILDREN):
+    """Шанс (%) усыновить ещё одного ребёнка: чем выше репутация пары, тем выше,
+    а с каждым следующим ребёнком после FREE_CHILDREN ниже на LARGE_DROP."""
     rep = max(-REP_CLAMP, min(REP_CLAMP, balance))
-    chance = LARGE_BASE + rep * LARGE_REP_STEP
+    chance = LARGE_BASE - LARGE_DROP * max(0, kids - FREE_CHILDREN) + rep * LARGE_REP_STEP
     return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
 
 
@@ -456,19 +461,18 @@ def load_exes(db, chat_id):
 def reputation_balance(chat_id, user_id):
     """Баланс репутации (плюсы − минусы) из модуля reputation; при сбое 0."""
     try:
-        from fun_commands.reputation import get_stats
-        positive, negative = get_stats(chat_id, user_id)
-        return float(positive) - float(negative)
+        from fun_commands.reputation import get_balance
+        return float(get_balance(chat_id, user_id))
     except Exception:
         log.warning("Не удалось получить репутацию %s", user_id, exc_info=True)
         return 0.0
 
 
-def give_reputation(chat_id, user_id, amount):
-    """Бонус к репутации через модуль reputation; False при сбое."""
+def give_reputation(chat_id, user_id, amount, source="marriage", reason=""):
+    """Начисление (amount < 0 — списание) через интерфейс репутации; False при сбое."""
     try:
-        from fun_commands.reputation import grant_bonus
-        grant_bonus(chat_id, user_id, amount)
+        from fun_commands.reputation import grant
+        grant(chat_id, user_id, amount, source=source, reason=reason)
         return True
     except Exception:
         log.warning("Не удалось начислить бонус %s", user_id, exc_info=True)
@@ -575,10 +579,25 @@ def generations_from(db, chat_id, start, parents=None):
     return level
 
 
+def children_count(db, chat_id, user_id):
+    """Сколько у участника детей всего (родных, от прошлых браков и приёмных)."""
+    return db.execute(
+        "SELECT COUNT(DISTINCT child_id) FROM parents WHERE chat_id=? AND parent_id=?",
+        (chat_id, user_id),
+    ).fetchone()[0]
+
+
 def adopt_error(db, chat_id, p1, p2, child):
     """Почему усыновление невозможно (текст) или None, если можно."""
     if child in (p1, p2):
         return "Усыновить самого себя или супруга нельзя."
+    for parent in (p1, p2):
+        already = db.execute(
+            "SELECT 1 FROM parents WHERE chat_id=? AND child_id=? AND parent_id=?",
+            (chat_id, child, parent),
+        ).fetchone()
+        if not already and children_count(db, chat_id, parent) >= MAX_CHILDREN:
+            return f"У одного из родителей уже максимум детей: {MAX_CHILDREN}."
     parents = load_parents(db, chat_id)
     if child in ancestors(parents, p1) or child in ancestors(parents, p2):
         return "Нельзя усыновить собственного предка."
@@ -707,6 +726,43 @@ def refresh_incest_flags(db, chat_id):
             )
             fixed.append((row["user_a"], row["user_b"]))
     return fixed
+
+
+def erase_person(db, chat_id, user_id):
+    """Полностью стирает человека из родословной чата.
+
+    Убирает его самого, браки (действующие и историю), связи с родителями и детьми, приют и сиротство.
+    Остальные люди остаются; брак, переставший быть кровосмесительным, переписывается в обычный.
+    Возвращает словарь с числом удалённых записей. Пол и тема (общие для всех чатов) не трогаются.
+    """
+    cnt = {}
+    both = (chat_id, user_id, user_id)
+    cnt["браков"] = db.execute(
+        "DELETE FROM marriages WHERE chat_id=? AND (user_a=? OR user_b=?)", both).rowcount
+    cnt["истории браков"] = db.execute(
+        "DELETE FROM marriage_history WHERE chat_id=? AND (user_a=? OR user_b=?)", both).rowcount
+    cnt["связей родства"] = db.execute(
+        "DELETE FROM parents WHERE chat_id=? AND (child_id=? OR parent_id=?)", both).rowcount
+    db.execute(
+        "DELETE FROM parent_kinds WHERE chat_id=? AND (child_id=? OR parent_id=?)", both)
+    db.execute("DELETE FROM orphan_bonus WHERE chat_id=? AND child_id=?", (chat_id, user_id))
+    db.execute("DELETE FROM orphans WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+    db.execute("DELETE FROM shelter WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+    # в списках бывших родителей у других сирот его тоже не должно остаться
+    for row in db.execute(
+        "SELECT user_id, ex_parents FROM orphans WHERE chat_id=?", (chat_id,)
+    ).fetchall():
+        ids = [x for x in row["ex_parents"].split(",") if x]
+        left = [x for x in ids if x != str(user_id)]
+        if len(left) != len(ids):
+            db.execute(
+                "UPDATE orphans SET ex_parents=? WHERE chat_id=? AND user_id=?",
+                (",".join(left), chat_id, row["user_id"]),
+            )
+    cnt["человек"] = db.execute(
+        "DELETE FROM people WHERE chat_id=? AND user_id=?", (chat_id, user_id)).rowcount
+    cnt["исправлено браков"] = len(refresh_incest_flags(db, chat_id))
+    return cnt
 
 
 # ═══════════ Приют (добровольное сиротство) ═══════════
@@ -1789,7 +1845,213 @@ def is_real_user(obj):
 
 # ═══════════ Регистрация команд ═══════════
 
+# ═══════════ Репутация и браки: голоса супругов и недели брака ═══════════
+from datetime import datetime, timedelta, timezone
+
+VOTE_AFTER_DIVORCE = 4 * 86400      # после развода бывшие супруги могут голосовать друг за друга через столько сек
+ANNIV_HOUR, ANNIV_MINUTE = 10, 30   # время ежедневного списка юбиляров (МСК)
+ANNIV_BASE = 2.0                    # бонус каждому из пары за первую неделю брака
+ANNIV_STEP = 0.5                    # прибавка к бонусу за каждую следующую дату
+ANNIV_MAX = 8.0                     # потолок бонуса
+_MSK = timezone(timedelta(hours=3))
+
+
+def _anniversary_days():
+    """{день брака: номер даты}: 7, 18, 33, 52... Каждый следующий промежуток на ~полнедели длиннее
+    (7, 11, 15, 19... дней: первая дата через неделю, вторая ещё через полторы недели с небольшим)."""
+    out, days, gap, n = {}, 0, 7, 0
+    while days < 20000:
+        days += gap
+        n += 1
+        out[days] = n
+        gap = 11 if gap == 7 else gap + 4
+    return out
+
+
+ANNIV_DAYS = _anniversary_days()
+
+ANNIV_NAMES = (
+    "Ромашковая свадьба", "Пельменная свадьба", "Тапочная свадьба", "Борщевая свадьба",
+    "Плюшевая свадьба", "Мармеладная свадьба", "Пледовая свадьба", "Самоварная свадьба",
+    "Сковородная свадьба", "Бархатная свадьба", "Чайная свадьба", "Вафельная свадьба",
+    "Медовая свадьба", "Янтарная свадьба", "Хрустальная свадьба", "Серебряная свадьба",
+)
+ANNIV_NAMES_INCEST = (
+    "Фамильная свадьба", "Свадьба «все свои»", "Свадьба с общими бабушками",
+    "Корнеплодная свадьба", "Свадьба перепутанных веток", "Свадьба двойной фамилии",
+    "Свадьба семейного подряда", "Наследственная свадьба", "Свадьба узловатого древа",
+    "Свадьба «осторожно, ветки»",
+)
+
+
+def anniversary_title(n, incest):
+    names = ANNIV_NAMES_INCEST if incest else ANNIV_NAMES
+    if n <= len(names):
+        return names[n - 1]
+    return ("Запретная свадьба №%d" if incest else "Легендарная свадьба №%d") % n
+
+
+def anniversary_amount(n, incest):
+    """Плюс обоим супругам; в кровосмесительном браке вместо плюса минус."""
+    amount = min(ANNIV_MAX, ANNIV_BASE + ANNIV_STEP * (n - 1))
+    return -amount if incest else amount
+
+
+def vote_blocker(chat_id, voter_id, target_id):
+    """Для репутации: супруги не голосуют друг за друга, бывшие — первые 4 дня после развода."""
+    try:
+        with session() as db:
+            info = spouse_of(db, chat_id, voter_id)
+            if info and info[0] == target_id:
+                return (
+                    "⚠️ {name}, за свою пару голосовать нельзя: ни плюс, ни минус. "
+                    "Следующий шаг: его кувалдируют. Размашисто, с подогревом "
+                    "и под стоячие овации чата 🔨"
+                )
+            lo, hi = sorted((voter_id, target_id))
+            row = db.execute(
+                "SELECT MAX(divorced_at) AS d FROM marriage_history "
+                "WHERE chat_id=? AND user_a=? AND user_b=? AND divorced_at IS NOT NULL",
+                (chat_id, lo, hi),
+            ).fetchone()
+            if row and row["d"]:
+                left = row["d"] + VOTE_AFTER_DIVORCE - time.time()
+                if left > 0:
+                    return (
+                        "⏳ {name}, вы недавно развелись: голосовать друг за друга "
+                        "можно будет через " + format_duration(left) + "."
+                    )
+    except Exception:
+        log.warning("Проверка голоса супруга не удалась", exc_info=True)
+    return None
+
+
+def _anniv_init(db):
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS anniversaries ("
+        "chat_id INTEGER NOT NULL, user_a INTEGER NOT NULL, user_b INTEGER NOT NULL, "
+        "since INTEGER NOT NULL, n INTEGER NOT NULL, "
+        "PRIMARY KEY (chat_id, user_a, user_b, since, n))"
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS anniversary_state "
+        "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    )
+
+
+def _anniv_last_run():
+    with session() as db:
+        _anniv_init(db)
+        row = db.execute("SELECT value FROM anniversary_state WHERE key='last_run'").fetchone()
+        return row["value"] if row else None
+
+
+def _anniv_set_last_run(day):
+    with session() as db:
+        _anniv_init(db)
+        db.execute(
+            "INSERT INTO anniversary_state (key, value) VALUES ('last_run', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (day,),
+        )
+
+
+def pay_anniversaries(today):
+    """Начисляет бонусы за сегодняшние недели брака. Возвращает {chat_id: [строки списка]}."""
+    batches = {}
+    with session() as db:
+        _anniv_init(db)
+        rows = db.execute(
+            "SELECT chat_id, user_a, user_b, since, incest FROM marriages ORDER BY chat_id, since"
+        ).fetchall()
+        for row in rows:
+            days = (today - datetime.fromtimestamp(row["since"], _MSK).date()).days
+            n = ANNIV_DAYS.get(days)
+            if not n:
+                continue
+            chat, a, b = row["chat_id"], row["user_a"], row["user_b"]
+            if db.execute(
+                "SELECT 1 FROM anniversaries WHERE chat_id=? AND user_a=? AND user_b=? AND since=? AND n=?",
+                (chat, a, b, row["since"], n),
+            ).fetchone():
+                continue
+            incest = bool(row["incest"])
+            amount = anniversary_amount(n, incest)
+            reason = "неделя брака №%d" % n
+            if not (give_reputation(chat, a, amount, reason=reason)
+                    and give_reputation(chat, b, amount, reason=reason)):
+                continue                        # не начислилось: попробуем в следующий заход
+            db.execute(
+                "INSERT OR IGNORE INTO anniversaries (chat_id, user_a, user_b, since, n) VALUES (?, ?, ?, ?, ?)",
+                (chat, a, b, row["since"], n),
+            )
+            icon = "🧬" if incest else "💍"
+            batches.setdefault(chat, []).append(
+                f"{icon} {mention(db, chat, a)} + {mention(db, chat, b)}: "
+                f"{anniversary_title(n, incest)}, {days} дн. вместе, {amount:+g} каждому к репутации"
+            )
+    return batches
+
+
+async def run_anniversaries(client, today):
+    loop = asyncio.get_running_loop()
+    batches = await loop.run_in_executor(None, pay_anniversaries, today)
+    for chat, lines in batches.items():
+        header = "🎉 ЮБИЛЯРЫ ДНЯ\n"
+        chunk, size = [header], len(header)
+        parts = []
+        for line in lines:
+            if size + len(line) > 3500:
+                parts.append("\n".join(chunk))
+                chunk, size = [header], len(header)
+            chunk.append(line)
+            size += len(line) + 1
+        parts.append("\n".join(chunk))
+        for text in parts:
+            try:
+                await client.send_human_message(chat, text, parse_mode="html")
+            except Exception:
+                log.warning("Список юбиляров не отправлен в чат %s", chat, exc_info=True)
+    _anniv_set_last_run(today.isoformat())
+    if batches:
+        log.info("Юбиляры дня: чатов %d", len(batches))
+
+
+async def _anniversary_loop(client):
+    while True:
+        try:
+            now = datetime.now(_MSK)
+            due = now.replace(hour=ANNIV_HOUR, minute=ANNIV_MINUTE, second=0, microsecond=0)
+            loop = asyncio.get_running_loop()
+            last = await loop.run_in_executor(None, _anniv_last_run)
+            if now >= due and last != now.date().isoformat():
+                await run_anniversaries(client, now.date())
+        except Exception:
+            log.warning("Список юбиляров не выполнен", exc_info=True)
+        await asyncio.sleep(60)
+
+
+_ANNIV_TASK = None
+
+
+def start_anniversaries(client):
+    """Запускает ежедневный список юбиляров. Вызывать из async-контекста (main)."""
+    global _ANNIV_TASK
+    if _ANNIV_TASK is None or _ANNIV_TASK.done():
+        _ANNIV_TASK = asyncio.get_running_loop().create_task(_anniversary_loop(client))
+        log.info("Недели брака: список юбиляров каждый день в %02d:%02d МСК", ANNIV_HOUR, ANNIV_MINUTE)
+
+
+def _register_reputation_hooks():
+    try:
+        from fun_commands import reputation
+        reputation.register_vote_blocker(vote_blocker)
+    except Exception:
+        log.warning("Не удалось подключить запрет голосов супругов", exc_info=True)
+
+
 def register_marriage(client):
+    _register_reputation_hooks()
     init_db()
 
     _SAY_TASKS = set()
@@ -2014,7 +2276,7 @@ def register_marriage(client):
                     "Заявка аннулирована."
                 )
 
-            kids_n = len(couple_children(db, chat, a, b))
+            kids_n = max(children_count(db, chat, a), children_count(db, chat, b))
             chance = balance = None
             if not via_shelter and kids_n >= FREE_CHILDREN:
                 blocked = max(
@@ -2028,7 +2290,7 @@ def register_marriage(client):
                     )
                     return
                 balance = (reputation_balance(chat, a) + reputation_balance(chat, b)) / 2
-                chance = large_family_chance(balance)
+                chance = large_family_chance(balance, kids_n)
 
         _LAST_PROPOSAL[(chat, a)] = time.monotonic()
         if via_shelter:
@@ -2061,7 +2323,7 @@ def register_marriage(client):
             )
         if chance is not None:
             text += (
-                f"🎲 У пары уже детей: {kids_n}. Усыновление решит бросок.\n"
+                f"🎲 Детей у вас уже: {kids_n} из {MAX_CHILDREN}. Усыновление решит бросок.\n"
                 f"📜 Шанс: {chance}%\n"
                 f"📈 Репутация пары: {balance:+.1f} "
                 "(чем выше, тем выше шанс)\n\n"
@@ -2198,7 +2460,7 @@ def register_marriage(client):
                 await say(event, f"🚫 {error} Усыновление отменено.")
                 return
             roll_note = ""
-            needs_roll = len(couple_children(db, chat, a, b)) >= FREE_CHILDREN
+            needs_roll = max(children_count(db, chat, a), children_count(db, chat, b)) >= FREE_CHILDREN
             if needs_roll != (prop.chance is not None):
                 await say(event, "🚫 Пока шло ожидание, состав семьи изменился. Сделайте заявку заново.")
                 return
@@ -2803,6 +3065,58 @@ def register_marriage(client):
                 "\n💍 Брак больше не считается кровосмесительным: "
                 + "; ".join(fixed_names) + "."
             )
+        await say(event, text)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/стереть(?:@\w+)?(?:\s+(?:@([A-Za-z0-9_]+)|(\d{5,})))?\s*$"
+    ))
+    async def force_erase(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        chat = event.chat_id
+        digits = event.pattern_match.group(2)
+        if digits:
+            target = int(digits)
+        else:
+            users = await pick_users(event, (event.pattern_match.group(1),))
+            if users is None:
+                return
+            if len(users) != 1:
+                await say(
+                    event,
+                    "👑 Укажи одного участника: ответом на сообщение, @username или числовым id.\n"
+                    "/стереть @user",
+                )
+                return
+            target = users[0].id
+        with session() as db:
+            exists = db.execute(
+                "SELECT 1 FROM people WHERE chat_id=? AND user_id=?", (chat, target)
+            ).fetchone() or db.execute(
+                "SELECT 1 FROM marriages WHERE chat_id=? AND (user_a=? OR user_b=?) LIMIT 1",
+                (chat, target, target),
+            ).fetchone() or db.execute(
+                "SELECT 1 FROM parents WHERE chat_id=? AND (child_id=? OR parent_id=?) LIMIT 1",
+                (chat, target, target),
+            ).fetchone() or db.execute(
+                "SELECT 1 FROM shelter WHERE chat_id=? AND user_id=?", (chat, target)
+            ).fetchone()
+            if not exists:
+                await say(event, "👑 Этого человека нет в родословной чата, стирать нечего.")
+                return
+            name = plain(db, chat, target)
+            try:
+                shutil.copy2(DB, str(DB) + ".bak_erase")
+            except Exception:
+                log.warning("Копия базы перед стиранием не создана", exc_info=True)
+            _begin_write(db)
+            cnt = erase_person(db, chat, target)
+        drop_related(chat, {target})
+
+        parts = [f"{k}: {v}" for k, v in cnt.items() if v and k != "человек"]
+        text = f"👑 Указом создателя {name} стёрт(а) из родословной полностью."
+        if parts:
+            text += "\n🗑 Убрано — " + ", ".join(parts) + "."
         await say(event, text)
 
     @client.on(events.NewMessage(

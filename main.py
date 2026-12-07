@@ -108,7 +108,7 @@ RESTRICTED_COMMANDS = {
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/форсусыновить", "/antispam")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}
@@ -1063,10 +1063,6 @@ def _guard_sends(c):
 
 _guard_sends(client)
 
-# TREE_SHORTENER
-from tree_shortener import install as _install_tree_shortener
-_install_tree_shortener(client)
-
 
 async def main():
     global OWNER_ID, START_TIME
@@ -1087,6 +1083,13 @@ async def main():
     start_auto_backup()
     from tools.site_publish import start_site_sync
     start_site_sync()
+
+    # Недели брака: общий список юбиляров каждый день в 10:30 МСК.
+    try:
+        from fun_commands.marriage import start_anniversaries
+        start_anniversaries(client)
+    except Exception:
+        log.warning("Недели брака не запущены", exc_info=True)
 
     # Аватарки участников древа: фото профиля из Telegram кладутся в кэш и попадают в кружки на странице.
     try:

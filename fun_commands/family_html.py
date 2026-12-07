@@ -837,10 +837,28 @@ ASSETS = Path(__file__).with_name("assets")
 SOUND_FILES = {"bg": ("hymn_to_zagreus.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
 
 
+@functools.lru_cache(maxsize=16)
+def _sound_hash(name, mtime, size):
+    import hashlib
+    return hashlib.md5((ASSETS / name).read_bytes()).hexdigest()[:8]
+
+
+def _sound_version(name):
+    try:
+        st = (ASSETS / name).stat()
+        return _sound_hash(name, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return ""
+
+
 def sound_urls(base):
     """Звуки на хостинге: <base>/assets/<файл> (грузятся только после «Войти», страница остаётся лёгкой)."""
     base = str(base).rstrip("/")
-    return {key: "%s/assets/%s" % (base, name) for key, (name, _mime) in SOUND_FILES.items()}
+    out = {}
+    for key, (name, _mime) in SOUND_FILES.items():
+        ver = _sound_version(name)      # ?v=<хеш файла>: сменился трек, сменился адрес, кэш не мешает
+        out[key] = "%s/assets/%s%s" % (base, name, "?v=" + ver if ver else "")
+    return out
 
 
 @functools.lru_cache(maxsize=1)

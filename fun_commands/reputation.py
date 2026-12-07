@@ -40,7 +40,7 @@ LABEL = "🎭 Накрутчик"
 LABEL_BELOW = 15         # метка только при очень низком авторитете (повторные нарушения)
 REP_PENALTY = 0          # системный минус к репутации за накрутку (0 = выключен)
 # ── Вес оценки = (доверие + бонус авторитета) × пара × смягчение ──
-HALF_LIFE_DAYS = 45      # через сколько дней вес оценки падает вдвое
+HALF_LIFE_DAYS = 90      # через сколько дней вес оценки падает вдвое
 TENURE_TIERS = ((7, 1.6), (1, 1.4), (0, 1.2))   # (дней в чате не меньше, доверие)
 DIVERSITY_TIERS = ((8, 0.3), (3, 0.15))           # (разных людей поставили плюс, добавка)
 DIRTY_TIERS = ((0.6, 0.6), (0.35, 0.8))          # (доля флагнутых оценок, множитель)
@@ -50,13 +50,15 @@ VOICE_MAX = 2.2          # потолок веса одной оценки (до
 PAIR_WINDOW = 14 * 86400 # окно «пары» оценщик → цель
 PAIR_DECAY = 0.7         # каждая следующая оценка той же цели весит меньше
 PAIR_FLOOR = 0.3         # ниже этого пара не опускается
-PAIR_CAP = 3.5           # МАКС. суммарный вклад одного человека в одну цель за окно
+PAIR_CAP = 6.0           # МАКС. суммарный вклад одного человека в одну цель за окно
 RECIPROCAL_FACTOR = 0.6  # плюс в ответ на плюс за 7 дней
 RECIPROCAL_WINDOW = 7 * 86400
-TARGET_NEG_DAY_CAP = 7.0 # МАКС. сумма минусов, которую цель получает за сутки
-TARGET_POS_DAY_CAP = 12.0 # МАКС. сумма плюсов, которую цель получает за сутки
+TARGET_NEG_DAY_CAP = 12.0 # МАКС. сумма минусов, которую цель получает за сутки
+TARGET_POS_DAY_CAP = 20.0 # МАКС. сумма плюсов, которую цель получает за сутки
 NEG_DAILY_LIMIT = 8      # минусов от одного человека за 24 часа (из DAILY_LIMIT)
 MIN_WEIGHT = 0.2         # минимальный вес оценки (лимиты влияния могут опустить ниже)
+BASE_WEIGHT_BONUS = 2.0  # прибавка к весу каждой оценки (доверие + авторитет считаются отдельно, с потолком VOICE_MAX)
+NEWBIE_TIERS = ((7, 1.0), (3, 0.85), (1, 0.65), (0, 0.4))  # (дней в чате не меньше, множитель веса): новичок весит меньше
 
 # ── Лестница реакций на подозрение ──────────────────────
 SOFT_FACTOR = 0.6        # слабый сигнал, 1-й раз: вес ниже, без сообщений и штрафов
@@ -118,17 +120,17 @@ RANKS = [
     (25, "👑 Легенда"),
     (19, "💎 Звезда"),
     (15, "🥇 Авторитет"),
-    (11, "🔥 Любимчик"),
-    (8, "🥈 Уважаемый"),
-    (5, "😎 Проверенный"),
-    (3, "🤝 Свой в доску"),
-    (2, "🙂 Приятный"),
-    (1, "👀 Замечен"),
+    (14, "🔥 Любимчик"),
+    (12, "🥈 Уважаемый"),
+    (9, "😎 Проверенный"),
+    (6, "🤝 Свой в доску"),
+    (4, "🙂 Приятный"),
+    (2, "👀 Замечен"),
     (0, "⚖️ Серая мышь"),
-    (-3, "👁 Подозрительный"),
-    (-6, "🗑 Мутный тип"),
-    (-8, "🌪 Баламут"),
-    (-10, "🤡 Токсик"),
+    (-4, "👁 Подозрительный"),
+    (-7, "🗑 Мутный тип"),
+    (-9, "🌪 Баламут"),
+    (-11, "🤡 Токсик"),
     (-13, "☣️ Яд чата"),
     (-15, "🚷 Изгой"),
     (-18, "🧟 Проклятый"),
@@ -219,6 +221,10 @@ def init_db():
             db.execute(
                 "ALTER TABLE vote_events ADD COLUMN raw_weight REAL"
             )
+
+        # Откуда начисление: NULL — оценка или старый системный штраф; bonus/marriage/admin — интерфейс grant().
+        if "source" not in columns:
+            db.execute("ALTER TABLE vote_events ADD COLUMN source TEXT")
 
         db.execute("""
             CREATE TABLE IF NOT EXISTS rep_signals (
@@ -324,15 +330,56 @@ def get_stats(chat_id, user_id):
     return round(positive, 1), round(negative, 1)
 
 
-def grant_bonus(chat_id, user_id, amount):
-    """Бонус к репутации от системы (автор 0, как у штрафов); затухает как обычные оценки."""
+def get_balance(chat_id, user_id):
+    """Баланс репутации (плюсы − минусы). Единая точка входа для других модулей."""
+    positive, negative = get_stats(chat_id, user_id)
+    return positive - negative
+
+
+def grant(chat_id, user_id, amount, source="bonus", reason=""):
+    """Начисление или списание репутации не от человека (автор 0). Плюс — amount > 0, минус — amount < 0.
+
+    source помечает происхождение: bonus, marriage, admin. Начисление затухает как обычные оценки.
+    """
+    amount = float(amount)
+    if amount == 0:
+        return
     with connect() as db:
         db.execute("""
             INSERT INTO vote_events(
-                chat_id, voter_id, target_id, value, created_at, weight, flagged
+                chat_id, voter_id, target_id, value, created_at, weight, flagged, source
             )
-            VALUES (?, 0, ?, 1, ?, ?, 0)
-        """, (chat_id, user_id, int(time.time()), amount))
+            VALUES (?, 0, ?, ?, ?, ?, 0, ?)
+        """, (chat_id, user_id, 1 if amount > 0 else -1, int(time.time()), abs(amount), source))
+    if reason:
+        log.info("Репутация %s: %+g (%s, %s)", user_id, amount, source, reason)
+
+
+def grant_bonus(chat_id, user_id, amount):
+    """Старое имя: плюс к репутации. Оставлено для совместимости."""
+    grant(chat_id, user_id, amount, source="bonus")
+
+
+# Блокировщики оценок: другие модули (браки) регистрируют функцию
+# fn(chat_id, voter_id, target_id) -> текст отказа с {name} или None.
+VOTE_BLOCKERS = []
+
+
+def register_vote_blocker(fn):
+    if fn not in VOTE_BLOCKERS:
+        VOTE_BLOCKERS.append(fn)
+
+
+def vote_block_reason(chat_id, voter_id, target_id):
+    for fn in VOTE_BLOCKERS:
+        try:
+            reason = fn(chat_id, voter_id, target_id)
+        except Exception:
+            log.warning("Блокировщик оценок упал", exc_info=True)
+            continue
+        if reason:
+            return reason
+    return None
 
 
 def next_rank(balance):
@@ -465,10 +512,24 @@ def has_credit(h):
     )
 
 
+def newbie_factor(db, chat_id, user_id, now):
+    """Множитель веса по стажу в чате: новый аккаунт весит заметно меньше."""
+    first = db.execute("""
+        SELECT MIN(created_at) FROM vote_events
+        WHERE chat_id = ? AND (voter_id = ? OR target_id = ?)
+    """, (chat_id, user_id, user_id)).fetchone()[0]
+    days = (now - first) / 86400 if first else 0
+    for limit, factor in NEWBIE_TIERS:
+        if days >= limit:
+            return factor
+    return NEWBIE_TIERS[-1][1]
+
+
 def base_weight(db, chat_id, voter_id, target_id, value, now, auth):
-    """Вес до смягчений и лимитов: (доверие + бонус) с потолком × пара."""
+    """Вес до смягчений и лимитов: ((доверие + бонус) с потолком + BASE_WEIGHT_BONUS) × новичок × пара."""
     weight = trust_for(db, chat_id, voter_id, now) + bonus_for(auth)
-    weight = min(VOICE_MAX, weight)
+    weight = min(VOICE_MAX, weight) + BASE_WEIGHT_BONUS
+    weight *= newbie_factor(db, chat_id, voter_id, now)
     return weight * pair_factor(db, chat_id, voter_id, target_id, value, now)
 
 
@@ -973,6 +1034,12 @@ def register_reputation(client):
         target_name = getattr(target, "first_name", None) or "Пользователь"
         voter_name = getattr(voter, "first_name", None) or "Пользователь"
 
+        blocked = vote_block_reason(chat_id, voter_id, target_id)
+        if blocked:
+            log.info("Оценка заблокирована (%s -> %s)", voter_name, target_name)
+            await say(event, blocked.format(name=voter_name))
+            return
+
         try:
             with connect() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -1286,6 +1353,7 @@ def register_reputation(client):
             db.execute("""
                 DELETE FROM vote_events
                 WHERE chat_id = ? AND voter_id = 0 AND target_id = ? AND value = -1
+                  AND (source IS NULL OR source = 'penalty')
             """, (event.chat_id, user_id))
             score = max(float(AUTH_START),
                         authority_now(db, event.chat_id, user_id, now))
@@ -1300,5 +1368,40 @@ def register_reputation(client):
 
         await say(event, f"🕊 Прощено: авторитет {round(score)}, веса оценок возвращены.",
                   auto_delete=True)
+
+    @client.on(events.NewMessage(
+        pattern=r"^/форсреп(?:@\w+)?\s+([+-]?\d{1,12}(?:[.,]\d+)?)(?:\s+@([A-Za-z0-9_]+))?\s*$"
+    ))
+    async def force_reputation(event):
+        if not event.is_group or not getattr(event, "out", False):
+            return
+        amount = float(event.pattern_match.group(1).replace(",", "."))
+        if amount == 0:
+            await say(event, "👑 Укажи число не равное нулю: /форсреп +7 или /форсреп -3.", auto_delete=True)
+            return
+
+        user = None
+        reply = await event.get_reply_message()
+        if reply is not None:
+            user = await reply.get_sender()
+        elif event.pattern_match.group(2):
+            try:
+                user = await event.client.get_entity(event.pattern_match.group(2))
+            except Exception:
+                await say(event, "❌ Не удалось найти участника.", auto_delete=True)
+                return
+        if user is None or getattr(user, "id", None) is None:
+            await say(event, "👑 Ответь на сообщение участника или укажи @username: /форсреп +7", auto_delete=True)
+            return
+
+        chat = event.chat_id
+        grant(chat, user.id, amount, source="admin", reason="форсреп")
+        positive, negative = get_stats(chat, user.id)
+        name = getattr(user, "first_name", None) or getattr(user, "username", None) or str(user.id)
+        await say(
+            event,
+            f"👑 Указом создателя {name}: {amount:+g} к репутации.\n"
+            f"Теперь: {positive - negative:+.1f} (👍 {positive:g} / 👎 {negative:g})",
+        )
 
     log.info("Модуль репутации загружен")

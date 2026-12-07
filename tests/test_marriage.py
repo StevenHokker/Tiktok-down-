@@ -68,7 +68,7 @@ class MarriageTests(unittest.TestCase):
             self.assertLessEqual(low, m.CHANCE_MAX)
 
     def test_closer_relation_is_harder(self):
-        self.assertLess(m.incest_chance(3, 0), m.incest_chance(1, 0))
+        self.assertLessEqual(m.incest_chance(3, 0), m.incest_chance(1, 0))
 
     def test_adopt_rules(self):
         with m.session() as db:

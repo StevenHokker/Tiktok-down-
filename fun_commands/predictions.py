@@ -342,8 +342,8 @@ def survival_chance(balance):
 def reputation_balance(chat_id, user_id):
     """Баланс репутации (плюсы минус минусы) или 0, если данных нет."""
     try:
-        positive, negative = get_stats(chat_id, user_id)
-        return positive - negative
+        from fun_commands.reputation import get_balance
+        return get_balance(chat_id, user_id)
     except Exception:
         log.warning("Не удалось получить репутацию для апокалипсиса", exc_info=True)
         return 0.0
