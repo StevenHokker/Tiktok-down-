@@ -550,7 +550,7 @@ function focusOn(id){var r=svg.querySelector('.p[data-id="'+id+'"] .card')||svg.
 function zoom(f){var base=goal||vb,w=Math.min(Math.max(base[2]*f,home[2]/12),home[2]*1.2),k=w/base[2];
   fly([base[0]+base[2]*(1-k)/2,base[1]+base[3]*(1-k)/2,w,base[3]*k]);}
 window.treeApi={pick:function(i){if(cur!==i)pick(i);},cur:function(){return cur;},focus:focusOn,zoom:zoom,reset:reset,
-  box:function(){return vb.slice();},go:function(cx,cy){fly(view(cx,cy,Math.min(vb[2],home[2]/2)));}};
+  box:function(){return vb.slice();},set:function(v){halt();vb=v.slice();setVB();},go:function(cx,cy){fly(view(cx,cy,Math.min(vb[2],home[2]/2)));}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){clear();}});
 })();
 """
@@ -1955,6 +1955,7 @@ def _render(graph, max_side, fmt, sound_base=None):
             "focus": str(graph["focus"]) if graph.get("focus") in names else "",
             "legend": [kind for kind, _text in legend],
             "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),
+            "events": graph.get("events") or [],
         }
     if svg:
         return cv.to_svg(title, html=(fmt == "html"), sound_base=sound_base)

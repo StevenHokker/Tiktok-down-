@@ -177,6 +177,9 @@ def ensure_assets(s=None):
         except OSError:
             continue
         put_file("assets/" + name, data, "assets: " + name, s)
+    from fun_commands import family_html
+    for name, text in family_html.site_assets().items():      # общие CSS и JS страниц (TREE_SITE_V1)
+        put_file("assets/" + name, text.encode("utf-8"), "assets: " + name, s)
     _assets_done = True
 
 

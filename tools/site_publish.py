@@ -98,6 +98,16 @@ def _sync_assets(site):
     for old in out.glob("*.mp3"):
         if old.name not in ASSET_FILES:
             old.unlink()
+    from fun_commands import family_html
+    wanted = family_html.site_assets()          # общие CSS и JS страниц (TREE_SITE_V1)
+    for name, text in wanted.items():
+        path = out / name
+        data = text.encode("utf-8")
+        if not (path.is_file() and path.read_bytes() == data):
+            path.write_bytes(data)
+    for old in out.glob("tree-*"):
+        if old.name not in wanted:
+            old.unlink()
 
 
 def _git(site, *args):

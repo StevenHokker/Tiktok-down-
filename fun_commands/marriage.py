@@ -1175,6 +1175,44 @@ def marriage_times(db, chat_id, shown):
     return times
 
 
+def tree_events(db, chat_id, shown):
+    """События для ленты и ползунка времени на странице древа (TREE_SITE_V1).
+
+    Список [время, вид, [id…]], старые первыми. Виды: «m» брак (a, b), «x» развод (a, b),
+    «a» усыновление (ребёнок, затем родители). Берутся только события тех, кто есть на схеме.
+    """
+    shown = set(shown)
+    events, married = [], set()
+    for row in db.execute(
+        "SELECT user_a, user_b, married_at, divorced_at FROM marriage_history WHERE chat_id=?",
+        (chat_id,),
+    ).fetchall():
+        a, b = row["user_a"], row["user_b"]
+        if a in shown and b in shown:
+            events.append([int(row["married_at"]), "m", [a, b]])
+            married.add((a, b, int(row["married_at"])))
+            if row["divorced_at"]:
+                events.append([int(row["divorced_at"]), "x", [a, b]])
+    for row in db.execute(
+        "SELECT user_a, user_b, since FROM marriages WHERE chat_id=?", (chat_id,)
+    ).fetchall():
+        a, b = row["user_a"], row["user_b"]
+        if a in shown and b in shown and (a, b, int(row["since"])) not in married:
+            events.append([int(row["since"]), "m", [a, b]])
+    adoptions = {}
+    for row in db.execute(
+        "SELECT child_id, parent_id, since FROM parents WHERE chat_id=? ORDER BY since, parent_id",
+        (chat_id,),
+    ).fetchall():
+        if row["child_id"] in shown and row["parent_id"] in shown:
+            adoptions.setdefault((row["child_id"], int(row["since"])), []).append(row["parent_id"])
+    for (child, since), plist in adoptions.items():
+        events.append([since, "a", [child] + plist])
+    order = {"m": 0, "a": 1, "x": 2}
+    events.sort(key=lambda e: (e[0], order[e[1]], e[2]))
+    return events[-1000:]
+
+
 def incest_kin(db, chat_id, shown):
     """{(a, b): (кем a приходится b, кем b приходится a)} для кровосмесительных браков."""
     from fun_commands.kinship import pair_kin
@@ -1304,6 +1342,7 @@ def collect_family(db, chat_id, user_id, theme=None):
         "exes": exes,
         "marriage_notes": notes,
         "marriage_ts": marriage_times(db, chat_id, shown),
+        "events": tree_events(db, chat_id, shown),
         "kin": incest_kin(db, chat_id, shown),
         "labels": labels,
         "genders": {pid: gender(pid) for pid in level},
@@ -1513,6 +1552,7 @@ def collect_chat_family(db, chat_id, theme=None):
         "exes": exes,
         "marriage_notes": notes,
         "marriage_ts": marriage_times(db, chat_id, shown),
+        "events": tree_events(db, chat_id, shown),
         "kin": incest_kin(db, chat_id, shown),
         "genders": {p: gender_of(db, chat_id, p) for p in shown},
         "theme": theme or normalize_tree_theme(DEFAULT_TREE_THEME),

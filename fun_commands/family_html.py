@@ -22,6 +22,7 @@ CSS и разметка страницы, скрипт досье.
 
 import base64
 import functools
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -426,12 +427,49 @@ body.sel .legend{display:none}
 @media(prefers-reduced-motion:reduce){.info,.info.open{transition:none}}
 """
 
+PAGE_CSS += r"""
+/* TREE_SITE_V1: «это я», миникарта, ползунок времени, лента */
+#tree .tlh{display:none}
+#tree .p.me:not(.sel)>.card{stroke:#5ccf8f;stroke-width:3.5}
+.badge.green{background:#5ccf8f22;border-color:#5ccf8f66;color:#a9efc8}
+#meBtn{font-weight:800;font-size:13px}
+.t2 button{font-size:15px}
+.mm{display:none;position:fixed;left:16px;bottom:76px;z-index:5;border-radius:11px;background:#18212bf0;border:1px solid #5361717a;box-shadow:var(--shadow);overflow:hidden;touch-action:none;cursor:pointer}
+.mm.on{display:block}
+.mm svg{display:block;width:100%;height:100%}
+.mm .mmc{fill:#7f8c99;opacity:.75}
+.mm .mmc.h{fill:#79b9d7;opacity:1}
+.mm .mmc.me{fill:#5ccf8f;opacity:1}
+.mm .mmc.s{fill:#e0a800;opacity:1}
+.mm .mmc.x{opacity:.12}
+.mm .mmv{fill:#d9b36c22;stroke:#f0d49a;stroke-width:1.5;vector-effect:non-scaling-stroke}
+#tlBar{display:none;position:fixed;left:16px;right:72px;bottom:16px;z-index:6;align-items:center;gap:10px;padding:9px 12px;border-radius:13px;background:#18212bf5;border:1px solid #5361717a;box-shadow:var(--shadow)}
+body.tlon #tlBar{display:flex}
+body.tlon .legend,body.tlon .hint{display:none}
+body.tlon .mm{bottom:84px}
+#tlBar button{flex:none;width:34px;height:34px;border:0;border-radius:9px;background:#ffffff10;color:var(--text);font-size:14px;padding:0}
+#tlBar .tlMid{flex:1;min-width:0}
+#tlRange{display:block;width:100%;margin:0;accent-color:var(--gold)}
+#tlCap{margin-top:3px;font-size:12px;line-height:1.3;color:var(--muted);max-height:2.7em;overflow:hidden}
+.ev{padding:9px 0;border-bottom:1px solid #ffffff10;cursor:pointer;font-size:14px;color:#cdd6de}
+.ev small{display:block;color:var(--muted);font-size:11px}
+#feed .chip{margin-top:10px}
+@media(max-width:700px){
+.search{flex:1 1 140px;width:auto;min-width:0}
+.t2{order:4;margin-left:0}
+.mm{left:8px;bottom:56px}
+body.sel .mm{bottom:calc(var(--ph,0px) + 12px)}
+#tlBar{left:8px;right:56px;bottom:calc(8px + var(--ph,0px))}
+body.tlon .mm,body.tlon.sel .mm{bottom:calc(var(--ph,0px) + 76px)}
+}
+"""
 PAGE_CSS = compat_colors(PAGE_CSS) + "\nhtml:not(.js) #intro{display:none}\n"
 TREE_CSS = compat_colors(TREE_CSS)
 
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
+<div class="tools t2"><button id="meBtn" title="Это я: найти себя на схеме" aria-label="Это я">Я</button><button id="feedBtn" title="Лента событий" aria-label="Лента событий">≡</button><button id="tlBtn" title="Ползунок времени" aria-label="Ползунок времени">◷</button></div>
 <div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="fx" title="Эффекты: выключить" aria-label="Эффекты">✦</button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
 </div>
 <div id="intro"><div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1><p id="introSub">Семейное древо</p><button id="enter" type="button">Войти</button><div class="introNote">Со звуком · выключить можно кнопкой ♪ сверху</div></div></div>
@@ -439,6 +477,8 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <div id="bn"></div>
 <aside class="info" id="info" aria-live="polite"></aside>
 <div class="legend" id="legend"></div>
+<div class="mm" id="mm"><svg id="mmSvg" aria-label="Миникарта"></svg></div>
+<div id="tlBar"><button id="tlPlay" title="Проиграть" aria-label="Проиграть">▶</button><div class="tlMid"><input type="range" id="tlRange" min="0" max="0" value="0" aria-label="Время"><div id="tlCap"></div></div><button id="tlClose" title="Закрыть" aria-label="Закрыть">×</button></div>
 <div class="hint">Перетаскивайте · колесо мыши — масштаб · нажмите на карточку</div>
 <div class="zoom" id="ctl"><button id="zin" title="Приблизить" aria-label="Приблизить">+</button><button id="zout" title="Отдалить" aria-label="Отдалить">&minus;</button><button id="home" title="Показать всё древо" aria-label="Показать всё древо">&#8962;</button><button id="gUp" class="sm" title="Поколение выше" aria-label="Поколение выше">▲</button><button id="gDown" class="sm" title="Поколение ниже" aria-label="Поколение ниже">▼</button></div>
 <div class="sheet" id="help"><div class="box"><h2>Как пользоваться</h2>
@@ -449,9 +489,14 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <li><b>Звук:</b> фоновая музыка и щелчки включаются при входе; кнопка «♪» сверху выключает и включает звук.</li>
 <li><b>Режимы:</b> «◈» — все карточки видны всегда, «⌖» — при выборе остальные тускнеют. «↺» сбрасывает вид.</li>
 <li><b>Пол:</b> по умолчанию ни у кого не задан, подписи нейтральные. В досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол запоминается для каждого человека отдельно, пока открыта страница, и нигде не записывается; «сбросить всё» возвращает нейтральные подписи.</li>
+<li><b>Это я:</b> откройте свою карточку и нажмите «это я» (запоминается в этом браузере). Кнопка «Я» сверху находит вас, а в досье и поиске появляется «кем приходится вам».</li>
+<li><b>Лента (≡)</b> показывает браки, разводы и усыновления от новых к старым; нажатие на запись ведёт к человеку.</li>
+<li><b>Время (◷):</b> тяните ползунок или нажмите ▶, чтобы увидеть, как древо росло. Картинка (PNG) сохраняет то, что показано на ползунке.</li>
+<li><b>Миникарта</b> появляется слева внизу, когда схема приближена: нажмите или потяните, чтобы переместиться.</li>
 <li><b>Картинка:</b> кнопка со стрелкой вниз собирает схему в PNG.</li></ol>
 <p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
+<div class="sheet" id="feed"><div class="box"><h2>Лента событий</h2><div id="feedList"></div><button class="cl">Закрыть</button></div></div>
 """
 
 PAGE_TEMPLATE = r"""<!DOCTYPE html>
@@ -464,6 +509,7 @@ PAGE_TEMPLATE = r"""<!DOCTYPE html>
 <style>__CSS__</style></head><body>
 <div id="wrap">__SVG__</div>
 __UI__
+<script>window.__FT=__FT__;</script>
 <script>__SVGJS__</script>
 <script>__JS__</script>
 </body></html>
@@ -471,7 +517,7 @@ __UI__
 
 PAGE_JS = r"""(function(){
 var svg=document.getElementById('tree'),api=window.treeApi,NS='http://www.w3.org/2000/svg',HV=svg.getAttribute('viewBox');
-var META=__META__;
+var FT=window.__FT||{},META=FT.meta||{};
 var P={},NM={},RL={},GI={},INI={},PH={},VIC={},ADO={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,FOC='',GO={};
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;}
 try{localStorage.removeItem('ftg');}catch(e){}
@@ -574,7 +620,7 @@ function draw(F){
   clearTags();tagFor=F;if(!F)return;
   var R=roles(F),L=R.L,C=R.C,bg='#10141a',k=scaleK(),fs=Math.min(30,Math.max(16,14*k));lastK=k;
   var placed=[],items=[];
-  svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id');if(id===F||!(id in L))return;
+  svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id');if(id===F||!(id in L)||g.classList.contains('tlh'))return;
     var r=g.querySelector('.card');items.push({g:g,id:id,x:+r.getAttribute('x'),y:+r.getAttribute('y'),w:+r.getAttribute('width'),h:+r.getAttribute('height')});});
   items.sort(function(a,b){return a.y-b.y||a.x-b.x;});
   items.forEach(function(it){
@@ -641,7 +687,7 @@ function show(id){
   if(VIC[id])bd.appendChild(el('span','badge bad','ЖЕРТВА ИНЦЕСТА'));
   bd.appendChild(el('span','badge',(lead||'участник древа').toUpperCase()));
   if(ADO[id])bd.appendChild(el('span','badge blue',G(gen(id),'УСЫНОВЛЁН','УСЫНОВЛЕНА','ПРИЁМНЫЙ')));
-  pan.appendChild(bd);
+  pan.appendChild(bd);meBlock(id);
   var rel={};[K(par,id),K(kid,id),K(sp,id),K(ex,id),sibsOf(id)].forEach(function(a){a.forEach(function(x){rel[x]=1;});});
   var st=el('div','stats');
   [[Object.keys(rel).length,'семейные связи'],[GI[id],'поколение'],[Object.keys(walk(id,par)).length,'предков'],[Object.keys(walk(id,kid)).length,'потомков']].forEach(function(s){
@@ -718,7 +764,8 @@ function runSearch(pick){res.innerHTML='';var v=qi.value.trim().toLowerCase();if
   var f=Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).slice(0,6);
   if(!f.length){res.appendChild(el('div','it mu','Никого не нашли'));return;}
   if(pick){res.innerHTML='';qi.value='';qi.blur();go(f[0]);return;}
-  f.forEach(function(i){var d=el('div','it'+(VIC[i]?' bad':''),NM[i]);if(RL[i]){d.appendChild(el('small',null,' · '+RL[i]));}
+  var MY=meRoles();
+  f.forEach(function(i){var d=el('div','it'+(VIC[i]?' bad':''),NM[i]);var lb=MY[i]||RL[i];if(lb){d.appendChild(el('small',null,' · '+(MY[i]?'вам: ':'')+lb));}
     d.onclick=function(){res.innerHTML='';qi.value='';go(i);};res.appendChild(d);});}
 qi.oninput=function(){runSearch(false);};
 qi.onkeydown=function(e){if(e.key==='Enter')runSearch(true);};
@@ -754,6 +801,7 @@ $('png').onclick=function(){
   var v=HV.split(' '),bgr=c.querySelector('.bgr');
   [bgr].forEach(function(e){e.setAttribute('x',v[0]);e.setAttribute('y',v[1]);e.setAttribute('width',v[2]);e.setAttribute('height',v[3]);});
   c.querySelectorAll('.rl,.fl,.shn').forEach(function(t){t.parentNode.removeChild(t);});
+  c.querySelectorAll('.tlh').forEach(function(t){t.parentNode.removeChild(t);});
   c.querySelectorAll('.gr,.live').forEach(function(e){e.classList.remove('gr');e.classList.remove('live');e.style.strokeDasharray='';e.style.strokeDashoffset='';e.style.animation='none';});
   c.querySelectorAll('.hl,.sel,.rx,.rb,.rm').forEach(function(e){['hl','sel','rx','rb','rm'].forEach(function(n){e.classList.remove(n);});});
   var sc=Math.min(2,8000/Math.max(+v[2],+v[3])),w=Math.round(v[2]*sc),h=Math.round(v[3]*sc);
@@ -804,11 +852,122 @@ function fxApply(){
   try{if(fxOn)svg.unpauseAnimations();else svg.pauseAnimations();}catch(e){}}
 function fxStart(){if(fxOn){buildFx();svg.classList.add('live');}fxApply();}
 $('fx').onclick=function(){fxOn=!fxOn;ls('ftfx',fxOn?'on':'off');if(fxOn&&!fxBuilt)buildFx();fxApply();};
+/* ── TREE_SITE_V1: «Это я», миникарта, лента событий, ползунок времени ── */
+var MEKEY='ftme:'+(location.pathname||'').replace(/[^\/]*$/,''),ME=ls(MEKEY)||'',nt=0;
+function notice(t){bn.textContent=t;bn.style.display='block';clearTimeout(nt);nt=setTimeout(function(){if(!linkFrom)bn.style.display='none';},3500);}
+function paintMe(){svg.querySelectorAll('.p').forEach(function(g){g.classList.toggle('me',!!ME&&g.getAttribute('data-id')===ME);});}
+function setMe(id){ME=id||'';try{if(ME)localStorage.setItem(MEKEY,ME);else localStorage.removeItem(MEKEY);}catch(e){}paintMe();}
+function meRoles(){return ME&&ME in P?roles(ME).L:{};}
+function meBlock(id){
+  var r=el('div','row');
+  if(ME===id){r.appendChild(el('span','badge green','ЭТО ВЫ'));
+    var u=el('span','chip','это не я');u.onclick=function(){setMe('');var st=pan.scrollTop;show(id);pan.scrollTop=st;};r.appendChild(u);}
+  else{
+    var L=meRoles()[id];
+    if(L){r.appendChild(el('b',null,'Кем приходится вам'));r.appendChild(el('span','chip on',L));}
+    var c=el('span','chip',ME&&ME in P?'это я (сменить)':'это я');
+    c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};r.appendChild(c);}
+  pan.appendChild(r);
+}
+$('meBtn').onclick=function(){
+  if(!ME){notice('Нажмите на свою карточку и выберите «это я»');return;}
+  if(ME in P){go(ME);return;}
+  var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
+  if(!/^https?:/.test(location.protocol)||onIndex){notice('Вас нет на этой схеме');return;}
+  location.href='index.html#me';
+};
+if(location.hash==='#me'&&ME&&ME in P)setTimeout(function(){go(ME);},900);
+/* ── события: лента и ползунок времени ── */
+var ORD={m:0,a:1,x:2},EV=[];
+(META.events||[]).forEach(function(e){
+  if(!e||e.length<3)return;var ids=e[2].map(String),k=e[1];
+  if(k==='a'){if(!(ids[0] in P))return;var ps=ids.slice(1).filter(function(i){return i in P;});if(!ps.length)return;ids=[ids[0]].concat(ps);}
+  else if(!(ids[0] in P&&ids[1] in P))return;
+  EV.push([+e[0],k,ids]);});
+EV.sort(function(a,b){return a[0]-b[0]||(ORD[a[1]]||0)-(ORD[b[1]]||0);});
+function pk(a,b){return +a<+b?a+'|'+b:b+'|'+a;}
+var FIRST={},PAIR={},ADOP={},PG=[];
+EV.forEach(function(e,i){
+  e[2].forEach(function(id){if(!(id in FIRST))FIRST[id]=i;});
+  if(e[1]==='m'){var k=pk(e[2][0],e[2][1]);if(!(k in PAIR))PAIR[k]=i;}
+  if(e[1]==='a'){e[2].slice(1).forEach(function(p){var k=e[2][0]+'>'+p;if(!(k in ADOP))ADOP[k]=i;});}});
+svg.querySelectorAll('.p').forEach(function(g){PG.push([g,g.getAttribute('data-id')]);});
+function f2(n){return n<10?'0'+n:''+n;}
+function dateStr(t){var d=new Date(t*1000);return f2(d.getDate())+'.'+f2(d.getMonth()+1)+'.'+d.getFullYear();}
+function evText(e){var ids=e[2],n=function(i){return NM[i]||'?';};
+  if(e[1]==='m')return '💍 '+n(ids[0])+' и '+n(ids[1])+' заключили брак';
+  if(e[1]==='x')return '💔 '+n(ids[0])+' и '+n(ids[1])+' расторгли брак';
+  return '👶 '+n(ids[0])+' '+G(gen(ids[0]),'усыновлён','усыновлена','усыновлён(а)')+': '+ids.slice(1).map(n).join(' и ');}
+var tlOn=false,tlT=0,rng=$('tlRange');
+function tlStop(){if(tlT){clearInterval(tlT);tlT=0;}$('tlPlay').textContent='▶';}
+function tlApply(k){
+  var all=k>=EV.length,sh={};
+  function ok(id){return sh[id]!==false;}
+  PG.forEach(function(p){var f=FIRST[p[1]],v=all||f===undefined||f<k;sh[p[1]]=v;p[0].classList.toggle('tlh',!v);});
+  E.forEach(function(e){var v=all||(ok(e.c)&&e.ps.every(function(x){var i=ADOP[e.c+'>'+x];return ok(x)&&(i===undefined||i<k);}));e.el.classList.toggle('tlh',!v);});
+  M.forEach(function(m){var i=PAIR[pk(m.a,m.b)],v=all||(ok(m.a)&&ok(m.b)&&(i===undefined||i<k));m.el.classList.toggle('tlh',!v);});
+}
+function tlCap(k){if(k>=EV.length)return 'Сейчас · '+pl(EV.length,['событие','события','событий']);
+  if(k<1)return 'До первых событий';var e=EV[k-1];return dateStr(e[0])+' · '+evText(e);}
+function tlSet(k){rng.value=k;tlApply(k);$('tlCap').textContent=tlCap(k);
+  if(!hasFocus&&tagFor)draw(tagFor);mmSoon();}
+function tlToggle(on){tlOn=on===undefined?!tlOn:on;document.body.classList.toggle('tlon',tlOn);$('tlBtn').classList.toggle('active',tlOn);
+  tlStop();rng.max=EV.length;tlSet(EV.length);}
+$('tlBtn').onclick=function(){tlToggle();};
+$('tlClose').onclick=function(){tlToggle(false);};
+rng.oninput=function(){tlStop();tlSet(+rng.value);};
+$('tlPlay').onclick=function(){
+  if(tlT){tlStop();return;}
+  var k=+rng.value;if(k>=EV.length)k=0;tlSet(k);
+  var dt=Math.max(150,Math.min(900,20000/Math.max(1,EV.length)));
+  $('tlPlay').textContent='❚❚';
+  tlT=setInterval(function(){k++;tlSet(k);if(k>=EV.length)tlStop();},dt);};
+var FD=0,FEED_N=40;
+function feedOpen(more){var box=$('feedList');if(!more)FD=FEED_N;box.innerHTML='';
+  EV.slice().reverse().slice(0,FD).forEach(function(e){
+    var r=el('div','ev');r.appendChild(el('small',null,dateStr(e[0])));r.appendChild(el('div',null,evText(e)));
+    r.onclick=function(){sheet($('feed'),false);if(tlOn)tlToggle(false);go(e[2][0]);};box.appendChild(r);});
+  if(EV.length>FD){var mo=el('span','chip','показать ещё');mo.onclick=function(){FD+=FEED_N;feedOpen(true);};box.appendChild(mo);}
+  sheet($('feed'),true);}
+$('feedBtn').onclick=function(){feedOpen(false);};
+/* ── миникарта: видна, когда схема приближена; нажатие и перетаскивание двигают вид ── */
+var mm=$('mm'),mmS=$('mmSvg'),mmR=null,mmDots={},mmRaf=0,mmDrag=false;
+function mmBuild(){
+  var h=HV.split(/[ ,]+/).map(Number);if(!(h[2]>0&&h[3]>0))return;
+  var ht=Math.max(54,Math.min(130,150*h[3]/h[2]));mm.style.width='150px';mm.style.height=ht+'px';
+  mmS.setAttribute('viewBox',HV);mmS.setAttribute('preserveAspectRatio','xMidYMid meet');
+  svg.querySelectorAll('.p').forEach(function(g){var c=g.querySelector('.card');if(!c)return;
+    var r=document.createElementNS(NS,'rect');
+    ['x','y','width','height'].forEach(function(a){r.setAttribute(a,c.getAttribute(a));});
+    r.setAttribute('class','mmc');mmS.appendChild(r);mmDots[g.getAttribute('data-id')]=r;});
+  mmR=document.createElementNS(NS,'rect');mmR.setAttribute('class','mmv');mmS.appendChild(mmR);}
+function mmUpdate(){
+  if(!mmR)return;var b=api.box(),on=b[2]<home[2]*0.9||b[3]<home[3]*0.9;
+  mm.classList.toggle('on',on);if(!on)return;
+  mmR.setAttribute('x',b[0]);mmR.setAttribute('y',b[1]);mmR.setAttribute('width',b[2]);mmR.setAttribute('height',b[3]);
+}
+function mmMarks(){PG.forEach(function(p){var d=mmDots[p[1]],g=p[0];if(!d)return;
+  var c='mmc'+(g.classList.contains('sel')?' s':g.classList.contains('me')?' me':g.classList.contains('hl')?' h':'')+(g.classList.contains('tlh')?' x':'');
+  if(d.getAttribute('class')!==c)d.setAttribute('class',c);});}
+function mmSoon(){if(mmRaf)return;
+  var run=function(){mmRaf=0;mmUpdate();mmMarks();};
+  mmRaf=window.requestAnimationFrame?requestAnimationFrame(run):setTimeout(run,30);}
+function mmPoint(e){var r=mmS.getBoundingClientRect(),s=Math.min(r.width/home[2],r.height/home[3]),
+  ox=(r.width-home[2]*s)/2,oy=(r.height-home[3]*s)/2;
+  return [home[0]+(e.clientX-r.left-ox)/s,home[1]+(e.clientY-r.top-oy)/s];}
+function mmGo(e){var p=mmPoint(e),b=api.box();if(api.set)api.set([p[0]-b[2]/2,p[1]-b[3]/2,b[2],b[3]]);else api.go(p[0],p[1]);}
+mm.addEventListener('pointerdown',function(e){e.preventDefault();mmDrag=true;try{mm.setPointerCapture(e.pointerId);}catch(x){}mmGo(e);});
+mm.addEventListener('pointermove',function(e){if(mmDrag)mmGo(e);});
+function mmEnd(){mmDrag=false;}
+mm.addEventListener('pointerup',mmEnd);mm.addEventListener('pointercancel',mmEnd);
+new MutationObserver(mmSoon).observe(svg,{attributes:true,attributeFilter:['viewBox','class'],subtree:true});
+paintMe();mmBuild();mmSoon();
+if(!EV.length){$('feedBtn').style.display='none';$('tlBtn').style.display='none';}
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
 setMode(ls('ftm')==='focus');
 /* ── звук: фоновая музыка и щелчок; включаются кнопкой «Войти» ── */
-var SND=__SND__,entered=false,sndOn=ls('ftsnd')!=='off',lastClk=0;
+var SND=FT.snd||{},entered=false,sndOn=ls('ftsnd')!=='off',lastClk=0;
 function mkAudio(src,vol,loop){if(!src)return null;try{var a=new Audio(src);a.preload='auto';a.volume=vol;a.loop=!!loop;return a;}catch(e){return null;}}
 var bgm=null,clk=null;
 function initAudio(){if(bgm||clk)return;bgm=mkAudio(SND.bg,0.35,true);clk=mkAudio(SND.click,0.8,false);}
@@ -878,6 +1037,27 @@ def _json_for_script(data):
     return json.dumps(data, ensure_ascii=False).replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+PAGE_TEMPLATE_SITE = (
+    PAGE_TEMPLATE.replace("<style>__CSS__</style>", '<link rel="stylesheet" href="__CSSURL__">')
+    .replace("<script>__SVGJS__</script>\n<script>__JS__</script>", '<script src="__JSURL__"></script>')
+)
+
+
+def _hash8(text):
+    return hashlib.md5(text.encode("utf-8")).hexdigest()[:8]
+
+
+def site_assets(svg_js=None):
+    """Общие CSS и JS страницы для хостинга: {имя файла: текст}. В имени хеш содержимого (кэш не мешает).
+
+    Страницы сайта подключают их из <сайт>/assets/ и несут в себе только данные древа.
+    """
+    if svg_js is None:
+        from fun_commands.family_image import SVG_JS as svg_js
+    js = svg_js + "\n" + PAGE_JS
+    return {"tree-%s.css" % _hash8(PAGE_CSS): PAGE_CSS, "tree-%s.js" % _hash8(js): js}
+
+
 def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=None):
     """Собирает страницу. title уже экранирован; svg_markup — готовый <svg>.
 
@@ -886,7 +1066,16 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
     """
     # сначала звуки (в base64 нет «__»), потом сведения о людях: имена не должны подменяться как метки
     snd = sound_urls(sound_base) if sound_base else sounds()
-    js = PAGE_JS.replace("__SND__", _json_for_script(snd)).replace("__META__", _json_for_script(meta or {}))
-    parts = {"TITLE": title, "CSS": PAGE_CSS, "SVG": svg_markup, "UI": PAGE_UI, "SVGJS": svg_js, "JS": js}
+    ft = _json_for_script({"meta": meta or {}, "snd": snd})
+    parts = {"TITLE": title, "SVG": svg_markup, "UI": PAGE_UI, "FT": ft}
+    if sound_base:
+        base = str(sound_base).rstrip("/") + "/assets/"
+        names = site_assets(svg_js)
+        parts["CSSURL"] = base + next(n for n in names if n.endswith(".css"))
+        parts["JSURL"] = base + next(n for n in names if n.endswith(".js"))
+        template = PAGE_TEMPLATE_SITE
+    else:
+        parts.update({"CSS": PAGE_CSS, "SVGJS": svg_js, "JS": PAGE_JS})
+        template = PAGE_TEMPLATE
     # один проход: имена людей внутри svg_markup не должны подменяться как шаблонные метки
-    return re.sub(r"__(TITLE|CSS|SVG|UI|SVGJS|JS)__", lambda m: parts[m.group(1)], PAGE_TEMPLATE)
+    return re.sub(r"__(TITLE|CSSURL|JSURL|CSS|SVGJS|SVG|UI|JS|FT)__", lambda m: parts[m.group(1)], template)
