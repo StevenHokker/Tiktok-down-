@@ -116,7 +116,8 @@ class Installed(unittest.TestCase):
     def test_read_ack_only_when_enabled(self):
         tok = hb.DEFAULT_REPLY.set((-100, 7))
         try:
-            run(self.c.send_message(-100, "а"))
+            with mock.patch.object(hb, "READ_BEFORE_REPLY", False):
+                run(self.c.send_message(-100, "а"))
             self.assertFalse(any(e[0] == "read" for e in self.c.events))
             with mock.patch.object(hb, "READ_BEFORE_REPLY", True):
                 run(self.c.send_message(-100, "б"))
