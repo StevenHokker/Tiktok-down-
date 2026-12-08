@@ -1167,5 +1167,5 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
     # один проход: имена людей внутри svg_markup не должны подменяться как шаблонные метки
     page = re.sub(r"__(TITLE|CSSURL|JSURL|CSS|SVGJS|SVG|UI|JS|FT)__", lambda m: parts[m.group(1)], template)
     if get_theme() == 1:
-        page = xmas_theme.apply(page)
+        page = xmas_theme.apply(page, xmas_theme.sleigh_sound(ASSETS, sound_base))
     return page

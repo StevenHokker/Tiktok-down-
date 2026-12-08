@@ -6,20 +6,32 @@
 
 import base64
 import hashlib
+import json
 import re
 
 MUSIC_FILE = "santa_claus.mp3"
+SLEIGH_FILE = "sleigh.mp3"      # звук по нажатию на сани
 
 
-def music(assets, base=None):
-    """Адрес новогодней музыки: ссылка для хостинга или data: для файла. Нет файла — пусто."""
+def _url(assets, name, base=None):
+    """Адрес звука: ссылка для хостинга или data: для файла. Нет файла — пусто."""
     try:
-        data = (assets / MUSIC_FILE).read_bytes()
+        data = (assets / name).read_bytes()
     except OSError:
         return ""
     if base:
-        return "%s/assets/%s?v=%s" % (str(base).rstrip("/"), MUSIC_FILE, hashlib.md5(data).hexdigest()[:8])
+        return "%s/assets/%s?v=%s" % (str(base).rstrip("/"), name, hashlib.md5(data).hexdigest()[:8])
     return "data:audio/mpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def music(assets, base=None):
+    """Адрес новогодней музыки. Нет файла — пусто."""
+    return _url(assets, MUSIC_FILE, base)
+
+
+def sleigh_sound(assets, base=None):
+    """Адрес звука саней Санты. Нет файла — пусто."""
+    return _url(assets, SLEIGH_FILE, base)
 
 
 CSS = """
@@ -53,10 +65,10 @@ html body .info.open{animation:xpop .45s ease-out}
 @keyframes xpop{from{opacity:0;scale:.92}}
 html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 @keyframes xdown{from{opacity:0;translate:0 -18px}}
-#xsky{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#xsky{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
 .xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
 @keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
-#xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
+#xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 @keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
 body.still .xf,body.still #xsl{display:none}
 body.still #wrap .xg circle,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
@@ -108,10 +120,21 @@ def _flakes(count=32):
         for i in range(count))
 
 
-def apply(page):
+def _sleigh_script(url):
+    """Нажатие на сани проигрывает звук с начала. Без звука скрипт не нужен."""
+    if not url:
+        return ""
+    return ("<script>(function(){var s=document.getElementById('xsl'),a;if(!s)return;"
+            "s.addEventListener('click',function(e){e.stopPropagation();"
+            "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}})})();</script>\n"
+            % json.dumps(url))
+
+
+def apply(page, sleigh_url=""):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
     page = _BAND.sub(_garland, page)
     sky = '<div id="xsky" aria-hidden="true">%s%s</div>\n' % (_flakes(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба стоит перед #wrap, поэтому снег и сани идут за древом
-    return page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
+    page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
+    return page.replace("</body>", _sleigh_script(sleigh_url) + "</body>", 1)
