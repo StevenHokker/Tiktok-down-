@@ -458,7 +458,7 @@ PAGE_CSS += r"""
 .flt [data-f="b"]{color:#ffe3a6}.flt [data-f="n"]{color:#bfe8fb}
 body.flton .footer{display:none}
 .chip.kb{border-color:#d9b36c;color:#ffe3a6}.chip.kn{border-color:#79b9d7;color:#bfe8fb}
-#pickQ{width:100%;padding:11px 12px;border-radius:11px;border:1px solid #63708088;background:#10141a;color:var(--text);font:inherit;font-size:16px}
+#pickQ,#gateQ{width:100%;padding:11px 12px;border-radius:11px;border:1px solid #63708088;background:#10141a;color:var(--text);font:inherit;font-size:16px}
 .mm{display:none;position:fixed;left:16px;bottom:76px;z-index:5;border-radius:11px;background:#18212bf0;border:1px solid #5361717a;box-shadow:var(--shadow);overflow:hidden;touch-action:none;cursor:pointer}
 .mm.on{display:block}
 .mm svg{display:block;width:100%;height:100%}
@@ -523,6 +523,7 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
 <div class="sheet" id="pick"><div class="box"><h2>Кто вы на схеме?</h2><input id="pickQ" placeholder="Введите своё имя…" autocomplete="off"><div id="pickList"></div><button class="cl">Отмена</button></div></div>
+<div class="sheet" id="gate"><div class="box"></div></div>
 <div class="sheet" id="feed"><div class="box"><h2>Лента событий</h2><div id="feedList"></div><button class="cl">Закрыть</button></div></div>
 """
 
@@ -545,7 +546,7 @@ __UI__
 PAGE_JS = r"""(function(){
 var svg=document.getElementById('tree'),api=window.treeApi,NS='http://www.w3.org/2000/svg',HV=svg.getAttribute('viewBox');
 var FT=window.__FT||{},META=FT.meta||{};
-var P={},NM={},RL={},GI={},INI={},PH={},VIC={},ADO={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,FOC='',GO={};
+var P={},NM={},RL={},GI={},INI={},PH={},VIC={},ADO={},par={},kid={},step={},sp={},ex={},inc={},KIN={},E=[],M=[],hasFocus=false,FOC='',GO={},DBG={};
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){}return null;}
 try{localStorage.removeItem('ftg');}catch(e){}
 function W(v){return(v||'').split(' ').filter(Boolean);}
@@ -560,7 +561,7 @@ function gen(id){return(IGN?'':GO[id])||'';}
 function isStep(c,p){return !!(step[c]&&step[c][p]);}
 svg.querySelectorAll('.p').forEach(function(g){
   var id=g.getAttribute('data-id'),av=g.querySelector('.avt');
-  P[id]='';NM[id]=g.getAttribute('data-n')||'';RL[id]=g.getAttribute('data-r')||'';
+  var dg=g.getAttribute('data-g');DBG[id]=dg==='m'||dg==='f'?dg:'';if(DBG[id])GO[id]=DBG[id];P[id]=DBG[id];NM[id]=g.getAttribute('data-n')||'';RL[id]=g.getAttribute('data-r')||'';
   GI[id]=g.getAttribute('data-gi')||'';INI[id]=av?av.textContent:'?';var im=g.querySelector('.avi');PH[id]=im?(im.getAttribute('href')||''):'';VIC[id]=g.getAttribute('data-v')==='1';ADO[id]=g.getAttribute('data-a')==='1';
   if(g.getAttribute('data-f')==='1'){hasFocus=true;FOC=id;}});
 svg.querySelectorAll('.e').forEach(function(e){var c=e.getAttribute('data-c');E.push({el:e,c:c,ps:W(e.getAttribute('data-p'))});
@@ -782,12 +783,33 @@ function stepRole(u,v,t){var g=gen(v);
   if(t==='s')return G(g,'муж','жена','супруг(а)');
   return G(g,'бывший муж','бывшая жена','бывший(ая) супруг(а)');}
 var WAY={p:'▲ на поколение вверх: к родителю',c:'▼ на поколение вниз: к ребёнку',s:'♥ в сторону: через брак',x:'⊘ в сторону: через бывший брак'};
+function upDepth(F){var d={},fr=[F],n=0;d[F]=0;
+  while(fr.length){n++;var nx=[];fr.forEach(function(u){K(par,u).forEach(function(p){if(!(p in d)&&!isStep(u,p)){d[p]=n;nx.push(p);}});});fr=nx;}
+  return d;}
+function kinCompare(a,b){
+  var da=upDepth(a),db=upDepth(b),best=1e9,L=[];
+  Object.keys(da).forEach(function(x){if(x in db){var t=da[x]+db[x];if(t<best){best=t;L=[x];}else if(t===best)L.push(x);}});
+  if(!L.length)return 'Общих предков нет: родство только через браки.';
+  var x=L[0],d1=da[x],d2=db[x],m=Math.min(d1,d2),df=Math.abs(d1-d2),gb=gen(b);
+  var up=function(n){return pl(n,['поколение','поколения','поколений']);};
+  if(d1===0)return '«'+NM[b]+'» — потомок «'+NM[a]+'», '+up(d2)+' вниз.';
+  if(d2===0)return '«'+NM[b]+'» — предок «'+NM[a]+'», '+up(d1)+' вверх.';
+  var base=['','','двоюродн','троюродн','четвероюродн','пятиюродн','шестиюродн'][m+0]||(m-1)+'-юродн',rel;
+  if(df===0)rel=m===1?(L.length<2?G(gb,'брат','сестра','брат/сестра')+' по одному родителю':G(gb,'брат','сестра','брат/сестра')):base+G(gb,'ый брат','ая сестра','ые родственники');
+  else if(m===1&&df===1)rel=d1<d2?G(gb,'племянник','племянница','племянник/племянница'):G(gb,'дядя','тётя','дядя/тётя');
+  else if(m===1&&df===2)rel=d1<d2?G(gb,'внучатый племянник','внучатая племянница','внучатый племянник/внучатая племянница'):G(gb,'двоюродный дед','двоюродная бабушка','двоюродный дед/бабушка');
+  else rel=(m>1?base+G(gb,'ый','ая','ое')+' родство':'дальнее родство')+', разница '+up(df);
+  var names=L.slice(0,3).map(function(i){return '«'+NM[i]+'»';}).join(', ')+(L.length>3?' и ещё '+(L.length-3):'');
+  var out='По предкам: «'+NM[b]+'» — '+rel+' участника «'+NM[a]+'». Общий предок: '+names+' ('+up(d1)+' вверх от «'+NM[a]+'», '+up(d2)+' от «'+NM[b]+'»).';
+  if(df)out+=' «'+NM[a]+'» на '+up(df)+(d1<d2?' выше':' ниже')+'.';
+  return out;}
 function showPath(a,b){
   var s=path(a,b,false),viaEx=false;if(!s){s=path(a,b,true);viaEx=!!s;}
   head(NM[a]+' → '+NM[b],'Связь между людьми',false,'→');
   if(!s){draw(null);pan.appendChild(el('div','row','Связи в этом древе нет'));dock();return;}
   var who=KIN[b+'|'+a]?G(gen(b),'муж','жена','супруг(а)')+' и одновременно '+KIN[b+'|'+a]:roles(a).L[b];
   if(who)pan.appendChild(el('div','sum','Итог: '+NM[b]+' — '+who+' участника «'+NM[a]+'»'));
+  pan.appendChild(el('div','sum',kinCompare(a,b)));
   pan.appendChild(el('div','pr','Всего шагов: '+s.length+(viaEx?' (через бывший брак)':'')+'. Начинаем с «'+NM[a]+'»:'));
   pan.appendChild(el('div','chain',s.map(function(st){return stepRole(st[0],st[1],st[2]);}).join(' → ')));
   svg.querySelectorAll('.hl').forEach(function(e){e.classList.remove('hl');});
@@ -848,7 +870,7 @@ function generation(dir){var rows={};svg.querySelectorAll('.p:not(.gone)>.card')
   api.go(rows[next].sort(function(a,b){return Math.abs(a-mx)-Math.abs(b-mx);})[0],next+40);}
 $('gUp').onclick=function(){generation(-1);};$('gDown').onclick=function(){generation(1);};
 $('bHelp').onclick=function(){sheet(hlp,true);};
-document.querySelectorAll('.sheet').forEach(function(s){s.onclick=function(e){if(e.target===s||e.target.classList.contains('cl'))sheet(s,false);};});
+document.querySelectorAll('.sheet').forEach(function(s){s.onclick=function(e){if(s.id==='gate')return;if(e.target===s||e.target.classList.contains('cl')){sheet(s,false);if(s.id==='help')gateCheck();}};});
 /* ── PNG: картинка поверх страницы, её можно сохранить долгим нажатием ── */
 $('png').onclick=function(){
   var c=svg.cloneNode(true);c.setAttribute('viewBox',HV);
@@ -958,9 +980,48 @@ function openFamily(){
   draw(ME);showFamily();fitView();}
 function fillPick(){var box=$('pickList'),v=$('pickQ').value.trim().toLowerCase();box.innerHTML='';
   Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,b){return NM[a].localeCompare(NM[b]);}).slice(0,50).forEach(function(i){
-    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(!goDyn(i))openFamily();};box.appendChild(d);});}
+    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(!goDyn(i)){openFamily();gateCheck();}};box.appendChild(d);});}
 function openPick(){$('pickQ').value='';fillPick();sheet($('pick'),true);}
 $('pickQ').oninput=fillPick;
+
+/* ── вход: обязательно выбрать себя (хранится только в этом браузере) и свой пол (уходит в общую базу командой /пол) ── */
+function gk(){return 'ftmeg:'+(location.pathname||'').replace(/[^\/]*$/,'')+ME;}
+(function(){var g=ME&&ls(gk());if(ME&&ME in P&&!DBG[ME]&&(g==='m'||g==='f')){GO[ME]=g;refresh();}})();
+function gateBox(title,build){var b=$('gate').querySelector('.box');b.innerHTML='';b.appendChild(el('h2',null,title));build(b);sheet($('gate'),true);}
+function gateCheck(){
+  try{if(sessionStorage.getItem('ftskip')==='1')return;}catch(e){}
+  if(!ME){gatePick();return;}
+  if(!(ME in P))return;
+  var g=ls(gk());
+  if(!DBG[ME]&&g!=='m'&&g!=='f')gateGender();}
+function gatePick(){
+  gateBox('Кто вы на схеме?',function(b){
+    b.appendChild(el('p',null,'Выберите себя: от вас будет считаться родство. Выбор запоминается только в этом браузере.'));
+    var q=el('input');q.id='gateQ';q.placeholder='Введите своё имя…';q.setAttribute('autocomplete','off');b.appendChild(q);
+    var box=el('div');b.appendChild(box);
+    function fill(){var v=q.value.trim().toLowerCase();box.innerHTML='';
+      Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,c){return NM[a].localeCompare(NM[c]);}).slice(0,50).forEach(function(i){
+        var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('gate'),false);gateCheck();};box.appendChild(d);});}
+    q.oninput=fill;fill();
+    var sk=el('button','cl','Меня нет в списке, просто смотрю');
+    sk.onclick=function(){try{sessionStorage.setItem('ftskip','1');}catch(e){}sheet($('gate'),false);};b.appendChild(sk);});}
+function gateGender(){
+  gateBox('Ваш пол',function(b){
+    b.appendChild(el('p',null,'Нужно выбрать, чтобы подписи родства (муж или жена, брат или сестра и так далее) были правильными. Выберите один вариант.'));
+    [['m','Мужской'],['f','Женский']].forEach(function(o){var x=el('button','cl',o[1]);x.onclick=function(){ownGender(o[0]);};b.appendChild(x);});});}
+function copyText(t,done){var ok=false;
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);ok=true;}}catch(e){}
+  if(!ok){try{var ta=el('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();ok=document.execCommand('copy');document.body.removeChild(ta);}catch(e){}}
+  done(ok);}
+function ownGender(v){
+  ls(gk(),v);GO[ME]=v;clearTags();refresh();
+  var cmd='/пол '+(v==='m'?'м':'ж');
+  gateBox('Запишите пол в общую базу',function(b){
+    b.appendChild(el('p',null,'Пол уже учтён на вашей странице. Чтобы он запомнился для всех участников, отправьте в чат с ботом команду:'));
+    var c=el('p');c.appendChild(el('b',null,cmd));b.appendChild(c);
+    var a=el('a','cl','Открыть Telegram и отправить');a.href='tg://msg?text='+encodeURIComponent(cmd);a.style.cssText='text-decoration:none;text-align:center';b.appendChild(a);
+    var cp=el('button','cl','Скопировать команду');cp.onclick=function(){copyText(cmd,function(ok){cp.textContent=ok?'Скопировано ✓':'Не вышло скопировать, введите вручную';});};b.appendChild(cp);
+    var dn=el('button','cl','Готово');dn.onclick=function(){sheet($('gate'),false);};b.appendChild(dn);});}
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
    Раскладку считает бот заранее, телефон ничего не пересчитывает: только грузит маленькую страницу. ── */
 var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
@@ -1081,7 +1142,7 @@ document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest&&t.
 document.addEventListener('visibilitychange',function(){if(document.hidden){if(bgm)bgm.pause();}else playBg();});
 $('introSub').textContent=META.title||'Семейное древо';
 function enter(){if(entered)return;entered=true;try{sessionStorage.setItem('ftin','1');}catch(e){}$('intro').classList.add('gone');initAudio();playBg();fxStart();
-  if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}
+  if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}else gateCheck();
   setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
 $('enter').onclick=enter;
 try{$('enter').focus();}catch(e){}
