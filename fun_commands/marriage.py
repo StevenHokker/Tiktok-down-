@@ -8,8 +8,7 @@
   /усыновить [@user] супружеская пара усыновляет участника (нужно согласие только усыновляемого)
   /разусыновить      только создатель: снять с участника всех родителей (брак остаётся)
   /стереть           только создатель: полностью стереть участника из родословной чата
-  /семья [@user]     семейное древо
-  /родословная       общее древо чата: все семьи на одной картинке
+  /родословная       общее древо чата: все семьи на одной картинке (на странице есть кнопка «Моя семья»)
   /браки             список всех браков чата: дата и срок в днях/часах
   /мойбрак [@user]   профиль брака
   /пол [м|ж|сброс]   пол для подписей в древе (муж, жена, отец, дочь…)
@@ -66,7 +65,7 @@ REP_STEP = 1.5            # +/- к шансу за каждый пункт ре�
 REP_CLAMP = 30            # репутация учитывается в пределах ±этого значения
 CHANCE_MIN = 1            # шанс всегда в этих пределах, %
 CHANCE_MAX = 95
-TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в /семья
+TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в личном древе
 TREE_MAX_LINES = 40
 CHAT_TREE_MAX_PEOPLE = 0   # сколько людей рисовать в /родословная (0 = всех)
 CHAT_TREE_MAX_SIDE = 12000  # предел длинной стороны картинки /родословная, px
@@ -983,7 +982,7 @@ def _by_gender(gen, male, female, neutral):
     return male if gen == "m" else female if gen == "f" else neutral
 
 
-MAX_EXTRA_RELATIVES = 60   # сколько родственников по браку и боковых веток добавлять в /семья
+MAX_EXTRA_RELATIVES = 60   # сколько родственников по браку и боковых веток добавлять в личном древе
 
 
 def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None):
@@ -2801,44 +2800,6 @@ def register_marriage(client):
             return
 
         await say(event, text)
-
-    # ── /семья ──
-
-    @client.on(events.NewMessage(
-        pattern=r"^/семья(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+([A-Za-zА-Яа-яЁё]+))?\s*$"
-    ))
-    async def family_tree(event):
-        if not event.is_group:
-            return
-
-        word = event.pattern_match.group(2)
-        if word and normalize_theme(word) is None:
-            await say(event, "❓ Тема древа: светлая или тёмная. Например: /семья тёмная")
-            return
-
-        reply = await event.get_reply_message()
-        user = None
-        if reply:
-            user = await reply.get_sender()
-        elif event.pattern_match.group(1):
-            try:
-                user = await client.get_entity(event.pattern_match.group(1))
-            except Exception:
-                await say(event, "❌ Не удалось найти участника.")
-                return
-        else:
-            user = await event.get_sender()
-
-        if not is_real_user(user):
-            return
-
-        with session() as db:
-            remember(db, event.chat_id, user.id, user_name(user))
-            text = render_tree(db, event.chat_id, user.id)
-            graph = collect_family(
-                db, event.chat_id, user.id, theme=tree_theme(db, getattr(event, "sender_id", None), word))
-
-        await send_tree(event, text, graph, page=("u%s" % user.id, user.id))
 
     # ── /родословная ──
 

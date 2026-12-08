@@ -1491,7 +1491,7 @@ def _render(graph, max_side, fmt, sound_base=None):
             if pid in kin_lines:
                 need = max(need, H_TEXT_X + 20 + width_of(kin_lines[pid], H_META_FONT))
             box_w[pid] = int(math.ceil(max(H_BOX_MIN_W, min(H_BOX_MAX_W, need))))
-        bh = H_BOX_H + H_ROW_H * ((1 if victims else 0) + (1 if kin_lines else 0))
+        bh = H_BOX_H + H_ROW_H * (1 + (1 if victims else 0) + (1 if kin_lines else 0))
         for pid, name in names.items():
             room = box_w[pid] - H_TEXT_X - 16
             fitted[pid] = fit_text_block(probe, name, room / H_BOLD_K, 32, S, H_NAME_MAX, H_NAME_MIN)

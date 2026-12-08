@@ -142,6 +142,9 @@ def card(x, y, w, h, *, lines, size, meta, ini, focus, adopt, victim_text, victi
     if kin:
         cy = y + 70 + 22 * kin_row
         o.append('<g class="kn"><text class="kt" x="%.1f" y="%.1f">%s</text></g>' % (tx, cy + 4, _x(kin)))
+    # строка «кем приходится» внутри карточки: пустая, заполняет и красит её скрипт страницы
+    o.append('<g class="rs"><rect x="%.1f" y="%.1f" width="%.1f" height="18" rx="7"/>'
+             '<text x="%.1f" y="%.1f"></text></g>' % (x + 8, y + h - 24, w - 16, x + w / 2, y + h - 11))
     return "".join(o)
 
 
@@ -266,6 +269,14 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .vt{fill:#4a1d27;stroke:#b9525e;stroke-width:.8}
 .vtx{fill:#ffb3ba;font-size:9px;font-weight:700;letter-spacing:.6px;text-anchor:middle}
 .kt{fill:#c4d0d9;font-size:11px}
+.gone{display:none}
+.rs{display:none;pointer-events:none}.rs.on{display:inline}
+.rs text{font-size:11px;font-weight:700;text-anchor:middle}
+.rs.b rect{fill:#4a3b1c;stroke:#d9b36c;stroke-width:1}.rs.b text{fill:#ffe3a6}
+.rs.n rect{fill:#173a4b;stroke:#79b9d7;stroke-width:1}.rs.n text{fill:#bfe8fb}
+/* жертва инцеста: красные свечение и рамка при любом выделении */
+.p[data-v="1"]>.gl{stroke:#ff1f3a;stroke-width:7;opacity:.55}
+.p.p[data-v="1"]>.card{stroke:#ff3b4f;stroke-width:2.4}
 /* живые эффекты: «сок» по ветвям, рост линий, листья распускаются, блик на карточках */
 .fl{fill:none;stroke:#f0d49a;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;opacity:.9;animation:sap 6s linear infinite}
 .m .fl{stroke:#ffd9e5}
@@ -295,9 +306,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 #wrap svg{display:block;width:100%;height:100%}
 #wrap #tree>.bgr{display:none}
 svg.dim .hl{opacity:1!important}
-body.focus svg.dim .p{opacity:.17}
-body.focus svg.dim .e,body.focus svg.dim .m,body.focus svg.dim .pp{opacity:.1}
-body.focus svg.dim .hl{opacity:1!important}
 
 /* верхняя панель */
 .topbar{position:fixed;z-index:6;left:16px;right:16px;top:calc(14px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:12px;pointer-events:none}
@@ -305,6 +313,8 @@ body.focus svg.dim .hl{opacity:1!important}
 .brand{padding:10px 14px;border-radius:14px;display:flex;align-items:center;gap:10px;min-width:0}
 .sigil{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(145deg,#5b4b32,#292e36);color:var(--gold2);font-size:17px;border:1px solid #c9a96b66}
 .brand b{font-size:13px;letter-spacing:.11em;text-transform:uppercase;white-space:nowrap}
+.brand>div:last-child{min-width:0;overflow:hidden}
+.brand b{display:block;overflow:hidden;text-overflow:ellipsis}
 .brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:.03em;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search{position:relative;margin-left:auto;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:13px;width:min(290px,38vw)}
 .search>span{color:var(--muted)}
@@ -373,7 +383,7 @@ body.focus svg.dim .hl{opacity:1!important}
 .row.step{border-left:2px solid var(--gold);padding-left:10px;font-size:13px}
 .go{display:block;width:100%;margin-top:6px;padding:10px 14px;border-radius:11px;border:1px solid #d9b36c55;background:#d9b36c18;color:var(--gold2);font-weight:600;font-size:13px}
 .go:active{transform:scale(.98)}
-.info.mini .badges,.info.mini .stats,.info.mini .row,.info.mini .go,.info.mini .kin,.info.mini .sum,.info.mini .chain,.info.mini .pr{display:none}
+.info.mini .fam,.info.mini .badges,.info.mini .stats,.info.mini .row,.info.mini .go,.info.mini .kin,.info.mini .sum,.info.mini .chain,.info.mini .pr{display:none}
 .info.mini .infoHead{margin-bottom:0}
 
 /* справка и картинка */
@@ -392,9 +402,9 @@ body.focus svg.dim .hl{opacity:1!important}
 
 @media(max-width:700px){
 .topbar{left:8px;right:8px;top:calc(8px + env(safe-area-inset-top,0px));gap:6px;flex-wrap:wrap}
-.brand{padding:7px 9px;min-width:0;flex:1 1 0}
-.brand b{font-size:10px}
-.brand small{font-size:9px;max-width:34vw}
+.brand{padding:7px 9px;gap:8px;min-width:150px;flex:1 1 0;overflow:hidden}
+.brand b{font-size:10px;letter-spacing:.05em}
+.brand small{font-size:9px;max-width:100%}
 .sigil{width:26px;height:26px}
 .search{order:3;width:100%;margin-left:0;padding:7px 10px}
 .search input{font-size:16px}
@@ -406,6 +416,7 @@ body.focus svg.dim .hl{opacity:1!important}
 body.sel .legend{display:none}
 .zoom{right:8px;bottom:calc(8px + var(--ph))}
 .hint{display:none}
+.flt button{padding:7px 8px;font-size:11px}
 .footer{top:calc(116px + env(safe-area-inset-top,0px));font-size:8px}
 #bn{top:calc(120px + env(safe-area-inset-top,0px))}
 }
@@ -434,6 +445,15 @@ PAGE_CSS += r"""
 .badge.green{background:#5ccf8f22;border-color:#5ccf8f66;color:#a9efc8}
 #meBtn{font-weight:800;font-size:13px}
 .t2 button{font-size:15px}
+#meBtn{white-space:nowrap;color:var(--gold2)}
+.flt{display:none;position:fixed;z-index:6;left:50%;top:80px;transform:translateX(-50%);gap:4px;padding:4px;border-radius:12px;background:#18212bf5;border:1px solid #5361717a;box-shadow:var(--shadow);white-space:nowrap}
+.flt.on{display:flex}
+.flt button{border:0;border-radius:9px;padding:7px 11px;background:transparent;font-size:12px}
+.flt button.active{background:#ffffff1c;font-weight:700}
+.flt [data-f="b"]{color:#ffe3a6}.flt [data-f="n"]{color:#bfe8fb}
+body.flton .footer{display:none}
+.chip.kb{border-color:#d9b36c;color:#ffe3a6}.chip.kn{border-color:#79b9d7;color:#bfe8fb}
+#pickQ{width:100%;padding:11px 12px;border-radius:11px;border:1px solid #63708088;background:#10141a;color:var(--text);font:inherit;font-size:16px}
 .mm{display:none;position:fixed;left:16px;bottom:76px;z-index:5;border-radius:11px;background:#18212bf0;border:1px solid #5361717a;box-shadow:var(--shadow);overflow:hidden;touch-action:none;cursor:pointer}
 .mm.on{display:block}
 .mm svg{display:block;width:100%;height:100%}
@@ -469,11 +489,12 @@ TREE_CSS = compat_colors(TREE_CSS)
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
-<div class="tools t2"><button id="meBtn" title="Это я: найти себя на схеме" aria-label="Это я">Я</button><button id="feedBtn" title="Лента событий" aria-label="Лента событий">≡</button><button id="tlBtn" title="Ползунок времени" aria-label="Ползунок времени">◷</button></div>
-<div class="tools"><button id="mAll" class="active" title="Показать всё" aria-label="Показать всё">◈</button><button id="mFocus" title="Режим связей: остальные тускнеют" aria-label="Режим связей">⌖</button><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="fx" title="Эффекты: выключить" aria-label="Эффекты">✦</button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
+<div class="tools t2"><button id="meBtn" title="Показать всех моих родственников" aria-label="Моя семья">Моя семья</button><button id="feedBtn" title="Лента событий" aria-label="Лента событий">≡</button><button id="tlBtn" title="Ползунок времени" aria-label="Ползунок времени">◷</button></div>
+<div class="tools"><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="fx" title="Эффекты: выключить" aria-label="Эффекты">✦</button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
 </div>
 <div id="intro"><div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1><p id="introSub">Семейное древо</p><button id="enter" type="button">Войти</button><div class="introNote">Со звуком · выключить можно кнопкой ♪ сверху</div></div></div>
 <div class="footer" id="foot"></div>
+<div class="flt" id="flt"><button data-f="all" class="active">Все родственники</button><button data-f="b">Кровные</button><button data-f="n">Не кровные</button></div>
 <div id="bn"></div>
 <aside class="info" id="info" aria-live="polite"></aside>
 <div class="legend" id="legend"></div>
@@ -482,20 +503,21 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <div class="hint">Перетаскивайте · колесо мыши — масштаб · нажмите на карточку</div>
 <div class="zoom" id="ctl"><button id="zin" title="Приблизить" aria-label="Приблизить">+</button><button id="zout" title="Отдалить" aria-label="Отдалить">&minus;</button><button id="home" title="Показать всё древо" aria-label="Показать всё древо">&#8962;</button><button id="gUp" class="sm" title="Поколение выше" aria-label="Поколение выше">▲</button><button id="gDown" class="sm" title="Поколение ниже" aria-label="Поколение ниже">▼</button></div>
 <div class="sheet" id="help"><div class="box"><h2>Как пользоваться</h2>
-<ol><li><b>Нажмите на карточку</b> — справа (на телефоне снизу) откроется досье: родители, супруги, дети, братья и сёстры. На схеме подсветится родня, а подписи покажут, кем остальные приходятся выбранному человеку.</li>
+<ol><li><b>Нажмите на карточку</b> — справа (на телефоне снизу) откроется досье: родители, супруги, дети, братья и сёстры. На схеме останется только его родня, а внутри карточек появится, кем каждый ему приходится. Нажмите на пустое место, чтобы вернуть всех.</li>
 <li><b>Поиск</b> сверху: начните вводить имя и выберите человека из списка.</li>
 <li><b>Связь между людьми:</b> в досье нажмите «Показать связь…», затем на втором человеке.</li>
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; схему можно тянуть пальцем. «⌂» — показать всё древо, «▲» и «▼» — перейти к соседнему поколению.</li>
 <li><b>Звук:</b> фоновая музыка и щелчки включаются при входе; кнопка «♪» сверху выключает и включает звук.</li>
-<li><b>Режимы:</b> «◈» — все карточки видны всегда, «⌖» — при выборе остальные тускнеют. «↺» сбрасывает вид.</li>
+<li><b>Фильтр:</b> когда выбран человек, сверху можно оставить всех родственников, только кровных или только не кровных. Кровные (золотые подписи) связаны через родителей и детей, включая усыновление первой парой; не кровные (голубые) — по браку и через отчима или мачеху. «↺» сбрасывает вид.</li>
 <li><b>Пол:</b> по умолчанию ни у кого не задан, подписи нейтральные. В досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол запоминается для каждого человека отдельно, пока открыта страница, и нигде не записывается; «сбросить всё» возвращает нейтральные подписи.</li>
-<li><b>Это я:</b> откройте свою карточку и нажмите «это я» (запоминается в этом браузере). Кнопка «Я» сверху находит вас, а в досье и поиске появляется «кем приходится вам».</li>
+<li><b>Моя семья:</b> кнопка сверху показывает всех ваших родственников в любом колене и их список. В первый раз выберите себя (запоминается в этом браузере), а в досье и поиске появляется «кем приходится вам».</li>
 <li><b>Лента (≡)</b> показывает браки, разводы и усыновления от новых к старым; нажатие на запись ведёт к человеку.</li>
 <li><b>Время (◷):</b> тяните ползунок или нажмите ▶, чтобы увидеть, как древо росло. Картинка (PNG) сохраняет то, что показано на ползунке.</li>
 <li><b>Миникарта</b> появляется слева внизу, когда схема приближена: нажмите или потяните, чтобы переместиться.</li>
 <li><b>Картинка:</b> кнопка со стрелкой вниз собирает схему в PNG.</li></ol>
 <p><b>Обозначения.</b> Светло-розовое сердце — брак, серое перечёркнутое — прежний брак, ярко-красное с белым «!» — кровосмесительный брак (участники такого брака отмечены красной меткой «ЖЕРТВА ИНЦЕСТА»). Рядом с сердцем — полная дата брака. Поколения считаются внутри каждой семьи сверху вниз: I — верхний ряд, где самые ранние браки. Голубой пунктир — приёмный родитель, значок ✧ на карточке — усыновлённый. Золотая обводка — выбранный человек, голубая — его ближайшая родня, золотой пунктир — кровные родственники, голубой точечный — родня по браку. Зелёная точка — человек, от которого строится древо.</p>
 <button class="cl">Понятно</button></div></div>
+<div class="sheet" id="pick"><div class="box"><h2>Кто вы на схеме?</h2><input id="pickQ" placeholder="Введите своё имя…" autocomplete="off"><div id="pickList"></div><button class="cl">Отмена</button></div></div>
 <div class="sheet" id="feed"><div class="box"><h2>Лента событий</h2><div id="feedList"></div><button class="cl">Закрыть</button></div></div>
 """
 
@@ -546,7 +568,7 @@ svg.querySelectorAll('.m').forEach(function(m){var a=m.getAttribute('data-a'),b=
   if(x){add(ex,a,b);add(ex,b,a);}else{add(sp,a,b);add(sp,b,a);}});
 svg.querySelectorAll('.pp').forEach(function(m){var a=m.getAttribute('data-a'),b=m.getAttribute('data-b');if(a in P&&b in P)M.push({el:m,a:a,b:b});});
 function walk(F,rel){var out={},seen={},fr=[F],d=0;seen[F]=1;
-  while(fr.length&&d<8){d++;var nx=[];fr.forEach(function(u){K(rel,u).forEach(function(v){if(!seen[v]){seen[v]=1;out[v]=d;nx.push(v);}});});fr=nx;}
+  while(fr.length){d++;var nx=[];fr.forEach(function(u){K(rel,u).forEach(function(v){if(!seen[v]){seen[v]=1;out[v]=d;nx.push(v);}});});fr=nx;}
   return out;}
 var GEN={};
 function roles(F){
@@ -610,32 +632,60 @@ function roles(F){
     else if(desc[k]===2){var kg=gen(k);put(p,pw(p)+' '+(kg==='m'?'внука':kg==='f'?'внучки':'внука/внучки'),'m');}});
   return {L:L,C:C};
 }
-/* ── подписи и подсветка дальней родни ── */
-var tagFor=null,lastK=0;
-function scaleK(){var v=svg.getAttribute('viewBox').split(/[ ,]+/).map(Number),r=svg.getBoundingClientRect();return Math.max(v[2]/r.width,v[3]/r.height)||1;}
-function clearTags(){svg.querySelectorAll('.rl').forEach(function(t){t.parentNode.removeChild(t);});
-  svg.querySelectorAll('.rx,.rb,.rm').forEach(function(e){e.classList.remove('rx');e.classList.remove('rb');e.classList.remove('rm');});}
-function hit(a,b){return a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];}
-function draw(F){
-  clearTags();tagFor=F;if(!F)return;
-  var R=roles(F),L=R.L,C=R.C,bg='#10141a',k=scaleK(),fs=Math.min(30,Math.max(16,14*k));lastK=k;
-  var placed=[],items=[];
-  svg.querySelectorAll('.p').forEach(function(g){var id=g.getAttribute('data-id');if(id===F||!(id in L)||g.classList.contains('tlh'))return;
-    var r=g.querySelector('.card');items.push({g:g,id:id,x:+r.getAttribute('x'),y:+r.getAttribute('y'),w:+r.getAttribute('width'),h:+r.getAttribute('height')});});
-  items.sort(function(a,b){return a.y-b.y||a.x-b.x;});
-  items.forEach(function(it){
-    var cat=C[it.id],t=L[it.id],w=t.length*fs*0.56+10,h=fs+4,cx=it.x+it.w/2;
-    if(!it.g.classList.contains('hl'))it.g.classList.add('rx',cat==='m'?'rm':'rb');
-    var ys=[it.y-6,it.y+it.h+h,it.y-6-h,it.y+it.h+2*h,it.y-6-2*h,it.y+it.h+3*h],y=ys[0];
-    for(var i=0;i<ys.length;i++){var bb=[cx-w/2,ys[i]-h,cx+w/2,ys[i]];
-      if(!placed.some(function(p){return hit(p,bb);})){y=ys[i];break;}}
-    placed.push([cx-w/2,y-h,cx+w/2,y]);
-    var e=document.createElementNS(NS,'text');
-    e.setAttribute('class','rl');e.setAttribute('x',cx);e.setAttribute('y',y);e.setAttribute('text-anchor','middle');
-    e.setAttribute('font-size',fs);e.setAttribute('font-weight','700');e.setAttribute('fill',cat==='m'?'#8fd0ed':'#f0d49a');
-    e.setAttribute('stroke',bg);e.setAttribute('stroke-width',fs/4);e.setAttribute('paint-order','stroke');
-    e.setAttribute('style','pointer-events:none');e.textContent=t;svg.appendChild(e);});
-}
+/* ── родня: кто остаётся на схеме, подписи внутри карточек ── */
+var tagFor=null,FLT='all',famMode=false,pathMode=false,CARD={};
+svg.querySelectorAll('.p').forEach(function(g){CARD[g.getAttribute('data-id')]=g;});
+/* {id:'b' кровный | 'n' не кровный}: без ограничения по коленам.
+   Бывшие супруги берутся только свои: их родня уже не наша. */
+function family(F){
+  var up={},bl={},out={},seen={},q;
+  function spread(start,rel,into){var st=[start];into[start]=1;
+    while(st.length){var u=st.pop();K(rel,u).forEach(function(v){
+      var c=rel===par?u:v,p=rel===par?v:u;
+      if(!into[v]&&!isStep(c,p)){into[v]=1;st.push(v);}});}}
+  spread(F,par,up);
+  Object.keys(up).forEach(function(a){spread(a,kid,bl);});
+  seen[F]=1;q=[F];
+  while(q.length){var u=q.shift();[par,kid,sp].forEach(function(rel){K(rel,u).forEach(function(v){
+    if(!seen[v]){seen[v]=1;q.push(v);}});});}
+  K(ex,F).forEach(function(v){seen[v]=1;});
+  Object.keys(seen).forEach(function(v){if(v!==F&&v in P)out[v]=bl[v]?'b':'n';});
+  return out;}
+function clearTags(){
+  svg.querySelectorAll('.gone').forEach(function(e){e.classList.remove('gone');});
+  svg.querySelectorAll('.rb,.rm').forEach(function(e){e.classList.remove('rb');e.classList.remove('rm');});
+  svg.querySelectorAll('.rs.on').forEach(function(t){t.setAttribute('class','rs');var id=t.parentNode.getAttribute('data-id'),m=t.parentNode.querySelector('.mta');
+    if(m&&hasFocus)fitMeta(m,metaFor(id,RL[id],gen(id)),ROOM[id]);});}
+function fitText(t,s,room){t.textContent=s;t.style.fontSize='';
+  if(!t.getComputedTextLength)return;
+  var fs=11;while(fs>8.5&&t.getComputedTextLength()>room){fs-=0.5;t.style.fontSize=fs+'px';}
+  var n=s.length;while(n>1&&t.getComputedTextLength()>room){n--;t.textContent=s.slice(0,n)+'…';}}
+function badge(id,text,cat){var g=CARD[id],b=g&&g.querySelector('.rs');if(!b)return;
+  b.setAttribute('class','rs on '+cat);
+  fitText(b.querySelector('text'),text,+b.querySelector('rect').getAttribute('width')-8);
+  var m=g.querySelector('.mta');if(m&&hasFocus)fitMeta(m,metaFor(id,'',gen(id)),ROOM[id]);}
+function nameRole(L,id,cat){return L[id]||(cat==='b'?'кровный родственник':'родня по браку');}
+function filterBar(on){var f=$('flt');f.classList.toggle('on',on);document.body.classList.toggle('flton',on);
+  if(on){var t=$('top').getBoundingClientRect();f.style.top=(t.bottom+6)+'px';}}
+/* F — выбранный человек (null: вернуть всех); keep — кого не скрывать (цепочка связи) */
+function draw(F,keep){
+  clearTags();tagFor=F;filterBar(!!F&&!keep);
+  var c=F||(hasFocus?FOC:null);if(!c)return;
+  var fam=family(c),L=roles(c).L,vis={};vis[c]=1;
+  Object.keys(fam).forEach(function(id){
+    var cat=fam[id];if(F&&!keep&&FLT!=='all'&&FLT!==cat)return;
+    vis[id]=1;badge(id,nameRole(L,id,cat),cat);
+    if(F)CARD[id].classList.add(cat==='b'?'rb':'rm');});
+  if(!F)return;
+  if(keep)keep.forEach(function(id){vis[id]=1;});
+  Object.keys(CARD).forEach(function(id){CARD[id].classList.toggle('gone',!vis[id]);});
+  E.forEach(function(e){e.el.classList.toggle('gone',!(vis[e.c]&&e.ps.some(function(p){return vis[p];})));});
+  M.forEach(function(m){m.el.classList.toggle('gone',!(vis[m.a]&&vis[m.b]));});
+  mmSoon();}
+document.querySelectorAll('#flt button').forEach(function(btn){btn.onclick=function(){
+  FLT=btn.getAttribute('data-f');
+  document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x===btn);});
+  if(tagFor){draw(tagFor);if(famMode){showFamily();fitView();}}};});
 /* ── досье человека ── */
 var pan=$('info'),bn=$('bn'),linkFrom=null,lastId=null,narrow=window.matchMedia?window.matchMedia('(max-width:700px)'):{matches:false};
 function dock(){document.documentElement.style.setProperty('--ph',(pan.classList.contains('open')&&narrow.matches?pan.offsetHeight+16:0)+'px');}
@@ -665,15 +715,15 @@ function refresh(){
     if(lab===RL0[id]&&gen(id)===P[id]){t.textContent=META0[id];t.style.fontSize='';}else fitMeta(t,metaFor(id,lab,gen(id)),ROOM[id]);});}
 function setGender(id,v){
   if(v&&v!=='n')GO[id]=v;else delete GO[id];
-  refresh();
+  clearTags();refresh();
   var st=pan.scrollTop;show(id);pan.scrollTop=st;
-  if(!hasFocus)draw(id);}
-function resetGenders(id){GO={};refresh();var st=pan.scrollTop;show(id);pan.scrollTop=st;if(!hasFocus)draw(id);}
+  draw(id);}
+function resetGenders(id){GO={};clearTags();refresh();var st=pan.scrollTop;show(id);pan.scrollTop=st;draw(id);}
 function chips(box,ids){ids.forEach(function(i){var c=el('span','chip'+(VIC[i]?' bad':''),NM[i]);c.onclick=function(){go(i);};box.appendChild(c);});}
 function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el('b',null,t));chips(r,ids);pan.appendChild(r);}
 function go(id){api.pick(id);api.focus(id);}
 function sibsOf(id){var r=[];K(par,id).forEach(function(p){r=r.concat(K(kid,p));});return r.filter(function(v,i,a){return a.indexOf(v)===i&&v!==id;});}
-function cancelLink(){var was=linkFrom;linkFrom=null;bn.style.display='none';if(was&&lastId===was)show(was);}
+function cancelLink(){var was=linkFrom;linkFrom=null;bn.style.display='none';if(was&&lastId===was){show(was);draw(was);}}
 function head(title,sub,vic,av,ph){pan.innerHTML='';pan.classList.remove('mini');setOpen(true);
   var x=el('button','close','×');x.title='Закрыть';x.setAttribute('aria-label','Закрыть');x.onclick=function(){cancelLink();api.pick(null);};pan.appendChild(x);
   var h=el('div','infoHead');h.title='Нажмите, чтобы свернуть или развернуть';h.onclick=function(){pan.classList.toggle('mini');dock();};
@@ -705,9 +755,9 @@ function show(id){
     c.onclick=function(){setGender(id,o[0]);};gr.appendChild(c);});
   if(Object.keys(GO).length){var rs=el('span','chip','сбросить всё');rs.title='Вернуть всем нейтральные подписи';rs.onclick=function(){resetGenders(id);};gr.appendChild(rs);}
   pan.appendChild(gr);
-  var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','по браку'));pan.appendChild(lg);
+  var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','не кровные'));pan.appendChild(lg);
   var b=el('button','go','Показать связь с другим человеком');
-  b.onclick=function(){linkFrom=id;setOpen(false);bn.textContent='Нажмите на второго человека на схеме · отмена: нажать сюда';bn.style.display='block';};
+  b.onclick=function(){linkFrom=id;famMode=false;setOpen(false);draw(null);bn.textContent='Нажмите на второго человека на схеме · отмена: нажать сюда';bn.style.display='block';};
   pan.appendChild(b);dock();
 }
 function path(a,b,useEx){
@@ -727,7 +777,7 @@ var WAY={p:'▲ на поколение вверх: к родителю',c:'▼ 
 function showPath(a,b){
   var s=path(a,b,false),viaEx=false;if(!s){s=path(a,b,true);viaEx=!!s;}
   head(NM[a]+' → '+NM[b],'Связь между людьми',false,'→');
-  if(!s){pan.appendChild(el('div','row','Связи в этом древе нет'));dock();return;}
+  if(!s){draw(null);pan.appendChild(el('div','row','Связи в этом древе нет'));dock();return;}
   var who=KIN[b+'|'+a]?G(gen(b),'муж','жена','супруг(а)')+' и одновременно '+KIN[b+'|'+a]:roles(a).L[b];
   if(who)pan.appendChild(el('div','sum','Итог: '+NM[b]+' — '+who+' участника «'+NM[a]+'»'));
   pan.appendChild(el('div','pr','Всего шагов: '+s.length+(viaEx?' (через бывший брак)':'')+'. Начинаем с «'+NM[a]+'»:'));
@@ -743,21 +793,20 @@ function showPath(a,b){
     line.appendChild(document.createTextNode(' — '+stepRole(u,v,t)+' участника «'+NM[u]+'»'));r.appendChild(line);
     if(KIN[v+'|'+u])r.appendChild(el('div','bad','Кровосмесительный брак: '+NM[v]+' ещё и '+KIN[v+'|'+u]+' участника «'+NM[u]+'»'));
     pan.appendChild(r);});
-  draw(a);dock();
+  var keep=[a,b];s.forEach(function(st){keep.push(st[1]);});
+  pathMode=true;draw(a,keep);dock();
 }
 function onSel(){
   var s=svg.querySelector('.p.sel'),id=s?s.getAttribute('data-id'):null;
   if(id===lastId)return;lastId=id;
   if(linkFrom&&id&&id!==linkFrom){var a=linkFrom;cancelLink();showPath(a,id);return;}
-  click();cancelLink();show(id);if(!hasFocus)draw(id);
+  if(id!==ME)famMode=false;pathMode=false;
+  click();cancelLink();show(id);draw(id);
 }
 new MutationObserver(onSel).observe(svg,{attributes:true,attributeFilter:['class'],subtree:true});
 bn.onclick=cancelLink;
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){cancelLink();}});
-var rq=0;
-new MutationObserver(function(){if(hasFocus||!tagFor||window.treeFlying)return;clearTimeout(rq);rq=setTimeout(function(){
-  var k=scaleK();if(Math.abs(k-lastK)/lastK>0.06)draw(tagFor);},140);}).observe(svg,{attributes:true,attributeFilter:['viewBox']});
-if(window.addEventListener)window.addEventListener('resize',dock);
+if(window.addEventListener)window.addEventListener('resize',function(){dock();filterBar($('flt').classList.contains('on'));});
 /* ── поиск ── */
 var qi=$('q'),res=$('res');
 function runSearch(pick){res.innerHTML='';var v=qi.value.trim().toLowerCase();if(!v)return;
@@ -780,12 +829,10 @@ $('foot').textContent='родословная · '+pl(META.gens,['поколен
 /* ── режимы, масштаб, поколения ── */
 var hlp=$('help');
 function sheet(s,on){s.classList.toggle('open',on);}
-function setMode(f){document.body.classList.toggle('focus',f);$('mAll').classList.toggle('active',!f);$('mFocus').classList.toggle('active',f);ls('ftm',f?'focus':'all');}
-$('mAll').onclick=function(){setMode(false);};$('mFocus').onclick=function(){setMode(true);};
 $('reset').onclick=function(){cancelLink();api.reset();};
 $('zin').onclick=function(){api.zoom(1/1.4);};$('zout').onclick=function(){api.zoom(1.4);};$('home').onclick=function(){api.reset();};
 var home=HV.split(' ').map(Number);
-function generation(dir){var rows={};svg.querySelectorAll('.p>.card').forEach(function(c){var y=Math.round(+c.getAttribute('y'));(rows[y]=rows[y]||[]).push(+c.getAttribute('x')+c.getAttribute('width')/2);});
+function generation(dir){var rows={};svg.querySelectorAll('.p:not(.gone)>.card').forEach(function(c){var y=Math.round(+c.getAttribute('y'));(rows[y]=rows[y]||[]).push(+c.getAttribute('x')+c.getAttribute('width')/2);});
   var v=api.box(),mid=v[1]+v[3]/2,mx=v[0]+v[2]/2,ys=Object.keys(rows).map(Number).sort(function(a,b){return a-b;});
   if(v[2]>home[2]*.55){mid=dir>0?-1e9:1e9;}
   var next=(dir>0?ys.filter(function(y){return y+40>mid+25;}):ys.filter(function(y){return y+40<mid-25;}).reverse())[0];
@@ -800,7 +847,7 @@ $('png').onclick=function(){
   c.classList.remove('dim');c.classList.remove('live');c.classList.remove('busy');
   var v=HV.split(' '),bgr=c.querySelector('.bgr');
   [bgr].forEach(function(e){e.setAttribute('x',v[0]);e.setAttribute('y',v[1]);e.setAttribute('width',v[2]);e.setAttribute('height',v[3]);});
-  c.querySelectorAll('.rl,.fl,.shn').forEach(function(t){t.parentNode.removeChild(t);});
+  c.querySelectorAll('.rs,.gone,.fl,.shn').forEach(function(t){t.parentNode.removeChild(t);});
   c.querySelectorAll('.tlh').forEach(function(t){t.parentNode.removeChild(t);});
   c.querySelectorAll('.gr,.live').forEach(function(e){e.classList.remove('gr');e.classList.remove('live');e.style.strokeDasharray='';e.style.strokeDashoffset='';e.style.animation='none';});
   c.querySelectorAll('.hl,.sel,.rx,.rb,.rm').forEach(function(e){['hl','sel','rx','rb','rm'].forEach(function(n){e.classList.remove(n);});});
@@ -869,14 +916,50 @@ function meBlock(id){
     c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};r.appendChild(c);}
   pan.appendChild(r);
 }
+/* ── «Моя семья»: только моя родня (в любом колене) и профиль семьи ── */
+function fitView(){
+  var b=null;svg.querySelectorAll('.p:not(.gone):not(.tlh)>.card').forEach(function(c){
+    var x=+c.getAttribute('x'),y=+c.getAttribute('y'),X=x+(+c.getAttribute('width')),Y=y+(+c.getAttribute('height'));
+    b=b?[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],X),Math.max(b[3],Y)]:[x,y,X,Y];});
+  if(!b)return;
+  var r=svg.getBoundingClientRect(),top=$('flt').getBoundingClientRect().bottom+8,right=r.width-8,bottom=r.height-8;
+  if(pan.classList.contains('open')){if(narrow.matches)bottom=r.height-pan.offsetHeight-16;else right=r.width-pan.offsetWidth-32;}
+  var aw=Math.max(80,right-8),ah=Math.max(80,bottom-top),k=Math.max((b[2]-b[0])/aw,(b[3]-b[1])/ah,0.8);
+  api.set([(b[0]+b[2])/2-(8+aw/2)*k,(b[1]+b[3])/2-(top+ah/2)*k,r.width*k,r.height*k]);}
+function showFamily(){
+  var fam=family(ME),L=roles(ME).L,ids=Object.keys(fam);
+  head('Моя семья',NM[ME],VIC[ME],INI[ME],PH[ME]);
+  var n={b:0,n:0};ids.forEach(function(i){n[fam[i]]++;});
+  var st=el('div','stats fam');
+  [[ids.length,'родственников'],[Object.keys(walk(ME,kid)).length,'потомков'],[n.b,'кровных'],[n.n,'не кровных']].forEach(function(s){
+    var d=el('div','stat');d.appendChild(el('b',null,String(s[0])));d.appendChild(el('small',null,s[1]));st.appendChild(d);});
+  pan.appendChild(st);
+  [['b','Кровные'],['n','Не кровные']].forEach(function(o){
+    if(FLT!=='all'&&FLT!==o[0])return;
+    var list=ids.filter(function(i){return fam[i]===o[0];});if(!list.length)return;
+    var r=el('div','row fam');r.appendChild(el('b',null,o[1]));
+    list.forEach(function(i){var c=el('span','chip k'+o[0],NM[i]+' · '+nameRole(L,i,o[0]));c.onclick=function(){go(i);};r.appendChild(c);});
+    pan.appendChild(r);});
+  if(!ids.length)pan.appendChild(el('div','row fam','Родственников пока нет'));
+  var b=el('button','go','Это не я — выбрать другого');b.onclick=openPick;pan.appendChild(b);dock();}
+function openFamily(){
+  if(tlOn)tlToggle(false);cancelLink();famMode=true;pathMode=false;
+  FLT='all';document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x.getAttribute('data-f')==='all');});
+  api.pick(ME);
+  /* наблюдатель за выбором срабатывает позже: профиль семьи ставим после него */
+  setTimeout(function(){lastId=ME;show(ME);draw(ME);showFamily();fitView();},0);}
+function fillPick(){var box=$('pickList'),v=$('pickQ').value.trim().toLowerCase();box.innerHTML='';
+  Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,b){return NM[a].localeCompare(NM[b]);}).slice(0,50).forEach(function(i){
+    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);openFamily();};box.appendChild(d);});}
+function openPick(){$('pickQ').value='';fillPick();sheet($('pick'),true);}
+$('pickQ').oninput=fillPick;
 $('meBtn').onclick=function(){
-  if(!ME){notice('Нажмите на свою карточку и выберите «это я»');return;}
-  if(ME in P){go(ME);return;}
+  if(ME&&ME in P){openFamily();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
-  if(!/^https?:/.test(location.protocol)||onIndex){notice('Вас нет на этой схеме');return;}
-  location.href='index.html#me';
+  if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.href='index.html#me';return;}
+  openPick();
 };
-if(location.hash==='#me'&&ME&&ME in P)setTimeout(function(){go(ME);},900);
+if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 /* ── события: лента и ползунок времени ── */
 var ORD={m:0,a:1,x:2},EV=[];
 (META.events||[]).forEach(function(e){
@@ -910,7 +993,7 @@ function tlApply(k){
 function tlCap(k){if(k>=EV.length)return 'Сейчас · '+pl(EV.length,['событие','события','событий']);
   if(k<1)return 'До первых событий';var e=EV[k-1];return dateStr(e[0])+' · '+evText(e);}
 function tlSet(k){rng.value=k;tlApply(k);$('tlCap').textContent=tlCap(k);
-  if(!hasFocus&&tagFor)draw(tagFor);mmSoon();}
+  if(tagFor&&!pathMode)draw(tagFor);mmSoon();}
 function tlToggle(on){tlOn=on===undefined?!tlOn:on;document.body.classList.toggle('tlon',tlOn);$('tlBtn').classList.toggle('active',tlOn);
   tlStop();rng.max=EV.length;tlSet(EV.length);}
 $('tlBtn').onclick=function(){tlToggle();};
@@ -947,7 +1030,7 @@ function mmUpdate(){
   mmR.setAttribute('x',b[0]);mmR.setAttribute('y',b[1]);mmR.setAttribute('width',b[2]);mmR.setAttribute('height',b[3]);
 }
 function mmMarks(){PG.forEach(function(p){var d=mmDots[p[1]],g=p[0];if(!d)return;
-  var c='mmc'+(g.classList.contains('sel')?' s':g.classList.contains('me')?' me':g.classList.contains('hl')?' h':'')+(g.classList.contains('tlh')?' x':'');
+  var c='mmc'+(g.classList.contains('sel')?' s':g.classList.contains('me')?' me':g.classList.contains('hl')?' h':'')+(g.classList.contains('tlh')||g.classList.contains('gone')?' x':'');
   if(d.getAttribute('class')!==c)d.setAttribute('class',c);});}
 function mmSoon(){if(mmRaf)return;
   var run=function(){mmRaf=0;mmUpdate();mmMarks();};
@@ -965,7 +1048,7 @@ paintMe();mmBuild();mmSoon();
 if(!EV.length){$('feedBtn').style.display='none';$('tlBtn').style.display='none';}
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
-setMode(ls('ftm')==='focus');
+draw(null);
 /* ── звук: фоновая музыка и щелчок; включаются кнопкой «Войти» ── */
 var SND=FT.snd||{},entered=false,sndOn=ls('ftsnd')!=='off',lastClk=0;
 function mkAudio(src,vol,loop){if(!src)return null;try{var a=new Audio(src);a.preload='auto';a.volume=vol;a.loop=!!loop;return a;}catch(e){return null;}}

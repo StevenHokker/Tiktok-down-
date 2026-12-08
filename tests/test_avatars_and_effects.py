@@ -122,7 +122,7 @@ class PageEffects(unittest.TestCase):
 
     def test_png_export_strips_effects(self):
         page = fi.build_html(self.graph)
-        self.assertIn("'.rl,.fl,.shn'", page)
+        self.assertIn("'.rs,.gone,.fl,.shn'", page)
         self.assertIn("c.classList.remove('live')", page)
 
     def test_card_html_escapes_and_is_unique(self):
