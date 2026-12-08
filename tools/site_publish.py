@@ -19,7 +19,7 @@ SITE_DIR = getattr(config, "SITE_DIR", "~/site")
 SITE_URL = getattr(config, "SITE_URL", "").rstrip("/")
 SITE_SALT = getattr(config, "SITE_SALT", "family-tree")
 PUBLISH_SITE = getattr(config, "PUBLISH_SITE", True)
-POLL_SECONDS = 20
+POLL_SECONDS = 60
 QUIET_SECONDS = 8
 TABLES = ("people", "marriages", "parents", "parent_kinds", "marriage_history",
           "orphans", "shelter", "user_prefs")

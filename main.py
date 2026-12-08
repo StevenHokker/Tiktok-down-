@@ -1134,6 +1134,9 @@ async def main():
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print()
 
+    from internals.resources import register as register_resources
+    register_resources(client)
+
     await client.run_until_disconnected()
 
 
