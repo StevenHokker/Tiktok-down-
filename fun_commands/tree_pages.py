@@ -207,7 +207,7 @@ def fingerprint(graph):
         pass
     from internals.theme import get_theme     # сменили тему — страницу нужно перезалить
     if get_theme():
-        text += "|theme:%d|v2" % get_theme()
+        text += "|theme:%d|v3" % get_theme()
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 

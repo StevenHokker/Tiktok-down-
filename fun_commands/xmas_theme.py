@@ -58,7 +58,7 @@ html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 
 #wrap .xb{animation:xtw 4.5s steps(1,end) infinite}
 #wrap .xb1{animation-delay:-1.5s}
 #wrap .xb2{animation-delay:-3s}
-@keyframes xtw{0%{opacity:1}50%{opacity:.55}}
+@keyframes xtw{0%{fill-opacity:1}50%{fill-opacity:.55}}
 #wrap .live .p{animation:xin .9s cubic-bezier(.2,1.4,.4,1) backwards}
 @keyframes xin{from{opacity:0;transform:translateY(-22px)}}
 html body .info.open{animation:xpop .45s ease-out}
