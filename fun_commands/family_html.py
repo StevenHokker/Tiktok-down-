@@ -356,7 +356,7 @@ svg.dim .hl{opacity:1!important}
 /* досье человека */
 .info{position:fixed;right:16px;top:calc(78px + env(safe-area-inset-top,0px));z-index:5;width:300px;max-height:calc(100% - 170px);overflow:auto;padding:16px;border-radius:16px;background:linear-gradient(145deg,#202a35f7,#151c25f7);border:1px solid #63708088;box-shadow:var(--shadow);transform:translateX(calc(100% + 24px));visibility:hidden;transition:transform .25s,visibility 0s .25s;overscroll-behavior:contain}
 .info.open{transform:translateX(0);visibility:visible;transition:transform .25s}
-.infoHead{display:flex;gap:11px;align-items:center;margin-bottom:12px;padding-right:30px;cursor:pointer}
+.infoHead{display:flex;gap:11px;align-items:center;margin-bottom:12px;padding-right:66px;cursor:pointer}
 .bigAvatar{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#465b6b,#263542);border:1px solid #8da1b3;color:#f1f5f8;font-size:18px;font-weight:800}
 .bigAvatar.bad{border-color:#b9525e;background:linear-gradient(145deg,#5a2a33,#2c1a20)}
 .bigAvatar.photo{border-radius:50%;background-size:cover;background-position:center;background-repeat:no-repeat;font-size:0}
@@ -372,6 +372,8 @@ svg.dim .hl{opacity:1!important}
 .stat small{color:var(--muted);font-size:10px}
 .close{position:absolute;right:10px;top:10px;width:30px;height:30px;border:0;border-radius:9px;background:transparent;color:#aab5bf;font-size:20px;line-height:1;padding:0}
 .close:hover{background:#ffffff12}
+.fold{position:absolute;right:44px;top:10px;width:30px;height:30px;border:0;border-radius:9px;background:transparent;color:#aab5bf;font-size:18px;line-height:1;padding:0}
+.fold:hover{background:#ffffff12}
 .row{margin:10px 0;line-height:1.7}
 .row>b{display:block;margin-bottom:3px;color:var(--muted);font-size:10px;letter-spacing:.07em;text-transform:uppercase}
 .chip{display:inline-block;padding:3px 11px;margin:0 5px 5px 0;border-radius:999px;background:#ffffff0a;border:1px solid #ffffff14;font-size:12px;cursor:pointer}
@@ -687,7 +689,8 @@ function draw(F,keep){
 document.querySelectorAll('#flt button').forEach(function(btn){btn.onclick=function(){
   FLT=btn.getAttribute('data-f');
   document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x===btn);});
-  if(tagFor){draw(tagFor);if(famMode){showFamily();fitView();}}};});
+  if(tagFor){draw(tagFor);if(famMode){var mn=pan.classList.contains('mini'),st=pan.scrollTop;
+    showFamily();pan.classList.toggle('mini',mn);syncFold();pan.scrollTop=st;dock();fitView();}}};});
 /* ── досье человека ── */
 var pan=$('info'),bn=$('bn'),linkFrom=null,lastId=null,narrow=window.matchMedia?window.matchMedia('(max-width:700px)'):{matches:false};
 function dock(){document.documentElement.style.setProperty('--ph',(pan.classList.contains('open')&&narrow.matches?pan.offsetHeight+16:0)+'px');}
@@ -726,9 +729,12 @@ function row(t,ids){if(!ids.length)return;var r=el('div','row');r.appendChild(el
 function go(id){api.pick(id);api.focus(id);}
 function sibsOf(id){var r=[];K(par,id).forEach(function(p){r=r.concat(K(kid,p));});return r.filter(function(v,i,a){return a.indexOf(v)===i&&v!==id;});}
 function cancelLink(){var was=linkFrom;linkFrom=null;bn.style.display='none';if(was&&lastId===was){show(was);draw(was);}}
+function syncFold(){var b=pan.querySelector('.fold');if(!b)return;var m=pan.classList.contains('mini'),t=m?'Развернуть профиль':'Свернуть профиль';
+  b.textContent=m?'▴':'▾';b.title=t;b.setAttribute('aria-label',t);}
 function head(title,sub,vic,av,ph){pan.innerHTML='';pan.classList.remove('mini');setOpen(true);
   var x=el('button','close','×');x.title='Закрыть';x.setAttribute('aria-label','Закрыть');x.onclick=function(){cancelLink();api.pick(null);};pan.appendChild(x);
-  var h=el('div','infoHead');h.title='Нажмите, чтобы свернуть или развернуть';h.onclick=function(){pan.classList.toggle('mini');dock();};
+  var fb=el('button','fold','▾');fb.onclick=function(e){e.stopPropagation();pan.classList.toggle('mini');syncFold();dock();};pan.appendChild(fb);syncFold();
+  var h=el('div','infoHead');h.title='Нажмите, чтобы свернуть или развернуть';h.onclick=function(){pan.classList.toggle('mini');syncFold();dock();};
   var ba=el('div','bigAvatar'+(vic?' bad':'')+(ph?' photo':''),ph?'':(av||'?'));if(ph)ba.style.backgroundImage='url("'+ph+'")';h.appendChild(ba);
   var t=el('div');t.appendChild(el('h2',vic?'bad':null,title));if(sub)t.appendChild(el('div','sub',sub));h.appendChild(t);pan.appendChild(h);}
 function show(id){
