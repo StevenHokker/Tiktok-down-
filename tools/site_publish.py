@@ -129,6 +129,59 @@ def _needs_push(site):
     return ahead.stdout.strip() not in ("", "0")
 
 
+# та же пустая заглушка, которую кладёт в корень tools/setup_pages.py
+STUB = "<!doctype html><meta charset=utf-8><title>·</title>".encode("utf-8")
+_KEEP_ROOT = {"index.html", "404.html"}
+_TREE_MARK = ("ftsnd", 'id="wrap"')           # по этим меткам узнаём страницу древа, а не чужой файл
+
+
+def _is_tree_page(path):
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return any(mark in text for mark in _TREE_MARK)
+
+
+def sweep_site(site, pages, assets):
+    """Удаляет с сайта всё устаревшее: старую музыку, старые стили, страницы, которых бот больше не ведёт.
+
+    Папки c/ и t/ и assets/ принадлежат боту, остальное трогаем только если это явно страница древа
+    или mp3. Возвращает список удалённых файлов (пути от корня сайта)."""
+    removed = []
+    keep = set(pages) | {"assets/" + name for name in assets}
+    for path in sorted(site.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(site).as_posix()
+        if rel.startswith(".git/") or rel in keep:
+            continue
+        top = rel.split("/", 1)[0]
+        name = path.name
+        if top in ("c", "t"):
+            stale = True                                      # любая лишняя страница или ресурс в папках бота
+        elif top == "assets":
+            stale = name.endswith(".mp3") or name.startswith("tree-")
+        elif rel == "index.html":
+            if path.read_bytes() != STUB and _is_tree_page(path):
+                path.write_bytes(STUB)                       # старое древо в корне: заменяем заглушкой
+                removed.append(rel)
+            continue
+        else:
+            stale = name.endswith(".mp3") or (name.endswith(".html") and rel not in _KEEP_ROOT
+                                              and _is_tree_page(path))
+        if stale:
+            path.unlink()
+            removed.append(rel)
+    for folder in sorted((p for p in site.rglob("*") if p.is_dir() and ".git" not in p.parts),
+                         key=lambda p: len(p.parts), reverse=True):
+        try:
+            folder.rmdir()                                    # пустые папки (старые чаты) тоже убираем
+        except OSError:
+            pass
+    return removed
+
+
 def sync_site():
     with _lock:
         try:
@@ -153,6 +206,12 @@ def sync_site():
                 for old in root.rglob("*.html"):
                     if old not in keep:
                         old.unlink()
+            if SITE_URL and pages:                  # при пустой сборке (сбой базы) ничего не чистим
+                from fun_commands.tree_pages import ASSET_FILES
+                from fun_commands import family_html
+                removed = sweep_site(site, set(pages), set(ASSET_FILES) | set(family_html.site_assets()))
+                if removed:
+                    log.info("С сайта убрано устаревшего: %d (%s)", len(removed), ", ".join(removed[:5]))
             (site / ".nojekyll").touch()
             _git(site, "add", "-A")
             if _git(site, "diff", "--cached", "--quiet").returncode != 0:
@@ -167,6 +226,7 @@ def sync_site():
                                 (pushed.stderr or pushed.stdout).strip()[:300])
                     return False
                 log.info("Сайт обновлён: страниц %d", len(pages))
+                _git(site, "gc", "--auto", "--quiet")      # старые версии не копятся в .git
             _state["fp"] = fp
             return True
         except Exception:

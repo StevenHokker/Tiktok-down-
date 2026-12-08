@@ -37,7 +37,7 @@ def sleigh_sound(assets, base=None):
 CSS = """
 :root:root{--bg:#0c2118;--panel:#143325;--panel2:#1b4030;--line:#9c4a4a;--text:#fdf6ec;--muted:#b9d3c1;--gold:#e5bd68;--gold2:#ffe2a0}
 html body{background:radial-gradient(ellipse at 50% 0%,#3a1c22 0,#123022 45%,#0a1b13 100%)}
-html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,.info,.sheet .box,.ovb,#res,#tlBar){background:#143325f5;border-color:#a94650;color:var(--text)}
+html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,.info,.sheet .box,.ovb,#res,#tlBar){background:rgba(20,51,37,0.96);border-color:#a94650;color:var(--text)}
 html body :is(.zoom,.tools) button{color:var(--gold2)}
 html body :is(.sigil,.introSigil){background:#8f2430;color:var(--gold2);border-color:var(--gold)}
 html body :is(.stat,.chip,.chain,.info .k1,.info .k2,#tlBar button,#pickQ){background:#1f4a36;border-color:#3f7d5a;color:var(--text)}
@@ -46,7 +46,7 @@ html body .flt button{color:#e4f2e8}
 html body .flt button.active{color:#fff}
 html body :is(.close,.search input::placeholder){color:#e7b9bd}
 html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 50%,#0a1b13 100%)}
-#wrap .gen{fill:#ffffff06;stroke:#3f7d5a55}
+#wrap .gen{fill:rgba(255,255,255,0.02);stroke:rgba(63,125,90,0.33)}
 #wrap .gt{fill:#e9c9a0}
 #wrap .e:where(:not(.hl,.ad)) polyline{stroke:#5b9c74}
 #wrap .p:where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#a94650;stroke-width:1.8}
@@ -55,10 +55,10 @@ html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 
 #wrap #cardFill stop:last-child{stop-color:#15301f}
 #wrap .shn,#wrap .fl{display:none}
 #wrap .xg{pointer-events:none}
-#wrap .xg circle{animation:xtw 5s ease-in-out infinite}
-#wrap .xg circle:nth-of-type(3n){animation-delay:-1.7s}
-#wrap .xg circle:nth-of-type(3n+1){animation-delay:-3.4s}
-@keyframes xtw{50%{opacity:.6}}
+#wrap .xb{animation:xtw 4.5s steps(1,end) infinite}
+#wrap .xb1{animation-delay:-1.5s}
+#wrap .xb2{animation-delay:-3s}
+@keyframes xtw{0%{opacity:1}50%{opacity:.55}}
 #wrap .live .p{animation:xin .9s cubic-bezier(.2,1.4,.4,1) backwards}
 @keyframes xin{from{opacity:0;transform:translateY(-22px)}}
 html body .info.open{animation:xpop .45s ease-out}
@@ -70,9 +70,10 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 @keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
 #xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 @keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
+body.xpan #wrap .xb{animation-play-state:paused}
 body.still .xf,body.still #xsl{display:none}
-body.still #wrap .xg circle,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
-@media(prefers-reduced-motion:reduce){.xf,#xsl{display:none}html body *,#wrap .xg circle,#wrap .live .p{animation:none!important}}
+body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
+@media(prefers-reduced-motion:reduce){.xf,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
 """
 
 # олень рисуется один раз и повторяется
@@ -103,15 +104,16 @@ def _garland(match):
     count = max(1, int((w - 36) // 90))
     step = (w - 36) / count
     wire = "M%.1f %.1f" % (x + 18, y) + ("q%.1f 16 %.1f 0" % (step / 2, step)) * count
-    bulbs = []
+    groups = [[], [], []]        # мигают три группы, а не каждая лампочка: так страница не тормозит
     for i in range(count * 2):
         left = x + 18 + step * (i // 2) + step * (0.3 if i % 2 == 0 else 0.7)
-        bulbs.append('<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s"/>' % (left, y + 11, BULBS[i % len(BULBS)]))
+        groups[i % 3].append('<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s"/>' % (left, y + 11, BULBS[i % len(BULBS)]))
+    bulbs = "".join('<g class="xb xb%d">%s</g>' % (n, "".join(g)) for n, g in enumerate(groups))
     return '%s<g class="xg"><path d="%s" fill="none" stroke="#3f7d5a" stroke-width="2"/>%s</g>' % (
-        match.group(0), wire, "".join(bulbs))
+        match.group(0), wire, bulbs)
 
 
-def _flakes(count=32):
+def _flakes(count=20):
     # без random: страница должна собираться одинаково, иначе сайт перезаливается зря
     return "".join(
         '<i class="xf" style="left:%d%%;font-size:%dpx;opacity:.%d;animation-duration:%ds;'
@@ -120,14 +122,23 @@ def _flakes(count=32):
         for i in range(count))
 
 
-def _sleigh_script(url):
-    """Нажатие на сани проигрывает звук с начала. Без звука скрипт не нужен."""
-    if not url:
-        return ""
-    return ("<script>(function(){var s=document.getElementById('xsl'),a;if(!s)return;"
-            "s.addEventListener('click',function(e){e.stopPropagation();"
-            "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}})})();</script>\n"
-            % json.dumps(url))
+_PAN_JS = (
+    "var d=document,b=d.body,t=0,off=function(){clearTimeout(t);t=setTimeout(function(){b.classList.remove('xpan')},180)},"
+    "on=function(){clearTimeout(t);b.classList.add('xpan')};"
+    "d.addEventListener('pointerdown',on,true);d.addEventListener('pointerup',off,true);"
+    "d.addEventListener('pointercancel',off,true);"
+    "d.addEventListener('wheel',function(){on();off()},{capture:true,passive:true});"
+)
+
+
+def _script(url):
+    """Скрипт темы: пауза мигания при перетаскивании и (если есть звук) звук по нажатию на сани."""
+    sound = ""
+    if url:
+        sound = ("var s=d.getElementById('xsl'),a;if(s)s.addEventListener('click',function(e){e.stopPropagation();"
+                 "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}});"
+                 % json.dumps(url))
+    return "<script>(function(){%s%s})();</script>\n" % (_PAN_JS, sound)
 
 
 def apply(page, sleigh_url=""):
@@ -137,4 +148,4 @@ def apply(page, sleigh_url=""):
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба стоит перед #wrap, поэтому снег и сани идут за древом
     page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
-    return page.replace("</body>", _sleigh_script(sleigh_url) + "</body>", 1)
+    return page.replace("</body>", _script(sleigh_url) + "</body>", 1)

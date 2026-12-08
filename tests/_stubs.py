@@ -11,6 +11,10 @@ if str(ROOT) not in sys.path:
 
 _TMP = tempfile.mkdtemp(prefix="bot_tests_")
 
+# Выбранная тема живёт в theme.json проекта: тестам она не должна влиять, поэтому файл подменяем на временный.
+from internals import theme as _theme  # noqa: E402
+_theme.THEME_FILE = Path(_TMP) / "theme.json"
+
 # Подменяем config всегда: реальные ключи и папки в тестах не нужны.
 config = types.ModuleType("config")
 config.API_ID = 1

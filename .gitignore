@@ -102,3 +102,6 @@ __pycache__/
 # ===== Мусоросборник =====
 .trash/
 .trash_collector.lock
+
+theme.json
+theme.tmp
