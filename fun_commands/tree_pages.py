@@ -32,7 +32,7 @@ log = get_logger("tree_pages")
 
 API = "https://api.github.com"
 ASSETS = Path(__file__).with_name("assets")
-ASSET_FILES = ("hymn_to_zagreus.mp3", "click.mp3")
+ASSET_FILES = ("hymn_to_zagreus.mp3", "click.mp3", "santa_claus.mp3")
 DEFAULT_BRANCH = "gh-pages"
 DEFAULT_REFRESH = 30            # сек между проверками изменений
 PERSONAL_TTL = 30 * 86400       # личные страницы, которые не запрашивали дольше, перестают обновляться
@@ -205,6 +205,9 @@ def fingerprint(graph):
         text += "|avatars:" + avatars.fingerprint()
     except Exception:
         pass
+    from internals.theme import get_theme     # сменили тему — страницу нужно перезалить
+    if get_theme():
+        text += "|theme:%d|music" % get_theme()
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 

@@ -989,7 +989,7 @@ _original_add_event_handler(
         incoming=True,
         pattern=(
             r"^/(?:addchat|chats|removechat|cmdrights|cmdallow|cmddeny|"
-            r"cmdreset|cmdblock|cmdunblock|cmdblocked|antispam|cmdlog|botlog)"
+            r"cmdreset|cmdblock|cmdunblock|cmdblocked|antispam|cmdlog|botlog|темасписок|тема)"
             r"(?:@\w+)?(?:\s+.*)?$"
         ),
     ),
@@ -1028,6 +1028,10 @@ from administration.log_viewer import register_log_viewer
 
 register_command_logging(client, _original_add_event_handler, is_owner_event)
 register_log_viewer(client, _original_add_event_handler, is_owner_event)
+
+# Оформление древа: /тема и /темасписок. Только владелец.
+from administration.themes import register_themes
+register_themes(client, _original_add_event_handler, is_owner_event)
 
 from internals.human_behavior import install_human_behavior
 install_human_behavior(client)

@@ -28,6 +28,9 @@ import re
 from pathlib import Path
 from xml.sax.saxutils import escape as _esc
 
+from fun_commands import xmas_theme
+from internals.theme import get_theme
+
 NOTE_SIZE = 13        # кегль подписи брака («с 2026»); по нему же family_image меряет ширину
 
 ROMAN = ((1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
@@ -1148,6 +1151,8 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
     """
     # сначала звуки (в base64 нет «__»), потом сведения о людях: имена не должны подменяться как метки
     snd = sound_urls(sound_base) if sound_base else sounds()
+    if get_theme() == 1:      # в новогодней теме другая фоновая музыка, щелчки прежние
+        snd = dict(snd, bg=xmas_theme.music(ASSETS, sound_base) or snd["bg"])
     ft = _json_for_script({"meta": meta or {}, "snd": snd})
     parts = {"TITLE": title, "SVG": svg_markup, "UI": PAGE_UI, "FT": ft}
     if sound_base:
@@ -1160,4 +1165,7 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
         parts.update({"CSS": PAGE_CSS, "SVGJS": svg_js, "JS": PAGE_JS})
         template = PAGE_TEMPLATE
     # один проход: имена людей внутри svg_markup не должны подменяться как шаблонные метки
-    return re.sub(r"__(TITLE|CSSURL|JSURL|CSS|SVGJS|SVG|UI|JS|FT)__", lambda m: parts[m.group(1)], template)
+    page = re.sub(r"__(TITLE|CSSURL|JSURL|CSS|SVGJS|SVG|UI|JS|FT)__", lambda m: parts[m.group(1)], template)
+    if get_theme() == 1:
+        page = xmas_theme.apply(page)
+    return page

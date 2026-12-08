@@ -56,6 +56,9 @@ def _fingerprint():
         h.update(b"avatars" + avatars.fingerprint().encode())
     except Exception:
         pass
+    from internals.theme import get_theme
+    if get_theme():
+        h.update(b"theme%d-music" % get_theme())
     return h.hexdigest()
 
 
