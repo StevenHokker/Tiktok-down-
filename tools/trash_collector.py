@@ -27,6 +27,13 @@ TRASH_LOG_HOURS, TRASH_LOG_MAX_MB, TRASH_BAK_DAYS, TRASH_KEEP_HOURS. Приор�
 Не трогает: .git, config.py, cookies.txt, *.session*, рабочие базы (*.db, *.sqlite*),
 исходники, auto_backups/ (их делает auto_backup.py). Ручные .bak-файлы исходников
 по умолчанию только показывает.
+
+Кэш Python (__pycache__) чистится выборочно: живые .pyc, у которых есть исходник, остаются
+(иначе бот при каждом запуске компилировал бы всё заново и зря грел процессор). Убираются
+только .pyc без исходника и .pyc от другой версии Python, если свежий уже есть.
+
+В ручные бэкапы входят и .bak медиафайлов (mp3, mp4, png...), .gitignore.bak и папки
+backup_patch_ГГГГММДД_ЧЧММСС/.
 """
 import argparse
 import os
@@ -68,7 +75,13 @@ TEMP_END = re.compile(r"(\.(swp|swo|tmp)|~)$", re.I)
 
 # Ручные бэкапы исходников: foo.py.bak, foo.py.bak2, foo.py.bak_roles ...
 # Только для текстовых исходников: базы, конфиги и сессии сюда не попадают.
-BAK_RE = re.compile(r"\.(py|html|js|css|json|md|txt|sh)\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
+BAK_RE = re.compile(
+    r"(\.(py|html|js|css|json|md|txt|sh|mp3|mp4|ogg|wav|png|jpe?g|gif|webp|svg)"
+    r"|^\.git(ignore|attributes))\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
+# Папки бэкапов от патч-скриптов: backup_patch_20261205_065033/
+PATCH_DIR_RE = re.compile(r"^backup_patch_\d{8}_\d{6}$")
+# Файл кэша: foo.cpython-314.pyc, foo.cpython-314.opt-1.pyc
+PYC_RE = re.compile(r"^(.+?)\.((?:cpython|pypy)-?\d+)(\.opt-\d)?\.py[co]$")
 
 # Бэкапы секретов и сессий не трогаем никогда, даже если они похожи на исходники.
 SENSITIVE_RE = re.compile(r"config|cookie|session|secret|token|credential|\.env|\.key|\.pem", re.I)
@@ -212,6 +225,40 @@ def looks_like_less_dump(path):
     return "SUMMARY OF LESS COMMANDS" in re.sub(r".\x08", "", head)
 
 
+def pycache_items(path, parent):
+    """Мусор внутри одной папки __pycache__.
+
+    Мусор: .pyc без исходника рядом, файл с непонятным именем и .pyc от другой версии
+    Python, если для того же модуля уже есть свежий. Живой кэш не трогаем: пересборка
+    при каждом старте бота стоит процессорного времени и батареи.
+    Если мусор - всё содержимое папки, возвращаем её целиком."""
+    tag = sys.implementation.cache_tag or ""
+    try:
+        entries = list(os.scandir(path))
+    except OSError:
+        return []
+    files = [e for e in entries if e.is_file(follow_symlinks=False)]
+    parsed = [(e, PYC_RE.match(e.name)) for e in files]
+    fresh = {m.group(1) for _e, m in parsed if m and m.group(2) == tag}
+    junk = []
+    for e, m in parsed:
+        if not m:
+            junk.append(e)
+        elif not (parent / (m.group(1) + ".py")).is_file():
+            junk.append(e)
+        elif tag and m.group(2) != tag and m.group(1) in fresh:
+            junk.append(e)
+    if len(junk) == len(entries):           # в папке нет ничего живого (и подпапок тоже)
+        return [Item("pycache", path, tree_size(path))]
+    items = []
+    for e in junk:
+        try:
+            items.append(Item("pycache", Path(e.path), e.stat().st_size))
+        except OSError:
+            pass
+    return items
+
+
 def scan(root, now, cfg=None):
     cfg = cfg or Cfg()
     soft = "rm" if cfg.hard else "mv"      # спорное уходит в корзину
@@ -226,7 +273,10 @@ def scan(root, now, cfg=None):
             if d in SKIP_DIRS or p.is_symlink() or p == dl:
                 continue
             if d == "__pycache__":
-                items.append(Item("pycache", p, tree_size(p)))
+                items.extend(pycache_items(p, cur))
+            elif PATCH_DIR_RE.match(d):
+                old = cfg.bak_days and now - tree_mtime(p) >= cfg.bak_days * 86400
+                items.append(Item("bak", p, tree_size(p), soft if old else "keep"))
             else:
                 keep.append(d)
         dirs[:] = keep

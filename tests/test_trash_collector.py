@@ -423,3 +423,76 @@ class RuntimeTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PycacheKeepTests(Base):
+    TAG = tc.sys.implementation.cache_tag
+
+    def pyc(self, folder, mod, tag=None, size=10):
+        return touch(self.root / folder / "__pycache__" / f"{mod}.{tag or self.TAG}.pyc", size)
+
+    def test_live_cache_is_kept(self):
+        touch(self.root / "pkg" / "a.py", 5)
+        self.pyc("pkg", "a")
+        self.assertEqual([i for i in self.scan() if i.cat == "pycache"], [])
+
+    def test_orphan_cache_removed_live_one_kept(self):
+        touch(self.root / "pkg" / "a.py", 5)
+        self.pyc("pkg", "a")
+        gone = self.pyc("pkg", "deleted_module")
+        items = [i for i in self.scan() if i.cat == "pycache"]
+        self.assertEqual([i.path for i in items], [gone])
+
+    def test_dir_with_only_junk_goes_whole(self):
+        self.pyc("pkg", "deleted_module")
+        items = [i for i in self.scan() if i.cat == "pycache"]
+        self.assertEqual([i.path.name for i in items], ["__pycache__"])
+
+    def test_other_python_version_removed_only_if_fresh_exists(self):
+        touch(self.root / "pkg" / "a.py", 5)
+        touch(self.root / "pkg" / "b.py", 5)
+        old_a = self.pyc("pkg", "a", tag="cpython-27")
+        self.pyc("pkg", "a")                      # у a свежий есть: старый - мусор
+        self.pyc("pkg", "b", tag="cpython-27")   # у b свежего нет: не трогаем
+        items = [i for i in self.scan() if i.cat == "pycache"]
+        self.assertEqual([i.path for i in items], [old_a])
+
+    def test_run_removes_junk_and_keeps_live_cache(self):
+        touch(self.root / "pkg" / "a.py", 5)
+        live = self.pyc("pkg", "a")
+        junk = self.pyc("pkg", "deleted_module")
+        self.run_main()
+        self.assertTrue(live.exists())
+        self.assertFalse(junk.exists())
+
+
+class ExtraBackupTests(Base):
+    def test_media_and_dotfile_baks_are_listed_but_kept_by_default(self):
+        touch(self.root / "assets" / "song.mp3.bak", 5, age_s=30 * DAY)
+        touch(self.root / ".gitignore.bak", 5, age_s=30 * DAY)
+        touch(self.root / "bot.db.bak", 5, age_s=30 * DAY)
+        bak = {(i.path.name, i.action) for i in self.scan() if i.cat == "bak"}
+        self.assertEqual(bak, {("song.mp3.bak", "keep"), (".gitignore.bak", "keep")})
+
+    def test_patch_backup_dir_is_one_item(self):
+        d = self.root / "backup_patch_20261205_065033"
+        touch(d / "main.py", 7, age_s=30 * DAY)
+        touch(d / "sub" / "x.py", 3, age_s=30 * DAY)
+        touch(self.root / "backup_notes.txt", 1)
+        items = [i for i in self.scan() if i.cat == "bak"]
+        self.assertEqual([(i.path.name, i.size, i.action) for i in items],
+                         [("backup_patch_20261205_065033", 10, "keep")])
+
+    def test_old_patch_backup_dir_goes_to_trash_when_asked(self):
+        d = self.root / "backup_patch_20261205_065033"
+        touch(d / "main.py", 7, age_s=30 * DAY)
+        self.run_main("--bak-days", "14")
+        self.assertFalse(d.exists())
+        moved = list((self.root / tc.TRASH_DIR).glob("*/backup_patch_20261205_065033/main.py"))
+        self.assertEqual(len(moved), 1)
+
+    def test_fresh_patch_backup_dir_stays(self):
+        d = self.root / "backup_patch_20261205_065033"
+        touch(d / "main.py", 7, age_s=60)
+        self.run_main("--bak-days", "14")
+        self.assertTrue((d / "main.py").exists())
