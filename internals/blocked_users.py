@@ -9,6 +9,7 @@
 
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 # Та же база, что и у прав на команды (command_rights.db в корне проекта).
@@ -17,10 +18,15 @@ DB_FILE = Path(__file__).resolve().parent.parent / "command_rights.db"
 BLOCKED_USERS = set()   # {(chat_id, user_id)}: копия таблицы в памяти
 
 
+@contextmanager
 def _connect():
     conn = sqlite3.connect(str(DB_FILE), timeout=10)
-    conn.execute("PRAGMA busy_timeout=10000")
-    return conn
+    try:
+        conn.execute("PRAGMA busy_timeout=10000")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init():
