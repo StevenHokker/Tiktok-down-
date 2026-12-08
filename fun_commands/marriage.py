@@ -1474,8 +1474,10 @@ def chat_family_levels(parents, marriages):
     return {p: level[unit[p]] - low for p in people}
 
 
-def collect_chat_family(db, chat_id, theme=None):
-    """Данные для общего древа чата или None, если в чате нет ни браков, ни родни."""
+def collect_chat_family(db, chat_id, theme=None, limit=True):
+    """Данные для общего древа чата или None, если в чате нет ни браков, ни родни.
+
+    limit=False: без ограничения CHAT_TREE_MAX_PEOPLE (нужно для страниц династий)."""
     from fun_commands.family_image import clean_name
 
     parents = load_parents(db, chat_id)
@@ -1526,7 +1528,7 @@ def collect_chat_family(db, chat_id, theme=None):
 
     shown, group, hidden = set(), {}, 0
     for fam in ordered:
-        if CHAT_TREE_MAX_PEOPLE and shown and len(shown) + len(fam) > CHAT_TREE_MAX_PEOPLE:
+        if limit and CHAT_TREE_MAX_PEOPLE and shown and len(shown) + len(fam) > CHAT_TREE_MAX_PEOPLE:
             hidden += len(fam)
             continue
         index = len(set(group.values()))
@@ -1558,6 +1560,154 @@ def collect_chat_family(db, chat_id, theme=None):
         "hidden": hidden,
         "max_side": CHAT_TREE_MAX_SIDE,
     }
+
+
+
+# ───────────────────────── династии (DYNASTY_V1) ─────────────────────────
+
+def dynasty_ids(parents, kinds, marriages, exes, user_id):
+    """Династия человека: (кровные, супруги).
+
+    Кровные: все предки и все потомки всех предков, в любом колене (усыновлённые считаются,
+    отчимы и мачехи нет). Супруги: действующие и бывшие супруги кровных, которые сами не кровные.
+    """
+    def step(child, parent):
+        return kinds.get((child, parent)) == "step"
+
+    children = {}
+    for child, plist in parents.items():
+        for parent in plist:
+            if not step(child, parent):
+                children.setdefault(parent, set()).add(child)
+
+    up, stack = {user_id}, [user_id]
+    while stack:
+        cur = stack.pop()
+        for parent in parents.get(cur, ()):
+            if parent not in up and not step(cur, parent):
+                up.add(parent)
+                stack.append(parent)
+
+    blood, stack = set(up), list(up)
+    while stack:
+        cur = stack.pop()
+        for kid in children.get(cur, ()):
+            if kid not in blood:
+                blood.add(kid)
+                stack.append(kid)
+
+    partners = {}
+    for a, b, *_rest in list(marriages) + list(exes):
+        partners.setdefault(a, set()).add(b)
+        partners.setdefault(b, set()).add(a)
+    spouses = set()
+    for person in blood:
+        spouses |= partners.get(person, set())
+    return blood, spouses - blood
+
+
+def _dynasty_title(full, blood):
+    from fun_commands.family_image import clean_name
+
+    kinds, parents = full.get("kinds") or {}, full.get("parents") or {}
+    roots = [
+        p for p in blood
+        if not any(q in blood and kinds.get((p, q)) != "step" for q in parents.get(p, ()))
+    ]
+    names = sorted({clean_name(full["people"].get(p, "")) for p in roots} - {""}, key=str.lower)
+    if not names:
+        return "Династия"
+    if len(names) == 1:
+        return "Династия · " + names[0]
+    if len(names) == 2:
+        return "Династия · %s и %s" % tuple(names)
+    return "Династия · %s, %s и ещё %d" % (names[0], names[1], len(names) - 2)
+
+
+def dynasty_graph(full, ids, blood, title=None):
+    """Граф страницы династии из полного графа чата: только ids, поколения считаются заново.
+
+    Без «центра»: страница общая для всей династии, «это я» подсвечивается в самом браузере.
+    """
+    shown = set(ids)
+    parents = {
+        c: [p for p in plist if p in shown]
+        for c, plist in (full.get("parents") or {}).items()
+        if c in shown and any(p in shown for p in plist)
+    }
+    marriages = [m for m in full["marriages"] if m[0] in shown and m[1] in shown]
+    exes = [e for e in (full.get("exes") or []) if e[0] in shown and e[1] in shown]
+    level = chat_family_levels(parents, marriages + [(e[0], e[1], False) for e in exes])
+    shown &= set(level)
+
+    def pairs(mapping):
+        return {k: v for k, v in (mapping or {}).items() if k[0] in shown and k[1] in shown}
+
+    events = []
+    for stamp, kind, who in full.get("events") or []:
+        if kind == "a":
+            kept = [who[0]] + [p for p in who[1:] if p in shown] if who[0] in shown else []
+            if len(kept) > 1:
+                events.append([stamp, kind, kept])
+        elif all(p in shown for p in who):
+            events.append([stamp, kind, who])
+
+    return {
+        "focus": None,
+        "title": title or _dynasty_title(full, blood),
+        "people": {p: full["people"][p] for p in shown},
+        "level": {p: level[p] for p in shown},
+        "parents": {c: [p for p in plist if p in shown] for c, plist in parents.items() if c in shown},
+        "marriages": [m for m in marriages if m[0] in shown and m[1] in shown],
+        "kinds": pairs(full.get("kinds")),
+        "exes": [e for e in exes if e[0] in shown and e[1] in shown],
+        "marriage_notes": pairs(full.get("marriage_notes")),
+        "marriage_ts": pairs(full.get("marriage_ts")),
+        "events": events,
+        "kin": pairs(full.get("kin")),
+        "genders": {p: g for p, g in (full.get("genders") or {}).items() if p in shown},
+        "theme": full.get("theme"),
+        "hidden": 0,
+        "max_side": full.get("max_side"),
+    }
+
+
+def collect_dynasties(db, chat_id, theme=None, full=None):
+    """Страницы династий чата: {"map": {id человека: имя страницы}, "pages": {имя: граф}} или None.
+
+    Люди с одной и той же династией делят одну страницу. Имя страницы dНОМЕР (меньший id среди
+    кровных; при совпадении добавляется _2, _3...). Страница лёгкая: на ней только эта династия.
+    """
+    full = full or collect_chat_family(db, chat_id, theme=theme, limit=False)
+    if not full:
+        return None
+    parents, kinds = full.get("parents") or {}, full.get("kinds") or {}
+    marriages, exes = full.get("marriages") or [], full.get("exes") or []
+    groups = {}
+    for pid in sorted(full["people"], key=str):
+        blood, spouses = dynasty_ids(parents, kinds, marriages, exes, pid)
+        ids = frozenset(blood | spouses)
+        if len(ids) < 2:
+            continue
+        slot = groups.setdefault(ids, {"blood": blood, "owners": []})
+        slot["owners"].append(pid)
+
+    order = sorted(groups.items(), key=lambda kv: (str(min(kv[1]["blood"], key=str)), sorted(map(str, kv[0]))))
+    taken, mapping, pages = set(), {}, {}
+    for ids, slot in order:
+        base = "d%s" % min(slot["blood"], key=str)
+        name, n = base, 1
+        while name in taken:
+            n += 1
+            name = "%s_%d" % (base, n)
+        taken.add(name)
+        for owner in slot["owners"]:
+            mapping[owner] = name
+        pages[name] = dynasty_graph(full, ids, slot["blood"])
+        pages[name]["dynpage"] = name
+    for graph in pages.values():
+        graph["dyn"] = dict(mapping)
+    return {"map": mapping, "pages": pages}
 
 
 def render_chat_tree(graph):

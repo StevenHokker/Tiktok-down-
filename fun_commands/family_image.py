@@ -1956,6 +1956,8 @@ def _render(graph, max_side, fmt, sound_base=None):
             "legend": [kind for kind, _text in legend],
             "adopt": bool(adopt), "hidden": int(graph.get("hidden") or 0),
             "events": graph.get("events") or [],
+            "dyn": {str(k): v for k, v in (graph.get("dyn") or {}).items()},     # DYNASTY_V1
+            "dynpage": graph.get("dynpage") or "",
         }
     if svg:
         return cv.to_svg(title, html=(fmt == "html"), sound_base=sound_base)

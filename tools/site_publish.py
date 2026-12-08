@@ -62,9 +62,23 @@ def _fingerprint():
     return h.hexdigest()
 
 
+_page_cache = {}       # {путь: (отпечаток графа, html)}: не пересчитываем раскладку, если семья не менялась
+
+
+def _html(path, graph):
+    from fun_commands.family_image import build_html
+    from fun_commands.tree_pages import fingerprint
+    key = fingerprint(graph) + "|" + SITE_URL
+    hit = _page_cache.get(path)
+    if hit and hit[0] == key:
+        return hit[1]
+    page = build_html(graph, sound_base=SITE_URL or None)
+    _page_cache[path] = (key, page)
+    return page
+
+
 def _build_pages():
     from fun_commands import marriage
-    from fun_commands.family_image import build_html
     pages = {}
     with marriage.session() as db:
         chats = [r[0] for r in db.execute("SELECT DISTINCT chat_id FROM people")]
@@ -74,11 +88,22 @@ def _build_pages():
             if not common:
                 continue
             base = f"c/{chat_slug(chat)}/"
-            pages[base + "index.html"] = build_html(common, sound_base=SITE_URL or None)
+            try:                                   # DYNASTY_V1: лёгкие страницы династий для кнопки «Моя семья»
+                dyn = marriage.collect_dynasties(db, chat, theme=theme) or {"map": {}, "pages": {}}
+            except Exception:
+                log.warning("Династии чата не собраны", exc_info=True)
+                dyn = {"map": {}, "pages": {}}
+            common["dyn"] = dyn["map"]
+            pages[base + "index.html"] = _html(base + "index.html", common)
             for pid in common["people"]:
                 graph = marriage.collect_family(db, chat, pid, theme=theme)
                 if graph:
-                    pages[base + f"u{pid}.html"] = build_html(graph, sound_base=SITE_URL or None)
+                    graph["dyn"] = dyn["map"]
+                    pages[base + f"u{pid}.html"] = _html(base + f"u{pid}.html", graph)
+            for name, graph in dyn["pages"].items():
+                pages[base + name + ".html"] = _html(base + name + ".html", graph)
+    for old in [k for k in _page_cache if k not in pages]:
+        del _page_cache[old]
     return pages
 
 
