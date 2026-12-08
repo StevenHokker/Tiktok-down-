@@ -13,6 +13,10 @@
 Спорное (старый randomizer_state.json, случайный файл `e`, старые .bak) не удаляется
 сразу, а переносится в .trash/<дата-время>/ и лежит там 48 часов.
 
+Из *.log выкидываются строки успешных тестов вида `test_x (tests.m.C.test_x) ... ok`
+(их автогит дописывает в autogit.log сотнями на каждый прогон); ошибки, FAIL и итоги
+остаются. Отключить: --keep-noise.
+
 Логи (*.log, *.jsonl): если в строках есть дата (2026-12-08 12:00:00 ...), всё, что старше
 последних 36 часов, обрезается. Если дат нет - лог больше 1,5 МБ обрезается до последних ~1 МБ.
 
@@ -58,6 +62,8 @@ TEMP_H = 24             # временные файлы моложе этого 
 # Начало строки лога: 2026-12-08 12:00:00 / 2026-12-08T12:00:00 / [2026-12-08 12:00:00]
 LOG_TS = re.compile(rb"^\[?(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})")
 LOG_TS_PROBE = 50       # столько первых строк смотрим, прежде чем решить, что дат в логе нет
+# Шум в логах: строка успешного теста из `unittest -v`. FAIL/ERROR/итоги сюда не подходят.
+NOISE_RE = re.compile(rb"^test\w* \([\w.]+\) \.\.\. ok$")
 TEMP_END = re.compile(r"(\.(swp|swo|tmp)|~)$", re.I)
 
 # Ручные бэкапы исходников: foo.py.bak, foo.py.bak2, foo.py.bak_roles ...
@@ -96,12 +102,14 @@ class Cfg:
     """Пороги очистки. По умолчанию - константы модуля."""
 
     def __init__(self, dl_h=DL_H, tmp_h=TMP_H, log_max=LOG_MAX, log_keep=LOG_KEEP,
-                 bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False, log_hours=LOG_HOURS):
+                 bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False, log_hours=LOG_HOURS,
+                 noise=True):
         self.dl_h = dl_h
         self.tmp_h = tmp_h
         self.log_max = log_max
         self.log_keep = min(log_keep, max(1, log_max * 3 // 4))
         self.log_hours = log_hours      # 0 - по времени логи не обрезать
+        self.noise = noise              # True - выкидывать строки успешных тестов из логов
         self.bak_days = bak_days        # 0 - .bak-файлы только показывать
         self.trash_keep_h = trash_keep_h
         self.hard = hard                # True - без корзины
@@ -181,6 +189,7 @@ def make_cfg(root, args):
         trash_keep_h=pick(getattr(args, "trash_hours", None), "TRASH_KEEP_HOURS",
                           TRASH_KEEP_H),
         hard=bool(getattr(args, "hard", False)),
+        noise=not getattr(args, "keep_noise", False),
     )
 
 
@@ -241,11 +250,11 @@ def scan(root, now, cfg=None):
                 items.append(Item("bak", p, st.st_size, soft if old else "keep"))
             elif f.endswith((".log", ".jsonl")):
                 try:
-                    cut = log_cut(p, cfg, now)
+                    drop = log_plan(p, cfg, now, noise=cfg.noise and f.endswith(".log")).drop
                 except OSError:
-                    cut = 0
-                if cut > 0:
-                    items.append(Item("log", p, cut, "trim"))
+                    drop = 0
+                if drop > 0:
+                    items.append(Item("log", p, drop, "trim"))
             elif f == "randomizer_state.json":
                 # Старый JSON-формат: мусор, если рядом уже есть заполненная sqlite-база.
                 db = cur / "randomizer_state.sqlite3"
@@ -344,39 +353,101 @@ def line_time(line):
         return None
 
 
-def log_cut(path, cfg, now):
-    """Сколько байт с начала лога пора убрать (0 - ничего).
+Plan = namedtuple("Plan", "start noise undated drop")
 
-    Лог с датами: убираем всё, что старше cfg.log_hours часов. Строки без даты
-    (трейсбеки) идут вместе с предыдущей строкой с датой.
-    Лог без дат: если он больше cfg.log_max, оставляем последние cfg.log_keep байт.
+
+def _time_cut(path, cfg, now):
+    """Байт с начала, которые старше cfg.log_hours часов. None - в логе нет дат."""
+    if not cfg.log_hours:
+        return None
+    cutoff = now - cfg.log_hours * 3600
+    pos = lines = 0
+    dated = False
+    with open(path, "rb") as f:
+        for line in f:
+            t = line_time(line)
+            if t is not None:
+                dated = True
+                if t >= cutoff:
+                    return pos
+            lines += 1
+            if not dated and lines >= LOG_TS_PROBE:
+                return None
+            pos += len(line)
+    return pos if dated else None       # весь лог старше границы / дат нет
+
+
+def noise_bytes(path, start):
+    """Сколько байт занимают строки успешных тестов после позиции start."""
+    total = 0
+    with open(path, "rb") as f:
+        f.seek(start)
+        for line in f:
+            if line.endswith(b"\n") and NOISE_RE.match(line.rstrip(b"\r\n")):
+                total += len(line)
+    return total
+
+
+def log_plan(path, cfg, now, noise=None):
+    """Что можно убрать из лога.
+
+    start   - байт с начала, старше cfg.log_hours часов (лог с датами);
+    noise   - байт в строках успешных тестов дальше start;
+    undated - в логе нет дат: тогда, если после очистки он всё ещё больше
+              cfg.log_max, оставляем последние cfg.log_keep байт;
+    drop    - итого байт будет убрано.
     """
     size = path.stat().st_size
-    if cfg.log_hours:
-        cutoff = now - cfg.log_hours * 3600
-        pos = lines = 0
-        dated = False
-        with open(path, "rb") as f:
-            for line in f:
-                t = line_time(line)
-                if t is not None:
-                    dated = True
-                    if t >= cutoff:
-                        return pos
-                lines += 1
-                if not dated and lines >= LOG_TS_PROBE:
-                    break
-                pos += len(line)
-            else:
-                if dated:
-                    return pos      # весь лог старше границы
-    if size <= cfg.log_max:
-        return 0
-    cut = size - cfg.log_keep
-    with open(path, "rb") as f:
-        f.seek(cut)
-        first = f.readline()        # доходим до конца строки, чтобы не рвать её
-    return cut + len(first) if first.endswith(b"\n") else cut
+    cut = _time_cut(path, cfg, now)
+    undated = cut is None
+    start = cut or 0
+    use_noise = cfg.noise if noise is None else noise
+    junk = noise_bytes(path, start) if use_noise else 0
+    drop = start + junk
+    left = size - drop
+    if undated and left > cfg.log_max:
+        drop += left - cfg.log_keep
+    return Plan(start, junk, undated, drop)
+
+
+def _shift(f, cut, end):
+    """Сдвигает байты [cut, end) в начало файла и обрезает его. Возвращает новый размер."""
+    src, dst = cut, 0
+    while src < end:
+        f.seek(src)
+        chunk = f.read(min(1 << 20, end - src))
+        if not chunk:
+            break
+        f.seek(dst)
+        f.write(chunk)
+        src += len(chunk)
+        dst += len(chunk)
+    f.truncate(dst)
+    return dst
+
+
+def _rewrite(f, start, drop_noise):
+    """Переписывает файл на месте: пропускает первые start байт и строки-шум."""
+    r, w, carry = start, 0, b""
+    while True:
+        f.seek(r)
+        chunk = f.read(1 << 20)
+        if not chunk:
+            break
+        r += len(chunk)
+        parts = (carry + chunk).split(b"\n")
+        carry = parts.pop()             # недописанная строка: оставим на следующий круг
+        keep = [x + b"\n" for x in parts
+                if not (drop_noise and NOISE_RE.match(x.rstrip(b"\r")))]
+        data = b"".join(keep)
+        f.seek(w)
+        f.write(data)                   # w не обгоняет r, непрочитанное не затираем
+        w += len(data)
+    f.seek(w)
+    f.write(carry)                      # хвост без перевода строки не трогаем
+    w += len(carry)
+    f.truncate(w)
+    return w
 
 
 def trim_log(path, cfg=None, now=None):
@@ -390,21 +461,18 @@ def trim_log(path, cfg=None, now=None):
     # Не видим, кто пишет: обрезаем только лог, в который давно ничего не писали.
     if mode == "unknown" and now - path.stat().st_mtime < LOG_IDLE_S:
         return False
-    cut = log_cut(path, cfg, now)
-    if cut <= 0:
+    plan = log_plan(path, cfg, now, noise=cfg.noise and path.name.endswith(".log"))
+    if plan.drop <= 0:
         return True
     with open(path, "r+b") as f:
-        src, dst = cut, 0
-        while True:                 # двигаем хвост в начало кусками, память не раздуваем
-            f.seek(src)
-            chunk = f.read(1 << 20)
-            if not chunk:
-                break
-            f.seek(dst)
-            f.write(chunk)
-            src += len(chunk)
-            dst += len(chunk)
-        f.truncate(dst)
+        size = _rewrite(f, plan.start, plan.noise > 0)
+        if plan.undated and size > cfg.log_max:
+            cut = size - cfg.log_keep
+            f.seek(cut)
+            first = f.readline()        # доходим до конца строки, чтобы не рвать её
+            if first.endswith(b"\n"):
+                cut += len(first)
+            _shift(f, cut, size)
     return True
 
 
@@ -650,6 +718,8 @@ def build_parser():
     ap.add_argument("--no-git", action="store_true", help="не упаковывать .git")
     ap.add_argument("--git-now", action="store_true",
                     help="упаковать .git, даже если gc уже был за последние сутки")
+    ap.add_argument("--keep-noise", action="store_true",
+                    help="не выкидывать из логов строки успешных тестов (... ok)")
     ap.add_argument("--hard", action="store_true", help="удалять сразу, без корзины .trash/")
     ap.add_argument("--dl-hours", type=float, metavar="Ч",
                     help=f"возраст готовых загрузок, часов (по умолчанию {DL_H})")

@@ -217,7 +217,7 @@ class LogTests(Base):
     def test_fresh_log_is_untouched_and_not_listed(self):
         p = self.dated_log(hours=(20, 10, 1))
         before = p.read_bytes()
-        self.assertEqual(tc.log_cut(p, tc.Cfg(), self.now), 0)
+        self.assertEqual(tc.log_plan(p, tc.Cfg(), self.now).drop, 0)
         self.assertEqual([i for i in self.scan() if i.cat == "log"], [])
         self.trim(p)
         self.assertEqual(p.read_bytes(), before)
@@ -245,17 +245,113 @@ class LogTests(Base):
 
     def test_small_log_without_dates_is_untouched(self):
         p = self.plain_log(100)
-        self.assertEqual(tc.log_cut(p, tc.Cfg(), self.now), 0)
+        self.assertEqual(tc.log_plan(p, tc.Cfg(), self.now).drop, 0)
 
     def test_time_trim_can_be_switched_off(self):
         p = self.dated_log()
-        self.assertEqual(tc.log_cut(p, tc.Cfg(log_hours=0), self.now), 0)
+        self.assertEqual(tc.log_plan(p, tc.Cfg(log_hours=0), self.now).drop, 0)
 
     def test_scan_lists_stale_log_with_trim_action(self):
         self.dated_log()
         logs = [i for i in self.scan() if i.cat == "log"]
         self.assertEqual([(i.path.name, i.action) for i in logs], [("bot.log", "trim")])
         self.assertGreater(logs[0].size, 0)
+
+    # ---- шум: строки успешных тестов (как в autogit.log) ----
+
+    OK = "test_{n} (tests.test_mod.Case.test_{n}) ... ok\n"
+
+    def noisy_log(self, name="autogit.log", ok=200, real=None, tail=""):
+        real = real if real is not None else [
+            "FAIL: test_bad (tests.test_mod.Case.test_bad)\n",
+            "AssertionError: 1 != 2\n",
+            "Ran 201 tests in 5.0s\n",
+            "FAILED (failures=1)\n",
+        ]
+        body = []
+        for i in range(ok):
+            body.append(self.OK.format(n=i))
+            if i == ok // 2:
+                body.extend(real[:2])
+        body.extend(real[2:])
+        p = self.root / name
+        p.write_text("".join(body) + tail, encoding="utf-8")
+        t = self.now - 3600
+        os.utime(p, (t, t))
+        return p
+
+    def test_noise_lines_removed_but_failures_and_summary_stay(self):
+        p = self.noisy_log()
+        self.assertTrue(self.trim(p))
+        text = p.read_text(encoding="utf-8")
+        self.assertNotIn("... ok", text)
+        self.assertEqual(text, "FAIL: test_bad (tests.test_mod.Case.test_bad)\n"
+                               "AssertionError: 1 != 2\n"
+                               "Ran 201 tests in 5.0s\n"
+                               "FAILED (failures=1)\n")
+
+    def test_noise_removal_works_across_chunk_boundaries(self):
+        # больше 1 МБ: файл читается несколькими кусками
+        lines, expected = [], []
+        for i in range(30000):
+            lines.append(self.OK.format(n=i))
+            if i % 1000 == 0:
+                keep = f"real line {i}\n"
+                lines.append(keep)
+                expected.append(keep)
+        p = self.root / "big.log"
+        p.write_text("".join(lines), encoding="utf-8")
+        self.assertGreater(p.stat().st_size, 1 << 20)
+        self.assertTrue(self.trim(p, tc.Cfg(log_max=1 << 30)))
+        self.assertEqual(p.read_text(encoding="utf-8"), "".join(expected))
+
+    def test_unfinished_last_line_is_kept(self):
+        p = self.noisy_log(ok=5, real=["Ran 5 tests\n"], tail="test_x (tests.m.C.test_x) ... ")
+        self.trim(p)
+        self.assertEqual(p.read_text(encoding="utf-8"),
+                         "Ran 5 tests\ntest_x (tests.m.C.test_x) ... ")
+
+    def test_keep_noise_flag_and_non_log_files(self):
+        p = self.noisy_log()
+        before = p.read_bytes()
+        cfg = tc.make_cfg(self.root, args("--keep-noise"))
+        self.assertFalse(cfg.noise)
+        self.trim(p, cfg)
+        self.assertEqual(p.read_bytes(), before)
+        jl = self.root / "events.jsonl"          # в .jsonl шум не ищем
+        jl.write_bytes(before)
+        self.assertEqual([i for i in self.scan() if i.path.name == "events.jsonl"], [])
+
+    def test_noise_does_not_trigger_needless_size_cut(self):
+        # без дат; 1500 строк шума ~ 90 КБ > log_max, но после очистки остаётся мало
+        p = self.noisy_log(ok=1500)
+        self.trim(p, tc.Cfg(log_max=2000, log_keep=1000))
+        self.assertTrue(p.read_text(encoding="utf-8").startswith("FAIL: test_bad"))
+
+    def test_size_cut_still_applies_after_noise_removal(self):
+        real = ["important line %04d\n" % i for i in range(300)]
+        p = self.noisy_log(ok=50, real=real)
+        self.trim(p, tc.Cfg(log_max=2000, log_keep=1000))
+        data = p.read_bytes()
+        self.assertLessEqual(len(data), 1000)
+        self.assertNotIn(b"... ok", data)
+        self.assertTrue(data.startswith(b"important line "))
+        self.assertTrue(data.endswith(b"important line 0299\n"))
+
+    def test_noise_with_dates_combines_time_cut_and_noise(self):
+        p = self.root / "mix.log"
+        old, new = self.stamp(50), self.stamp(2)
+        p.write_text(f"{old} | old line\n{self.OK.format(n=1)}{new} | fresh line\n"
+                     f"{self.OK.format(n=2)}Ran 2 tests\n", encoding="utf-8")
+        self.trim(p)
+        self.assertEqual(p.read_text(encoding="utf-8"), f"{new} | fresh line\nRan 2 tests\n")
+
+    def test_scan_lists_noisy_log(self):
+        self.noisy_log()
+        logs = [i for i in self.scan() if i.cat == "log"]
+        self.assertEqual([i.path.name for i in logs], ["autogit.log"])
+        self.assertGreater(logs[0].size, 5000)
+
 
     def test_config_and_flag_for_hours(self):
         (self.root / "config.py").write_text("TRASH_LOG_HOURS = 12\n")
