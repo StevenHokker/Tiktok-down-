@@ -2,6 +2,7 @@
 """/ресурсы: сколько памяти и процессора ест бот, отчёт уходит в Избранное."""
 import asyncio
 import os
+import subprocess
 import threading
 import time
 
@@ -24,6 +25,18 @@ def _ram():
     return 0
 
 
+def _chip():
+    def prop(name):
+        try:
+            return subprocess.run(["getprop", name], capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+        except Exception:
+            return ""
+    name = f"{prop('ro.soc.manufacturer')} {prop('ro.soc.model')}".strip()
+    name = name or prop("ro.board.platform") or "неизвестен"
+    return f"{name}, ядер: {os.cpu_count()}"
+
+
 def register(client):
     @client.on(events.NewMessage(outgoing=True, pattern=r"^/ресурсы\s*$"))
     async def resources(event):
@@ -33,12 +46,18 @@ def register(client):
             c1, t1 = _cpu(), time.monotonic()
             hours, rest = divmod(int(time.time() - START), 3600)
             text = (
-                "📊 Ресурсы бота\n"
-                f"Процессор за 30 с: {(c1 - c0) / (t1 - t0) * 100:.1f}% одного ядра\n"
-                f"Процессорное время всего: {c1:.0f} с\n"
-                f"Память: {_ram():.0f} МБ\n"
-                f"Потоков: {threading.active_count()}\n"
-                f"Работает: {hours} ч {rest // 60} мин"
+                "📊 Ресурсы бота\n\n"
+                f"🧠 Процессор телефона: {_chip()}\n\n"
+                f"⚙️ Нагрузка за 30 с: {(c1 - c0) / (t1 - t0) * 100:.1f}% одного ядра\n"
+                "Насколько бот занимал процессор во время замера.\n\n"
+                f"⏱ Процессорное время: {c1:.0f} с\n"
+                "Сколько всего процессор работал на бота с его запуска.\n\n"
+                f"💾 Память: {_ram():.0f} МБ\n"
+                "Сколько оперативной памяти бот занимает сейчас.\n\n"
+                f"🧵 Потоков: {threading.active_count()}\n"
+                "Параллельные рабочие линии внутри бота (потоки Python).\n\n"
+                f"🕒 Работает: {hours} ч {rest // 60} мин\n"
+                "Время с последнего запуска."
             )
         except Exception as e:
             text = f"Не удалось измерить ресурсы: {type(e).__name__}"
