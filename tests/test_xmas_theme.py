@@ -27,13 +27,29 @@ class XmasTheme(unittest.TestCase):
             out = x.apply(PAGE, url)
             self.assertIn("getElementById('xsl')", out)
             self.assertIn("new Audio(", out)
-            self.assertIn("pointer-events:auto", out)             # сани принимают нажатия
+            self.assertIn("getBoundingClientRect", out)           # сани за древом: попадание считаем сами
         self.assertIn("/assets/sleigh.mp3", x.sleigh_sound(ASSETS, "https://u.github.io/r"))
 
     def test_no_sound_file_means_no_audio_script_but_blinking_pauses_on_drag(self):
         out = x.apply(PAGE, "")
         self.assertNotIn("new Audio(", out)
         self.assertIn("xpan", out)
+
+    def test_sky_flies_behind_cards_and_props_are_translucent(self):
+        out = x.apply(PAGE)
+        self.assertLess(out.index('id="xsky"'), out.index('id="wrap"'))
+        self.assertIn("#xsky{position:fixed;inset:0;z-index:0;", out)
+        self.assertIn(".xp{position:absolute;top:-34px;opacity:.6;", out)
+
+    def test_main_theme_effects_are_kept_and_recolored(self):
+        page = PAGE.replace("</svg>", '<linearGradient id="shnA"><stop stop-color="#f0d49a"/>'
+                            '<animate values="#f0d49a;#8fd0ed;#eaa9bf"/></linearGradient></svg>', 1)
+        out = x.apply(page)
+        self.assertNotIn("#wrap .shn,#wrap .fl{display:none}", out)
+        self.assertIn("#wrap .fl{stroke:#ffe2a0}", out)
+        for old in ("#f0d49a", "#8fd0ed", "#eaa9bf"):
+            self.assertNotIn(old, out[out.index('id="shnA"'):out.index("</linearGradient>")])
+        self.assertIn("animation-play-state:paused", x.CSS)
 
     def test_no_eight_digit_hex_colors(self):
         self.assertIsNone(re.search(r"#[0-9a-fA-F]{8}(?![0-9a-fA-F])", x.CSS))
