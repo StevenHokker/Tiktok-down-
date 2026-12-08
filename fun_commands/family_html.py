@@ -968,7 +968,7 @@ $('meBtn').onclick=function(){
   if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.href='index.html#me';return;}
   openPick();
 };
-if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){location.href='index.html';};}
+if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.href='index.html#all';};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 /* ── события: лента и ползунок времени ── */
 var ORD={m:0,a:1,x:2},EV=[];
@@ -1079,7 +1079,7 @@ function enter(){if(entered)return;entered=true;try{sessionStorage.setItem('ftin
   setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
 $('enter').onclick=enter;
 try{$('enter').focus();}catch(e){}
-var autoIn=false;try{autoIn=location.hash==='#me'&&sessionStorage.getItem('ftin')==='1';}catch(e){}
+var autoIn=false;try{autoIn=(location.hash==='#me'||location.hash==='#all')&&sessionStorage.getItem('ftin')==='1';}catch(e){}
 if(autoIn){enter();var again=function(){playBg();document.removeEventListener('pointerdown',again,true);};
   document.addEventListener('pointerdown',again,true);}   /* музыку браузер даёт включить только по касанию */
 fxApply();
