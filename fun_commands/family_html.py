@@ -947,12 +947,12 @@ function showFamily(){
 function openFamily(){
   if(tlOn)tlToggle(false);cancelLink();famMode=true;pathMode=false;
   FLT='all';document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x.getAttribute('data-f')==='all');});
+  lastId=ME;
   api.pick(ME);
-  /* наблюдатель за выбором срабатывает позже: профиль семьи ставим после него */
-  setTimeout(function(){lastId=ME;show(ME);draw(ME);showFamily();fitView();},0);}
+  draw(ME);showFamily();fitView();}
 function fillPick(){var box=$('pickList'),v=$('pickQ').value.trim().toLowerCase();box.innerHTML='';
   Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,b){return NM[a].localeCompare(NM[b]);}).slice(0,50).forEach(function(i){
-    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(!goDyn(i))openFamily();};box.appendChild(d);});}
+    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(i in P)openFamily();else goDyn(i);};box.appendChild(d);});}
 function openPick(){$('pickQ').value='';fillPick();sheet($('pick'),true);}
 $('pickQ').oninput=fillPick;
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
@@ -960,12 +960,12 @@ $('pickQ').oninput=fillPick;
 var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
 function goDyn(id){var f=DYN[id];if(!f||f===DYNPAGE)return false;
   try{sessionStorage.setItem('ftin','1');}catch(e){}
-  location.href=f+'.html#me';return true;}
-function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();}
+  location.replace(f+'.html#me');return true;}
+function openMine(){if(ME&&ME in P){openFamily();return;}goDyn(ME);}
 $('meBtn').onclick=function(){
   if(ME&&(DYN[ME]||ME in P)){openMine();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
-  if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.href='index.html#me';return;}
+  if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace('index.html#me');return;}
   openPick();
 };
 if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.href='index.html#all';};}
