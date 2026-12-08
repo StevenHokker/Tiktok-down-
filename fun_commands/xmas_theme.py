@@ -6,6 +6,7 @@
 
 import base64
 import hashlib
+import re
 
 MUSIC_FILE = "santa_claus.mp3"
 
@@ -22,29 +23,44 @@ def music(assets, base=None):
 
 
 CSS = """
-:root:root{--bg:#0b1f17;--panel:#12291f;--panel2:#183527;--line:#3f6b52;--gold:#e8c170;--gold2:#ffe3a3;--green:#7fd09a;--rose:#f09aa0}
-html body{background:radial-gradient(ellipse at 50% 0%,#6e1b24 0,#16382a 45%,#081810 100%)}
-#wrap .gen{fill:#2f8f5514;stroke:#ff4d5e;stroke-width:7;stroke-linecap:round;stroke-dasharray:.1 30;animation:xl 2.4s steps(1) infinite}
-#wrap .gt{fill:#f4c7c9}
-#wrap .e:where(:not(.hl,.ad)) polyline{stroke:#4fae72}
-#wrap .p:where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#c9404c;stroke-width:2}
-#wrap .p:nth-of-type(even):where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#3fa766}
-#wrap #cardFill stop:first-child{stop-color:#23432f}
-#wrap #cardFill stop:last-child{stop-color:#14281d}
-@keyframes xl{0%{stroke:#ff4d5e}33%{stroke:#52e07f}66%{stroke:#ffd35c}}
-#xsky,#xgar{position:fixed;left:0;right:0;pointer-events:none;overflow:hidden}
-#xsky{top:0;bottom:0}
-#xgar{top:0;height:34px;z-index:8;display:flex;justify-content:space-around;border-top:2px solid #2f7d49;padding-top:env(safe-area-inset-top,0)}
-#xgar i{width:10px;height:15px;margin-top:3px;border-radius:50%;color:#ff4d5e;background:currentColor;box-shadow:0 0 10px 3px currentColor;animation:xb 1.6s ease-in-out infinite}
-#xgar i:nth-child(even){color:#52e07f;margin-top:11px;animation-delay:.8s}
-@keyframes xb{50%{opacity:.35}}
-.xf{position:absolute;top:-12px;border-radius:50%;background:#fff;animation:xs linear infinite}
-@keyframes xs{to{transform:translate(40px,110vh)}}
-#xsl{position:absolute;top:17%;left:0;width:min(330px,70vw);animation:xr 18s linear infinite}
-@keyframes xr{0%{transform:translate(-110%,20px)}35%{transform:translate(50vw,-14px)}70%,100%{transform:translate(110vw,10px)}}
+:root:root{--bg:#0c2118;--panel:#143325;--panel2:#1b4030;--line:#9c4a4a;--text:#fdf6ec;--muted:#b9d3c1;--gold:#e5bd68;--gold2:#ffe2a0}
+html body{background:radial-gradient(ellipse at 50% 0%,#3a1c22 0,#123022 45%,#0a1b13 100%)}
+html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,.info,.sheet .box,.ovb,#res,#tlBar){background:#143325f5;border-color:#a94650;color:var(--text)}
+html body :is(.zoom,.tools) button{color:var(--gold2)}
+html body :is(.sigil,.introSigil){background:#8f2430;color:var(--gold2);border-color:var(--gold)}
+html body :is(.stat,.chip,.chain,.info .k1,.info .k2,#tlBar button,#pickQ){background:#1f4a36;border-color:#3f7d5a;color:var(--text)}
+html body :is(.tools .active,.flt button.active,.chip.on,.go,.sheet .cl,#enter,#bn,.badge:not(.bad,.blue,.green)){background:#8f2430;border-color:var(--gold);color:#fff1cc}
+html body .flt button{color:#e4f2e8}
+html body .flt button.active{color:#fff}
+html body :is(.close,.search input::placeholder){color:#e7b9bd}
+html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 50%,#0a1b13 100%)}
+#wrap .gen{fill:#ffffff06;stroke:#3f7d5a55}
+#wrap .gt{fill:#e9c9a0}
+#wrap .e:where(:not(.hl,.ad)) polyline{stroke:#5b9c74}
+#wrap .p:where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#a94650;stroke-width:1.8}
+#wrap .p:nth-of-type(even):where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#438a60}
+#wrap #cardFill stop:first-child{stop-color:#214532}
+#wrap #cardFill stop:last-child{stop-color:#15301f}
+#wrap .shn,#wrap .fl{display:none}
+#wrap .xg{pointer-events:none}
+#wrap .xg circle{animation:xtw 5s ease-in-out infinite}
+#wrap .xg circle:nth-of-type(3n){animation-delay:-1.7s}
+#wrap .xg circle:nth-of-type(3n+1){animation-delay:-3.4s}
+@keyframes xtw{50%{opacity:.6}}
+#wrap .live .p{animation:xin .9s cubic-bezier(.2,1.4,.4,1) backwards}
+@keyframes xin{from{opacity:0;transform:translateY(-22px)}}
+html body .info.open{animation:xpop .45s ease-out}
+@keyframes xpop{from{opacity:0;scale:.92}}
+html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
+@keyframes xdown{from{opacity:0;translate:0 -18px}}
+#xsky{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
+@keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
+#xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
+@keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
 body.still .xf,body.still #xsl{display:none}
-body.still #xgar i,body.still #wrap .gen{animation:none}
-@media(prefers-reduced-motion:reduce){.xf,#xsl{display:none}#xgar i,#wrap .gen{animation:none}}
+body.still #wrap .xg circle,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
+@media(prefers-reduced-motion:reduce){.xf,#xsl{display:none}html body *,#wrap .xg circle,#wrap .live .p{animation:none!important}}
 """
 
 # олень рисуется один раз и повторяется
@@ -65,21 +81,37 @@ _SLEIGH = (
 )
 
 
-def _flakes(count=60):
+BULBS = ("#ff5a5f", "#ffc94d", "#58d68d", "#4db8ff", "#c58bff", "#ff8fc7")
+_BAND = re.compile(r'<rect class="gen" x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="[\d.]+" rx="18"/>')
+
+
+def _garland(match):
+    """Гирлянда по верхнему краю полосы поколения: внутри древа, кнопки не закрывает."""
+    x, y, w = map(float, match.groups())
+    count = max(1, int((w - 36) // 90))
+    step = (w - 36) / count
+    wire = "M%.1f %.1f" % (x + 18, y) + ("q%.1f 16 %.1f 0" % (step / 2, step)) * count
+    bulbs = []
+    for i in range(count * 2):
+        left = x + 18 + step * (i // 2) + step * (0.3 if i % 2 == 0 else 0.7)
+        bulbs.append('<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s"/>' % (left, y + 11, BULBS[i % len(BULBS)]))
+    return '%s<g class="xg"><path d="%s" fill="none" stroke="#3f7d5a" stroke-width="2"/>%s</g>' % (
+        match.group(0), wire, "".join(bulbs))
+
+
+def _flakes(count=32):
     # без random: страница должна собираться одинаково, иначе сайт перезаливается зря
-    out = []
-    for i in range(count):
-        size = 2 + i * 7 % 5
-        out.append('<b class="xf" style="left:%d%%;width:%dpx;height:%dpx;opacity:.%d;'
-                   'animation-duration:%ds;animation-delay:-%ds"></b>'
-                   % (i * 37 % 100, size, size, 4 + i % 5, 8 + i * 11 % 10, i * 13 % 17))
-    return "".join(out)
+    return "".join(
+        '<i class="xf" style="left:%d%%;font-size:%dpx;opacity:.%d;animation-duration:%ds;'
+        'animation-delay:-%ds">&#10053;</i>'
+        % (i * 37 % 100, 8 + i * 7 % 11, 3 + i % 5, 13 + i * 11 % 12, i * 13 % 23)
+        for i in range(count))
 
 
 def apply(page):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
-    sky = '<div id="xsky" aria-hidden="true">%s%s</div><div id="xgar" aria-hidden="true">%s</div>\n' % (
-        _flakes(), _SLEIGH, "<i></i>" * 18)
+    page = _BAND.sub(_garland, page)
+    sky = '<div id="xsky" aria-hidden="true">%s%s</div>\n' % (_flakes(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба стоит перед #wrap, поэтому снег и сани идут за древом
     return page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
