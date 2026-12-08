@@ -68,12 +68,14 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 #xsky{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
 .xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
 @keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
+.xp{position:absolute;top:-34px;opacity:.85;animation:xdrop linear infinite}
+@keyframes xdrop{25%{translate:18px 27vh;rotate:40deg}50%{translate:-12px 54vh;rotate:-35deg}75%{translate:16px 81vh;rotate:30deg}100%{translate:0 112vh;rotate:80deg}}
 #xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 @keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
 body.xpan #wrap .xb{animation-play-state:paused}
-body.still .xf,body.still #xsl{display:none}
+body.still .xf,body.still .xp,body.still #xsl{display:none}
 body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
-@media(prefers-reduced-motion:reduce){.xf,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.xf,.xp,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
 """
 
 # олень рисуется один раз и повторяется
@@ -122,6 +124,34 @@ def _flakes(count=20):
         for i in range(count))
 
 
+GIFTS = ("#d6303f", "#2f8f55", "#4db8ff", "#c58bff", "#ffb347", "#ff8fc7")
+_ROPE = 'd="M8 21.8V9.5a4.5 4.5 0 0 1 9 0" fill="none" stroke-width="4.2"'
+_PROP_DEFS = (
+    '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
+    '<symbol id="xgift" viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="12" rx="1.5" fill="currentColor"/>'
+    '<rect x="2" y="7" width="20" height="4.5" rx="1.2" fill="currentColor"/>'
+    '<rect x="2" y="10.5" width="20" height="1" fill="#000" opacity=".18"/>'
+    '<rect x="10.5" y="7" width="3" height="15" fill="#ffe2a0"/>'
+    '<path d="M12 7C7 0 3 5 8.5 7M12 7C17 0 21 5 15.5 7" fill="none" stroke="#ffe2a0" stroke-width="1.8" stroke-linecap="round"/></symbol>'
+    '<symbol id="xcane" viewBox="0 0 24 24"><path %s stroke="#fff" stroke-linecap="round"/>'
+    '<path %s stroke="#d6303f" stroke-dasharray="3 3.1"/></symbol></defs></svg>' % (_ROPE, _ROPE)
+)
+
+
+def _props(count=12):
+    """Подарки и леденцы-трости падают медленно: по одному слою на штуку, без скриптов и без random."""
+    out = []
+    for i in range(count):
+        gift = i % 2 == 0
+        size = 18 + i * 5 % 9
+        out.append(
+            '<svg class="xp" viewBox="0 0 24 24" style="left:%d%%;width:%dpx;height:%dpx;color:%s;'
+            'animation-duration:%ds;animation-delay:-%ds"><use href="#%s"/></svg>'
+            % ((i * 29 + 7) % 94, size, size, GIFTS[i // 2 % len(GIFTS)], 17 + i * 5 % 11, i * 7 % 23,
+               "xgift" if gift else "xcane"))
+    return "".join(out)
+
+
 _PAN_JS = (
     "var d=document,b=d.body,t=0,off=function(){clearTimeout(t);t=setTimeout(function(){b.classList.remove('xpan')},180)},"
     "on=function(){clearTimeout(t);b.classList.add('xpan')};"
@@ -144,7 +174,7 @@ def _script(url):
 def apply(page, sleigh_url=""):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
     page = _BAND.sub(_garland, page)
-    sky = '<div id="xsky" aria-hidden="true">%s%s</div>\n' % (_flakes(), _SLEIGH)
+    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s</div>\n' % (_flakes(), _PROP_DEFS, _props(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба стоит перед #wrap, поэтому снег и сани идут за древом
     page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)

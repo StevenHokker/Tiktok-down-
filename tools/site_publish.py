@@ -58,7 +58,7 @@ def _fingerprint():
         pass
     from internals.theme import get_theme
     if get_theme():
-        h.update(b"theme%d-v3" % get_theme())
+        h.update(b"theme%d-v4" % get_theme())
     return h.hexdigest()
 
 
