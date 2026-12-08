@@ -486,7 +486,7 @@ body.sel .mm{bottom:calc(var(--ph,0px) + 12px)}
 body.tlon .mm,body.tlon.sel .mm{bottom:calc(var(--ph,0px) + 76px)}
 }
 """
-PAGE_CSS = compat_colors(PAGE_CSS) + "\nhtml:not(.js) #intro{display:none}\n"
+PAGE_CSS = compat_colors(PAGE_CSS) + "\nhtml:not(.js) #intro,html.ftauto #intro{display:none}\n"
 TREE_CSS = compat_colors(TREE_CSS)
 
 PAGE_UI = r"""<div class="topbar" id="top">
@@ -530,7 +530,7 @@ PAGE_TEMPLATE = r"""<!DOCTYPE html>
 <meta name="theme-color" content="#11151b">
 <link rel="icon" href="data:,">
 <title>__TITLE__</title>
-<script>document.documentElement.className+=' js';setTimeout(function(){if(window.__ftReady)return;var i=document.getElementById('intro');if(i)i.style.display='none';},4000);</script>
+<script>document.documentElement.className+=' js';try{if((location.hash==='#me'||location.hash==='#all')&&sessionStorage.getItem('ftin')==='1')document.documentElement.className+=' ftauto';}catch(e){}setTimeout(function(){if(window.__ftReady)return;var i=document.getElementById('intro');if(i)i.style.display='none';},4000);</script>
 <style>__CSS__</style></head><body>
 <div id="wrap">__SVG__</div>
 __UI__
@@ -952,7 +952,7 @@ function openFamily(){
   draw(ME);showFamily();fitView();}
 function fillPick(){var box=$('pickList'),v=$('pickQ').value.trim().toLowerCase();box.innerHTML='';
   Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,b){return NM[a].localeCompare(NM[b]);}).slice(0,50).forEach(function(i){
-    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(i in P)openFamily();else goDyn(i);};box.appendChild(d);});}
+    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(!goDyn(i))openFamily();};box.appendChild(d);});}
 function openPick(){$('pickQ').value='';fillPick();sheet($('pick'),true);}
 $('pickQ').oninput=fillPick;
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
@@ -961,14 +961,14 @@ var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
 function goDyn(id){var f=DYN[id];if(!f||f===DYNPAGE)return false;
   try{sessionStorage.setItem('ftin','1');}catch(e){}
   location.replace(f+'.html#me');return true;}
-function openMine(){if(ME&&ME in P){openFamily();return;}goDyn(ME);}
+function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();}
 $('meBtn').onclick=function(){
   if(ME&&(DYN[ME]||ME in P)){openMine();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
   if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace('index.html#me');return;}
   openPick();
 };
-if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.href='index.html#all';};}
+if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 /* ── события: лента и ползунок времени ── */
 var ORD={m:0,a:1,x:2},EV=[];
