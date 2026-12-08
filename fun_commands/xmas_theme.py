@@ -57,6 +57,18 @@ html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 
 #wrap .m .fl{stroke:#ffb3ba}
 #wrap .m[data-i="1"] .fl{stroke:#ff5a5f}
 #wrap .e.ad .fl{stroke:#b9f0cd}
+#wrap .rs.b rect{fill:#1c4a33;stroke:#b6f5c4}
+#wrap .rs.b text{fill:#b6f5c4}
+#wrap .rs.n rect{fill:#2c4338;stroke:#fff}
+#wrap .rs.n text{fill:#fff}
+#wrap .p.rb:where(:not([data-v="1"]))>.card{stroke:#b6f5c4}
+#wrap .p.rm:where(:not([data-v="1"]))>.card{stroke:#fff}
+html body :is(.flt [data-f="b"],.chip.kb,.info span.k1){color:#b6f5c4;border-color:#b6f5c4}
+html body :is(.flt [data-f="n"],.chip.kn,.info span.k2){color:#fff;border-color:#fff}
+html body .flt button:is([data-f="b"],[data-f="n"]){border-color:transparent}
+html body .flt button.active[data-f="b"]{color:#b6f5c4}
+html body .row.fam:has(.chip.kb)>b{color:#b6f5c4}
+html body .row.fam:has(.chip.kn)>b{color:#fff}
 #wrap .xg{pointer-events:none}
 #wrap .xb{animation:xtw 4.5s steps(1,end) infinite}
 #wrap .xb1{animation-delay:-1.5s}
@@ -75,7 +87,8 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 @keyframes xdrop{25%{translate:18px 27vh;rotate:40deg}50%{translate:-12px 54vh;rotate:-35deg}75%{translate:16px 81vh;rotate:30deg}100%{translate:0 112vh;rotate:80deg}}
 #xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
 @keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
-body.xpan #wrap :is(.xb,.fl){animation-play-state:paused}
+#wrap .fl.xoff{animation-play-state:paused}
+#wrap .shn.xoff{display:none}
 body.still .xf,body.still .xp,body.still #xsl{display:none}
 body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
 @media(prefers-reduced-motion:reduce){.xf,.xp,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
@@ -164,18 +177,19 @@ def _props(count=12):
     return "".join(out)
 
 
-_PAN_JS = (
-    "var d=document,b=d.body,t=0,sm=function(p){try{var v=d.querySelector('#wrap svg');if(v)p?v.pauseAnimations():v.unpauseAnimations()}catch(e){}},"
-    "off=function(){clearTimeout(t);t=setTimeout(function(){b.classList.remove('xpan');if(!b.classList.contains('still'))sm(0)},180)},"
-    "on=function(){clearTimeout(t);b.classList.add('xpan');sm(1)};"
-    "d.addEventListener('pointerdown',on,true);d.addEventListener('pointerup',off,true);"
-    "d.addEventListener('pointercancel',off,true);"
-    "d.addEventListener('wheel',function(){on();off()},{capture:true,passive:true});"
+# блики и «сок» вне экрана не рисуются: IntersectionObserver ставит им класс xoff, пока они за краем
+_VIS_JS = (
+    "var d=document,b=d.body,io=window.IntersectionObserver&&new IntersectionObserver(function(l){"
+    "l.forEach(function(e){e.target.classList.toggle('xoff',!e.isIntersecting)})},{rootMargin:'60px'}),"
+    "ob=function(n){if(!io||n.nodeType!==1)return;if(n.matches('.fl,.shn'))io.observe(n);"
+    "n.querySelectorAll('.fl,.shn').forEach(function(x){io.observe(x)})},w=d.getElementById('wrap');"
+    "if(io&&w){ob(w);new MutationObserver(function(m){m.forEach(function(r){r.addedNodes.forEach(ob)})})"
+    ".observe(w,{childList:true,subtree:true})}"
 )
 
 
 def _script(url):
-    """Скрипт темы: пауза мигания и бликов при перетаскивании и (если есть звук) звук по нажатию на сани.
+    """Скрипт темы: остановка бликов вне экрана и (если есть звук) звук по нажатию на сани.
 
     Сани летят за древом и сами нажатий не получают: по касанию пустого места проверяем, попало ли оно в сани.
     """
@@ -190,13 +204,22 @@ def _script(url):
                  "if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;"
                  "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}},true);"
                  % json.dumps(url))
-    return "<script>(function(){%s%s})();</script>\n" % (_PAN_JS, sound)
+    return "<script>(function(){%s%s})();</script>\n" % (_VIS_JS, sound)
+
+
+# пояснения в справке: цвета подписей родства названы по-новому
+_HELP = (("Кровные (золотые подписи)", "Кровные (светло-зелёные подписи)"),
+         ("не кровные (голубые)", "не кровные (белые)"),
+         ("золотой пунктир — кровные родственники, голубой точечный — родня по браку",
+          "светло-зелёный пунктир — кровные родственники, белый точечный — родня по браку"))
 
 
 def apply(page, sleigh_url=""):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
     page = _BAND.sub(_garland, page)
     page = _SHEEN.sub(_sheen, page)
+    for old, new in _HELP:
+        page = page.replace(old, new)
     sky = '<div id="xsky" aria-hidden="true">%s%s%s%s</div>\n' % (_flakes(), _PROP_DEFS, _props(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба (z-index:0) стоит перед #wrap в разметке и под ним в наложении: снег, подарки и сани идут за карточками

@@ -30,10 +30,11 @@ class XmasTheme(unittest.TestCase):
             self.assertIn("getBoundingClientRect", out)           # сани за древом: попадание считаем сами
         self.assertIn("/assets/sleigh.mp3", x.sleigh_sound(ASSETS, "https://u.github.io/r"))
 
-    def test_no_sound_file_means_no_audio_script_but_blinking_pauses_on_drag(self):
+    def test_no_sound_file_means_no_audio_script_but_offscreen_effects_pause(self):
         out = x.apply(PAGE, "")
         self.assertNotIn("new Audio(", out)
-        self.assertIn("xpan", out)
+        self.assertIn("IntersectionObserver", out)
+        self.assertNotIn("xpan", out)               # при перетаскивании ничего не останавливается
 
     def test_sky_flies_behind_cards_and_props_are_translucent(self):
         out = x.apply(PAGE)
@@ -49,7 +50,21 @@ class XmasTheme(unittest.TestCase):
         self.assertIn("#wrap .fl{stroke:#ffe2a0}", out)
         for old in ("#f0d49a", "#8fd0ed", "#eaa9bf"):
             self.assertNotIn(old, out[out.index('id="shnA"'):out.index("</linearGradient>")])
-        self.assertIn("animation-play-state:paused", x.CSS)
+        self.assertIn("#wrap .fl.xoff{animation-play-state:paused}", x.CSS)
+        self.assertNotIn("xpan", x.CSS)
+
+    def test_kinship_colors_green_for_blood_white_for_non_blood(self):
+        for rule in ('#wrap .rs.b text{fill:#b6f5c4}', '#wrap .rs.n text{fill:#fff}',
+                     '#wrap .p.rb:where(:not([data-v="1"]))>.card{stroke:#b6f5c4}',
+                     '#wrap .p.rm:where(:not([data-v="1"]))>.card{stroke:#fff}'):
+            self.assertIn(rule, x.CSS)
+        page = PAGE.replace("<div", "<p>Кровные (золотые подписи); не кровные (голубые) — супруги. "
+                            "золотой пунктир — кровные родственники, голубой точечный — родня по браку</p><div", 1)
+        out = x.apply(page)
+        self.assertIn("Кровные (светло-зелёные подписи)", out)
+        self.assertIn("не кровные (белые)", out)
+        self.assertIn("белый точечный — родня по браку", out)
+        self.assertNotIn("золотой пунктир", out)
 
     def test_no_eight_digit_hex_colors(self):
         self.assertIsNone(re.search(r"#[0-9a-fA-F]{8}(?![0-9a-fA-F])", x.CSS))
