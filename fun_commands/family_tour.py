@@ -283,8 +283,10 @@ def patch_js(js):
         ("window.__ftReady=true;", build_js() + "window.__ftReady=true;"),
         ("if(s.id==='help')gateCheck();",
          "if(s.id==='help'){gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
-        ("}else gateCheck();",
-         "}else{gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
+        # при первом входе справка «Как пользоваться» сама больше не открывается (она по-прежнему по кнопке «?»);
+        # вместо неё сразу идёт выбор себя и предложение обучения
+        ("if(ls('ftseen')===null){ls('ftseen','1');sheet(hlp,true);}else gateCheck();",
+         "ls('ftseen','1');gateCheck();if(window.__ftTour)window.__ftTour.offer();"),
         # «это я» в карточке: если у выбранного человека пол ещё не задан, сразу просим его выбрать
         # (окно «Ваш пол»; не зависит от «Меня нет в списке, просто смотрю»)
         ("c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};",

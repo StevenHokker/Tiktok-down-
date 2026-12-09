@@ -95,6 +95,13 @@ class TourMyFamilyAndGender(unittest.TestCase):
         self.assertIn("ls(gk())!=='m'", chunk)              # пол уже выбран: не спрашиваем второй раз
 
 
+class FirstEntryWithoutHelp(unittest.TestCase):
+    def test_help_does_not_open_by_itself(self):
+        self.assertNotIn("ls('ftseen')===null", fh.PAGE_JS)
+        self.assertIn("ls('ftseen','1');gateCheck();if(window.__ftTour)window.__ftTour.offer();", fh.PAGE_JS)
+        self.assertIn("$('bHelp')", fh.PAGE_JS)             # справка остаётся по кнопке
+
+
 class TourWiring(unittest.TestCase):
     def test_script_css_and_help_button_are_installed(self):
         self.assertIn("window.__ftTour", fh.PAGE_JS)
