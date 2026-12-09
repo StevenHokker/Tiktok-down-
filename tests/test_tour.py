@@ -80,7 +80,8 @@ class TourMyFamilyAndGender(unittest.TestCase):
         # «Моя семья» может открыть страницу династии: место в туре запоминается и тур продолжается там
         line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Моя семья"))
         self.assertIn("on:['click']", line)
-        self.assertIn("saveGo()", line)
+        self.assertIn("nav:1", line)                        # кнопка может увести на другую страницу: место запоминается до перехода
+        self.assertIn("saveGo(s.k)", ft.JS)
         self.assertIn("after:1", line)                      # окно выбора себя: подсказка ждёт, пока оно закроется
         self.assertIn("sessionStorage.setItem('fttourgo'", ft.JS)
         self.assertIn("sessionStorage.getItem('fttourgo')", ft.JS)
@@ -194,10 +195,6 @@ class TourHandDoesNotCoverBubble(unittest.TestCase):
         self.assertNotIn("__TU_", js)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TourDossierAndOtherFamily(unittest.TestCase):
     def test_dossier_step_points_at_me_chip_and_does_not_promise_scrolling(self):
         step = ft.JS[ft.JS.index("{k:'Досье'"):ft.JS.index("{k:'Пол для подписей'")]
@@ -226,7 +223,8 @@ class TourAnimationsAndCoverage(unittest.TestCase):
     def test_scroll_demo_and_smooth_scroll(self):
         self.assertIn("function demo()", ft.JS)
         self.assertIn("enter:function(){pan.scrollTop=0;demo();}", ft.JS)
-        self.assertIn("scroll-behavior:smooth", ft.CSS)          # листает браузер, без цикла кадров
+        self.assertNotRegex(ft.CSS, r"(?<!over)scroll-behavior")  # глобального smooth нет: иначе pan.scrollTop=… страницы тоже едет и досье «листается» после каждой перерисовки
+        self.assertIn("behavior:'smooth'", ft.JS)                # листает браузер, без цикла кадров, но только там, где листает обучение
         self.assertNotIn("scrollIntoView", ft.JS)                # везде плавная прокрутка досье
 
     def test_new_steps_cover_other_family_fold_and_all_tree(self):
@@ -258,3 +256,76 @@ class TourAnimationsAndCoverage(unittest.TestCase):
             line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'%s" % title))
             self.assertIn("goBtn(", line, title)
             self.assertNotIn("'#info .go'", line, title)
+
+
+class TourScrollAndUnexpectedStart(unittest.TestCase):
+    """Листание не повторяется, а обучение переживает старт на странице «Моя семья», чужой странице и чужой карточке."""
+
+    def test_no_global_smooth_scroll(self):
+        self.assertNotRegex(ft.CSS, r"(?<!over)scroll-behavior")
+        self.assertNotIn("scrollBehavior", ft.JS)
+
+    def test_scroll_phases_wait_for_the_end_of_scrolling(self):
+        self.assertIn("function settle(to,cb)", ft.JS)
+        demo = ft.JS[ft.JS.index("function demo()"):ft.JS.index("function burst()")]
+        self.assertEqual(demo.count("settle("), 2)          # вниз и обратно: каждая фаза ждёт конца прокрутки
+        scroll = ft.JS[ft.JS.index("function scrollTo2("):ft.JS.index("function demo()")]
+        self.assertIn("settle(pTo,", scroll)
+        self.assertNotIn("ms+80", scroll)                   # рука не появляется по догадке о времени
+
+    def test_next_step_stops_unfinished_scroll(self):
+        clr = ft.JS[ft.JS.index("function clr()"):ft.JS.index("function scrollTo2(")]
+        self.assertIn("behavior:'instant'", clr)
+
+    def test_old_highlight_is_removed_on_step_change_and_while_scrolling(self):
+        self.assertIn("disarm();clearTimeout(tmr2);clr();mark(false);", ft.JS)
+        self.assertIn("if(scrolling){hh(true);mark(false);return;}", ft.JS)
+
+    def test_double_event_does_not_tick_twice(self):
+        self.assertIn("if(idx!==i||fin||acted)return;disarm();ticked();", ft.JS)
+
+    def test_dossier_step_never_sends_user_to_swap_identity(self):
+        step = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Досье'"))
+        self.assertIn("x:dossierText", step)
+        self.assertIn("al:dossierAl", step)
+        chip = ft.JS[ft.JS.index("function meChip()"):ft.JS.index("function dossierText()")]
+        self.assertIn("meMode()==='ask'", chip)             # на «это я» рука показывает только тому, кто себя ещё не выбрал
+        al = ft.JS[ft.JS.index("function dossierAl("):ft.JS.index("function unfold()")]
+        self.assertIn("!ME", al)
+        for mode in ("'ask'", "'own'", "'other'", "'away'"):
+            self.assertIn(mode, ft.JS[ft.JS.index("function meMode()"):ft.JS.index("function meChip()")] + ft.JS[ft.JS.index("function dossierText()"):ft.JS.index("function dossierAl(")])
+
+    def test_card_target_is_not_covered_by_panels(self):
+        card = ft.JS[ft.JS.index("function pickCard()"):ft.JS.index("function ownDossier()")]
+        self.assertIn("elementFromPoint", card)
+        self.assertIn("finally{", card)                     # подсказка, спрятанная на время проверки, всегда возвращается
+
+    def test_find_me_and_my_family_work_for_guests_and_foreign_pages(self):
+        for title in ("Найти себя", "Моя семья"):
+            line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'%s" % title))
+            self.assertIn("nav:1", line, title)
+            self.assertIn("soft:function(){return !ME;}", line, title)   # гостю без выбранного себя шаг не обязателен
+        self.assertIn("function must(s,t)", ft.JS)
+        self.assertIn("if(s&&must(s,tgt(s)))return;", ft.JS)
+
+    def test_resume_after_page_change_uses_step_key_and_blocks_second_start(self):
+        self.assertIn("pr[2]", ft.JS)
+        self.assertIn("S[j].k===pr[2]", ft.JS)
+        offer = ft.JS[ft.JS.index("function offer(){"):ft.JS.index("var gb=")]
+        self.assertIn("resuming", offer)
+        self.assertIn("sessionStorage.removeItem('fttourgo')", ft.JS[ft.JS.index("function go(i){"):ft.JS.index("function next()")])
+
+    def test_start_resets_time_slider_link_mode_and_folded_dossier(self):
+        calm = ft.JS[ft.JS.index("function calm()"):ft.JS.index("function start(")]
+        for part in ("tlClose", "cancelLink()", "unfold()"):
+            self.assertIn(part, calm)
+        self.assertIn("calm();mk();", ft.JS)
+        fold = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Свернуть досье"))
+        self.assertIn("enter:function(){unfold();", fold)
+
+    def test_wait_for_windows_is_as_long_as_offer(self):
+        self.assertIn("(n||0)>2000", ft.JS)
+
+
+if __name__ == "__main__":
+    unittest.main()
