@@ -433,7 +433,7 @@ function finish(ok){   /* ok: обучение пройдено до конца;
   [box,hand,rip].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
   document.body.classList.remove('tuLk');
   box=hand=rip=bub=null;idx=-1;window.__ftTourOn=false;
-  if(ok)lss('fttour','done');else try{sessionStorage.setItem('fttourskip','1');}catch(e){}
+  if(ok)lss('fttour2','done');else try{sessionStorage.setItem('fttourskip','1');}catch(e){}
 }
 var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и после окончания CSS-переходов панелей */
 function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
@@ -454,7 +454,7 @@ function idle(cb){   /* ждём, пока закроются вход и окн
   var n=0;(function w(){if(window.__ftTourOn){resuming=false;return;}if(!sheetOpen()&&!$('intro')){cb();return;}if(++n<1200)setTimeout(w,500);else resuming=false;})();
 }
 function offer(){
-  if(lsg('fttour')==='done'||window.__ftTourOn||offering||resuming)return;   /* идёт продолжение после перехода на другую страницу: с начала не стартуем */   /* пока не пройдено до конца, предлагаем при каждом входе */
+  if(lsg('fttour2')==='done'||window.__ftTourOn||offering||resuming)return;   /* идёт продолжение после перехода на другую страницу: с начала не стартуем */   /* пока не пройдено до конца, предлагаем при каждом входе */
   try{if(sessionStorage.getItem('fttourskip')==='1')return;}catch(e){}
   offering=true;
   var n=0;(function w(){if(window.__ftTourOn){offering=false;return;}

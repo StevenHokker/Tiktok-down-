@@ -68,9 +68,9 @@ class TourBugfixes(unittest.TestCase):
     def test_offer_waits_for_who_are_you_window_and_repeats_until_finished(self):
         offer = ft.JS[ft.JS.index("function offer(){"):ft.JS.index("var gb=")]
         self.assertIn("1200", offer)                                   # ждём до 10 минут, а не 60 секунд
-        self.assertIn("lsg('fttour')==='done'", offer)                 # предлагается, пока не пройдено до конца
-        self.assertNotIn("lss('fttour'", offer)                        # при старте «пройдено» не ставится
-        self.assertIn("lss('fttour','done')", ft.JS)                   # ставится только при завершении
+        self.assertIn("lsg('fttour2')==='done'", offer)                 # предлагается, пока не пройдено до конца
+        self.assertNotIn("lss('fttour2'", offer)                        # при старте «пройдено» не ставится
+        self.assertIn("lss('fttour2','done')", ft.JS)                   # ставится только при завершении
         self.assertIn("finish(true)", ft.JS)
         self.assertIn("fttourskip", ft.JS)                             # «Пропустить» откладывает до нового входа
 
