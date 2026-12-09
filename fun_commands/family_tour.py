@@ -7,7 +7,7 @@
   • Шаги с заданием ждут, пока человек сам нажмёт на нужное, и идут дальше сами; у любого шага есть «Дальше»,
     а у всего обучения «Пропустить». Шаги, которых на этой странице нет (например, ленты без событий),
     пропускаются сами.
-  • Запускается один раз сам (после справки при первом входе) и в любой момент кнопкой «Пройти обучение»
+  • Запускается сам при каждом входе, пока человек не прошёл его до конца (запоминается в браузере; «Пропустить» откладывает до следующего открытия) и в любой момент кнопкой «Пройти обучение»
     в окне «Как пользоваться».
 
 Почему это не нагружает телефон
@@ -17,7 +17,9 @@
     (покачивание смайлика и «тычок» рукой) только через transform; при prefers-reduced-motion и в режиме «эффекты
     выключены» они отключаются.
   • Положение руки считается один раз на шаг (и ещё раз после анимации панели) и при смене размера окна.
-  • Затемнения экрана нет: страница остаётся живой, рука и подсказка лежат поверх неё и не перехватывают касания.
+  • Затемнения экрана нет, но касания вне подсказки и нужной кнопки блокируются (window-capture), а у шага с заданием
+    нет «Дальше»: его нужно выполнить. Нажатие на сани и пустое место схемы обучение больше не сбивает.
+    Окна (выбор себя, пол, лента) открываются сами и работают как обычно. «Пропустить» убирается ALLOW_SKIP=false.
   • Картинки — две PNG на 3 и 7 КБ (fun_commands/assets/tour_emoji.png, tour_hand.png), вшитые в скрипт.
 """
 
@@ -89,7 +91,9 @@ JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
 var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,ROT=22;
-var lastSay=-1,sayA=null,shownN=0,offering=false,wt=false,mo=null;
+var lastSay=-1,sayA=null,shownN=0,offering=false,wt=false,mo=null,acted=false;
+var ALLOW_SKIP=true;   /* false: убрать «Пропустить», тогда обучение пройти можно только до конца */
+var LOCK=['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','dblclick','contextmenu','keydown','keyup','keypress','wheel'];
 var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
 function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
@@ -111,20 +115,21 @@ function clickIn(e,sel){return !!(e.target&&e.target.closest&&e.target.closest(s
 var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
 {k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
-{k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,on:['click','pointerup'],chk:isOpen,skip:isOpen},
-{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать. Нажмите «это я» у себя: подписи родства станут точными, и я попрошу выбрать пол.',sel:'#info',skip:function(){return !isOpen();}},
-{k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
-{k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье: нажмите её, затем на втором человеке, и схема покажет цепочку родства.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
+{k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,al:'.p',on:['click','pointerup'],chk:isOpen,skip:isOpen},
+{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать. Нажмите «это я» у себя: подписи родства станут точными, а свой пол потом можно указать в этом же профиле.',sel:'#info',al:'#info .chip',skip:function(){return !isOpen();}},
+{k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
+{k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье показывает цепочку родства между двумя людьми: потом сами нажмёте её, выберете второго человека.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
 {k:'Фильтр',x:'Сверху можно оставить всех родственников, только кровных или только не кровных. Выберите вариант.',sel:'#flt',on:['click'],ok:function(e){return clickIn(e,'#flt button');},skip:function(){return !$('flt').classList.contains('on');}},
-{k:'Вернуть всех',x:'Нажмите на пустое место схемы или на ↺, чтобы снова показать всех.',sel:'#reset',on:['click','pointerup'],chk:function(){return !isOpen();},skip:function(){return !isOpen();}},
-{k:'Масштаб',x:'«+» и «−» меняют масштаб. Ещё можно щипком двумя пальцами или колёсиком мыши, а схему — тянуть пальцем. Нажмите «+».',sel:'#zin',on:['click','wheel'],ok:function(e){return e.type==='wheel'||clickIn(e,'#zin,#zout');}},
-{k:'Поколения',x:'«▲» и «▼» переносят к соседнему поколению. Нажмите одну из них.',sel:'#gUp',on:['click'],ok:function(e){return clickIn(e,'#gUp,#gDown');},skip:function(){return !shown($('gUp'));}},
-{k:'Всё древо',x:'«⌂» показывает всё древо целиком, «↺» сбрасывает вид. Нажмите «⌂».',sel:'#home',on:['click'],ok:function(e){return clickIn(e,'#home,#reset');}},
-{k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: нажмите на неё или потяните, чтобы быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
-{k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. Нажмите её: если откроется страница вашей династии, я продолжу рассказ там.',sel:'#meBtn',on:['click'],ok:function(e){var y=clickIn(e,'#meBtn');if(y)saveGo();return y;},after:1,skip:function(){return !shown($('meBtn'));}},
+{k:'Вернуть всех',x:'Нажмите ↺, чтобы снова показать всех.',sel:'#reset',on:['click'],chk:function(){return !isOpen();},skip:function(){return !isOpen();}},
+{k:'Масштаб',x:'«+» и «−» меняют масштаб. Ещё можно щипком двумя пальцами или колёсиком мыши, а схему — тянуть пальцем. Сейчас нажмите «+».',sel:'#zin',al:'#zin,#zout',wheel:1,on:['click','wheel'],ok:function(e){return e.type==='wheel'||clickIn(e,'#zin,#zout');}},
+{k:'Поколения',x:'«▲» и «▼» переносят к соседнему поколению. Нажмите одну из них.',sel:'#gUp',al:'#gUp,#gDown',on:['click'],ok:function(e){return clickIn(e,'#gUp,#gDown');},skip:function(){return !shown($('gUp'));}},
+{k:'Всё древо',x:'«⌂» показывает всё древо целиком, «↺» сбрасывает вид. Нажмите «⌂».',sel:'#home',al:'#home,#reset',on:['click'],ok:function(e){return clickIn(e,'#home,#reset');}},
+{k:'Найти себя',x:'Кнопка «Найти себя» приближает схему до предела на вашей карточке. Нажмите её.',sel:'#findBtn',on:['click'],ok:function(e){return clickIn(e,'#findBtn');},after:1,skip:function(){return !shown($('findBtn'));}},
+{k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: по ней можно быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
+{k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. Нажмите её: если откроется страница вашей династии, я продолжу рассказ там.',sel:'#meBtn',on:['click'],ok:function(e){var y=clickIn(e,'#meBtn');if(y&&/^https?:/.test(location.protocol))saveGo();return y;},after:1,skip:function(){return !shown($('meBtn'));}},
 {k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Откройте ленту и закройте её.',sel:'#feedBtn',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
 {k:'Время',x:'«◷» показывает, как древо росло. Нажмите её.',sel:'#tlBtn',on:['click'],ok:function(e){return clickIn(e,'#tlBtn');},chk:function(){return document.body.classList.contains('tlon');},skip:function(){return !shown($('tlBtn'));},leave:function(){if(document.body.classList.contains('tlon'))tlOpened=true;}},
-{k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
+{k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',al:'#tlRange,#tlPlay',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
 {k:'Закрыть время',x:'Закройте ползунок кнопкой «×», чтобы вернуть обычный вид.',sel:'#tlClose',on:['click'],ok:function(e){return clickIn(e,'#tlClose');},chk:function(){return !document.body.classList.contains('tlon');},skip:function(){return !document.body.classList.contains('tlon');},leave:function(){tlOpened=false;}},
 {k:'Легенда',x:'Легенда объясняет линии и значки: родство, брак, усыновление, прежние связи.',sel:'#legend',skip:function(){return !shown($('legend'));}},
 {k:'Эффекты',x:'«✦» включает и выключает живые эффекты: рост ветвей и блики. Если устройство тормозит, выключите.',sel:'#fx',skip:function(){return !shown($('fx'));}},
@@ -134,6 +139,26 @@ var S=[
 {k:'Готово!',x:'Теперь вы знаете все разделы. Приятного пользования!',end:1}
 ];
 
+/* ── блокировка: пока идёт обучение, работает только то, на что показывает рука (и кнопки смайлика) ── */
+function allowed(e){
+  var t=e.target,s=S[idx],el;
+  if(!t||!t.closest||!s)return true;
+  if(t.closest('.tuB,.tuH'))return true;
+  if(sheetOpen())return true;            /* окно (выбор себя, пол, лента) открыто само: им можно пользоваться */
+  if(e.type==='wheel'&&!t.closest('#tree,#wrap'))return true;   /* лист панелей колёсиком не блокируем */
+  if(e.type==='wheel')return !!s.wheel;
+  if(s.al){if(typeof s.al==='function'){if(s.al(e))return true;}else if(t.closest(s.al))return true;}
+  if(s.on){el=tgt(s);if(el&&el.contains(t))return true;}
+  return false;
+}
+function guard(e){
+  if(fin||idx<0||!box||allowed(e))return;
+  e.stopImmediatePropagation();
+  var k=e.type;
+  if(e.cancelable&&(k==='click'||k==='dblclick'||k==='contextmenu'||k==='wheel'||k==='mousedown'||k.indexOf('key')===0))e.preventDefault();
+}
+function lockOn(){LOCK.forEach(function(t){window.addEventListener(t,guard,true);});}
+function lockOff(){LOCK.forEach(function(t){window.removeEventListener(t,guard,true);});}
 function say(){   /* случайная реплика смайлика, подряд одна и та же не играет; выключенный «♪» её тоже глушит */
   if(!SAYS.length||lsg('ftsnd')==='off')return;
   var i=Math.floor(Math.random()*SAYS.length);if(SAYS.length>1&&i===lastSay)i=(i+1)%SAYS.length;lastSay=i;
@@ -151,7 +176,7 @@ function mk(){
   if(IMG_E){var m=el('img','tuM');m.alt='';m.width=58;m.height=52;m.src=IMG_E;m.onclick=say;box.appendChild(m);}
   var c=el('div','tuC');c.appendChild(el('p','tuK'));c.appendChild(el('p','tuX'));c.appendChild(el('p','tuS'));
   var f=el('div','tuF');f.appendChild(el('span','tuN'));
-  var q=el('button','tuQ','Пропустить');q.type='button';q.onclick=function(){finish();};f.appendChild(q);
+  var q=el('button','tuQ','Пропустить');q.type='button';q.onclick=function(){finish(false);};f.appendChild(q);
   var n=el('button','tuG','Дальше');n.type='button';n.onclick=function(){next();};f.appendChild(n);
   c.appendChild(f);box.appendChild(c);document.body.appendChild(box);
   if(IMG_H){hand=el('div','tuH hid');var h=el('img');h.alt='';h.src=IMG_H;hand.appendChild(h);document.body.appendChild(hand);}
@@ -162,6 +187,7 @@ function mark(on,t){var o=document.querySelectorAll('.tuOn'),i;for(i=0;i<o.lengt
 function place(){
   if(!box||idx<0)return;
   var s=S[idx],t=tgt(s),W=window.innerWidth,H=window.innerHeight;
+  if(bub&&s.on&&!acted)bub.g.style.display=t?'none':'';   /* пока действие не сделано, «Дальше» нет (если цель на экране) */
   mark(true,t);
   if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';if(hand)hand.classList.add('hid');return;}
   var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5;
@@ -187,23 +213,24 @@ function waitSheets(cb,n){
   if(fin||!box)return;
   if(!sheetOpen()){wt=false;if(box)box.classList.remove('hid');cb();return;}
   wt=true;if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
-  if((n||0)>200){wt=false;finish();return;}
+  if((n||0)>200){wt=false;finish(false);return;}
   setTimeout(function(){waitSheets(cb,(n||0)+1);},300);
 }
-function ticked(){bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';}
+function ticked(){acted=true;bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';bub.g.style.display='';}
 function go(i){
   if(fin||!bub)return;
   disarm();clearTimeout(tmr2);
   var s=S[idx];if(s&&s.leave)try{s.leave();}catch(e){}
   while(i<S.length&&S[i].skip&&S[i].skip())i++;
-  if(i>=S.length){finish();return;}
+  if(i>=S.length){finish(true);return;}
   idx=i;s=S[i];
   if(s.enter)try{s.enter();}catch(e){}
   bub.k.textContent=s.k;bub.x.textContent=typeof s.x==='function'?s.x():s.x;
   if(!s.start&&!s.end)shownN++;       /* считаем показанные шаги: часть шагов пропускается, общее число заранее неизвестно */
   bub.n.textContent=s.start||s.end?'':'Шаг '+shownN;
-  bub.s.textContent=s.on?'Сделайте это — и я пойму':'';
-  bub.q.style.display=s.end?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
+  acted=false;bub.g.style.display='';
+  bub.s.textContent=s.on?'Сделайте это, чтобы продолжить':'';
+  bub.q.style.display=(s.end||!ALLOW_SKIP)?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
   bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
   place();tmr2=setTimeout(place,340);
   say();
@@ -217,8 +244,9 @@ function go(i){
     arm={t:s.on,f:f};s.on.forEach(function(t){document.addEventListener(t,f,true);});
   }
 }
-function next(){if(fin)return;if(idx>=S.length-1)finish();else go(idx+1);}
-function finish(){
+function next(){if(fin)return;var s=S[idx];if(s&&s.on&&!acted&&tgt(s))return;   /* шаг с заданием пропустить нельзя */
+  if(idx>=S.length-1)finish(true);else go(idx+1);}
+function finish(ok){   /* ok: обучение пройдено до конца; иначе оно предложится снова при следующем входе */
   if(fin)return;fin=true;disarm();clearTimeout(tmr2);
   var s=S[idx],shut=document.body.classList.contains('tlon')&&tlOpened;   /* ползунок открыли мы: закроем за собой */
   if(s&&s.leave)try{s.leave();}catch(e){}
@@ -227,25 +255,28 @@ function finish(){
   if(mo){try{mo.disconnect();}catch(e){}mo=null;}
   try{sessionStorage.removeItem('fttourgo');}catch(e){}
   if(sayA){try{sayA.pause();}catch(e){}sayA=null;}
-  window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
+  lockOff();window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
   [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
-  box=hand=bub=null;idx=-1;lss('fttour','1');window.__ftTourOn=false;
+  box=hand=bub=null;idx=-1;window.__ftTourOn=false;
+  if(ok)lss('fttour','done');else try{sessionStorage.setItem('fttourskip','1');}catch(e){}
 }
 var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и после окончания CSS-переходов панелей */
 function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
 function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
 function start(from,cnt){
   if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=cnt||0;wt=false;
-  mk();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
+  mk();lockOn();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
   go(from||0);
 }
 function idle(cb){   /* ждём, пока закроются вход и окна (до 10 минут: человек может долго выбирать себя) */
   var n=0;(function w(){if(window.__ftTourOn)return;if(!sheetOpen()&&!$('intro')){cb();return;}if(++n<1200)setTimeout(w,500);})();
 }
 function offer(){
-  if(lsg('fttour')!==null||window.__ftTourOn||offering)return;offering=true;
+  if(lsg('fttour')==='done'||window.__ftTourOn||offering)return;   /* пока не пройдено до конца, предлагаем при каждом входе */
+  try{if(sessionStorage.getItem('fttourskip')==='1')return;}catch(e){}
+  offering=true;
   var n=0;(function w(){if(window.__ftTourOn){offering=false;return;}
-    if(!sheetOpen()&&!$('intro')){offering=false;lss('fttour','1');start();return;}
+    if(!sheetOpen()&&!$('intro')){offering=false;start();return;}
     if(++n<1200)setTimeout(w,500);else offering=false;})();   /* до 10 минут: человек может долго выбирать себя в окне «Кто вы» */
 }
 var gb=$('tuGo');if(gb)gb.onclick=function(){sheet(hlp,false);setTimeout(start,60);};
@@ -291,7 +322,7 @@ def patch_js(js):
         # (окно «Ваш пол»; не зависит от «Меня нет в списке, просто смотрю»)
         ("c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};",
          "c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;"
-         "if(ME in P&&!DBG[ME]&&ls(gk())!=='m'&&ls(gk())!=='f')gateGender();};"),
+         "if(ME in P&&!DBG[ME]&&ls(gk())!=='m'&&ls(gk())!=='f'&&ls(gk()+'q')!=='1')gateGender();};"),
     )
     for old, new in pairs:
         if js.count(old) != 1:

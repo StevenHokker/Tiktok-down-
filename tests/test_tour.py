@@ -65,11 +65,14 @@ class TourBugfixes(unittest.TestCase):
         self.assertIn("'Шаг '+shownN", ft.JS)
         self.assertNotIn("+' / '+S.length", ft.JS)
 
-    def test_offer_waits_for_who_are_you_window_and_marks_only_on_start(self):
+    def test_offer_waits_for_who_are_you_window_and_repeats_until_finished(self):
         offer = ft.JS[ft.JS.index("function offer(){"):ft.JS.index("var gb=")]
         self.assertIn("1200", offer)                                   # ждём до 10 минут, а не 60 секунд
-        self.assertLess(offer.index("start();"), offer.index("lss('fttour','1')") + len("lss('fttour','1');start();"))
-        self.assertGreater(offer.index("start();"), offer.index("lss('fttour','1')"))   # «показано» ставится при старте
+        self.assertIn("lsg('fttour')==='done'", offer)                 # предлагается, пока не пройдено до конца
+        self.assertNotIn("lss('fttour'", offer)                        # при старте «пройдено» не ставится
+        self.assertIn("lss('fttour','done')", ft.JS)                   # ставится только при завершении
+        self.assertIn("finish(true)", ft.JS)
+        self.assertIn("fttourskip", ft.JS)                             # «Пропустить» откладывает до нового входа
 
 
 class TourMyFamilyAndGender(unittest.TestCase):
@@ -93,6 +96,29 @@ class TourMyFamilyAndGender(unittest.TestCase):
         chunk = js[i:i + 260]
         self.assertIn("gateGender()", chunk)
         self.assertIn("ls(gk())!=='m'", chunk)              # пол уже выбран: не спрашиваем второй раз
+        self.assertIn("ls(gk()+'q')!=='1'", chunk)          # и уже спрашивали: тоже не спрашиваем
+
+
+class NewFeatures(unittest.TestCase):
+    def test_gender_is_asked_once_and_set_in_profile(self):
+        js = fh.PAGE_JS
+        self.assertIn("function gateGender(){ls(gk()+'q','1');", js)
+        self.assertIn("&&ls(gk()+'q')!=='1')gateGender();", js)
+        self.assertIn("function ownGenderRow(", js)
+        self.assertIn("'Мой пол'", js)
+        self.assertIn("'Позже'", js)
+
+    def test_find_me_button_zooms_to_max(self):
+        self.assertIn('id="findBtn"', fh.PAGE_UI)
+        self.assertIn("api.max(ME)", fh.PAGE_JS)
+        from fun_commands import family_image as fi
+        self.assertIn("max:function(i){focusOn(i,home[2]/12);}", fi.TREE_JS if hasattr(fi, "TREE_JS") else open(fi.__file__, encoding="utf-8").read())
+
+    def test_other_family_from_profile(self):
+        js = fh.PAGE_JS
+        self.assertIn("Показать семью этого человека", js)
+        self.assertIn("function openFamily(id)", js)
+        self.assertIn("FAMID", js)
 
 
 class FirstEntryWithoutHelp(unittest.TestCase):

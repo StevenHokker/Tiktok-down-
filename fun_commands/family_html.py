@@ -494,7 +494,7 @@ TREE_CSS = compat_colors(TREE_CSS)
 PAGE_UI = r"""<div class="topbar" id="top">
 <div class="brand"><div class="sigil">✥</div><div><b>Хроники рода</b><small id="brandSub">Семейное древо</small></div></div>
 <div class="search" id="sb"><span>⌕</span><input id="q" placeholder="Найти участника…" autocomplete="off"><div id="res"></div></div>
-<div class="tools t2"><button id="meBtn" title="Показать всех моих родственников" aria-label="Моя семья">Моя семья</button><button id="allBtn" title="Общее древо чата" aria-label="Всё древо" style="display:none">Всё древо</button><button id="feedBtn" title="Лента событий" aria-label="Лента событий">≡</button><button id="tlBtn" title="Ползунок времени" aria-label="Ползунок времени">◷</button></div>
+<div class="tools t2"><button id="meBtn" title="Показать всех моих родственников" aria-label="Моя семья">Моя семья</button><button id="findBtn" title="Найти себя на схеме" aria-label="Найти себя">Найти себя</button><button id="allBtn" title="Общее древо чата" aria-label="Всё древо" style="display:none">Всё древо</button><button id="feedBtn" title="Лента событий" aria-label="Лента событий">≡</button><button id="tlBtn" title="Ползунок времени" aria-label="Ползунок времени">◷</button></div>
 <div class="tools"><button id="reset" title="Сбросить вид" aria-label="Сбросить вид">↺</button><button id="png" title="Сохранить схему картинкой" aria-label="Сохранить картинкой"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button><button id="fx" title="Эффекты: выключить" aria-label="Эффекты">✦</button><button id="snd" title="Звук: выключить" aria-label="Звук">♪</button><button id="bHelp" title="Как пользоваться" aria-label="Как пользоваться"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.3-.8.6-.8 1.3M8 11.6v.1"/></svg></button></div>
 </div>
 <div id="intro"><div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1><p id="introSub">Семейное древо</p><button id="enter" type="button">Войти</button><div class="introNote">Со звуком · выключить можно кнопкой ♪ сверху</div></div></div>
@@ -514,8 +514,8 @@ PAGE_UI = r"""<div class="topbar" id="top">
 <li><b>Масштаб и сдвиг:</b> кнопки «+» и «−», щипок двумя пальцами или колёсико мыши; схему можно тянуть пальцем. «⌂» — показать всё древо, «▲» и «▼» — перейти к соседнему поколению.</li>
 <li><b>Звук:</b> фоновая музыка и щелчки включаются при входе; кнопка «♪» сверху выключает и включает звук.</li>
 <li><b>Фильтр:</b> когда выбран человек, сверху можно оставить всех родственников, только кровных или только не кровных. Кровные (золотые подписи) связаны через родителей и детей, включая усыновление первой парой; не кровные (голубые) — это супруги кровных родственников (родня этих супругов не показывается). «↺» сбрасывает вид.</li>
-<li><b>Пол:</b> по умолчанию ни у кого не задан, подписи нейтральные. В досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол запоминается для каждого человека отдельно, пока открыта страница, и нигде не записывается; «сбросить всё» возвращает нейтральные подписи.</li>
-<li><b>Моя семья:</b> кнопка сверху показывает всех ваших родственников в любом колене и их список. В первый раз выберите себя (запоминается в этом браузере), а в досье и поиске появляется «кем приходится вам».</li>
+<li><b>Пол:</b> по умолчанию ни у кого не задан, подписи нейтральные. В досье выберите «мужской», «женский» или «нейтральный»: подписи поменяются сразу. Пол запоминается для каждого человека отдельно, пока открыта страница, и нигде не записывается; «сбросить всё» возвращает нейтральные подписи. Свой пол спрашивается один раз; позже его можно указать в своём профиле (нажмите на свою карточку, строка «Мой пол»).</li>
+<li><b>Моя семья:</b> кнопка сверху показывает всех ваших родственников в любом колене и их список. В первый раз выберите себя (запоминается в этом браузере), а в досье и поиске появляется «кем приходится вам». Кнопка «Найти себя» приближает схему к вашей карточке, а «Показать семью этого человека» в досье любого участника показывает его родню.</li>
 <li><b>Лента (≡)</b> показывает браки, разводы и усыновления от новых к старым; нажатие на запись ведёт к человеку.</li>
 <li><b>Время (◷):</b> тяните ползунок или нажмите ▶, чтобы увидеть, как древо росло. Картинка (PNG) сохраняет то, что показано на ползунке.</li>
 <li><b>Миникарта</b> появляется слева внизу, когда схема приближена: нажмите или потяните, чтобы переместиться.</li>
@@ -767,7 +767,8 @@ function show(id){
   var lg=el('div','row');lg.appendChild(el('b',null,'Рамки на схеме'));lg.appendChild(el('span','k1','кровные'));lg.appendChild(el('span','k2','не кровные'));pan.appendChild(lg);
   var b=el('button','go','Показать связь с другим человеком');
   b.onclick=function(){linkFrom=id;famMode=false;setOpen(false);draw(null);bn.textContent='Нажмите на второго человека на схеме · отмена: нажать сюда';bn.style.display='block';};
-  pan.appendChild(b);dock();
+  pan.appendChild(b);
+  var fb2=el('button','go',id===ME?'Моя семья':'Показать семью этого человека');fb2.onclick=function(){openFamily(id);};pan.appendChild(fb2);dock();
 }
 function path(a,b,useEx){
   var prev={};prev[a]=null;var q=[a];
@@ -830,7 +831,7 @@ function onSel(){
   var s=svg.querySelector('.p.sel'),id=s?s.getAttribute('data-id'):null;
   if(id===lastId)return;lastId=id;
   if(linkFrom&&id&&id!==linkFrom){var a=linkFrom;cancelLink();showPath(a,id);return;}
-  if(id!==ME)famMode=false;pathMode=false;
+  if(id!==(FAMID||ME))famMode=false;pathMode=false;
   click();cancelLink();show(id);draw(id);
 }
 new MutationObserver(onSel).observe(svg,{attributes:true,attributeFilter:['class'],subtree:true});
@@ -930,7 +931,7 @@ function fxApply(){
 function fxStart(){if(fxOn){buildFx();svg.classList.add('live');}fxApply();}
 $('fx').onclick=function(){fxOn=!fxOn;ls('ftfx',fxOn?'on':'off');if(fxOn&&!fxBuilt)buildFx();fxApply();};
 /* ── TREE_SITE_V1: «Это я», миникарта, лента событий, ползунок времени ── */
-var MEKEY='ftme:'+(location.pathname||'').replace(/[^\/]*$/,''),ME=ls(MEKEY)||'',nt=0;
+var MEKEY='ftme:'+(location.pathname||'').replace(/[^\/]*$/,''),ME=ls(MEKEY)||'',nt=0,FAMID='',afterPick=null;
 function notice(t){bn.textContent=t;bn.style.display='block';clearTimeout(nt);nt=setTimeout(function(){if(!linkFrom)bn.style.display='none';},3500);}
 function paintMe(){svg.querySelectorAll('.p').forEach(function(g){g.classList.toggle('me',!!ME&&g.getAttribute('data-id')===ME);});}
 function setMe(id){ME=id||'';try{if(ME)localStorage.setItem(MEKEY,ME);else localStorage.removeItem(MEKEY);}catch(e){}paintMe();}
@@ -945,7 +946,14 @@ function meBlock(id){
     var c=el('span','chip',ME&&ME in P?'это я (сменить)':'это я');
     c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};r.appendChild(c);}
   pan.appendChild(r);
+  if(ME===id&&id in P)ownGenderRow(id);
 }
+function ownGenderRow(id){   /* свой пол: спрашивается один раз при входе, дальше только здесь */
+  var r=el('div','row');r.appendChild(el('b',null,'Мой пол'));
+  if(DBG[id]){r.appendChild(el('span','chip on',gen(id)==='m'?'мужской':gen(id)==='f'?'женский':'нейтральный'));r.appendChild(el('span','sub','записан в общей базе'));}
+  else{var cur=ls(gk());[['m','мужской'],['f','женский']].forEach(function(o){var c=el('span','chip'+(cur===o[0]?' on':''),o[1]);
+    c.onclick=function(){ownGender(o[0]);var st=pan.scrollTop;show(id);pan.scrollTop=st;};r.appendChild(c);});}
+  pan.appendChild(r);}
 /* ── «Моя семья»: только моя родня (в любом колене) и профиль семьи ── */
 function fitView(){
   var b=null;svg.querySelectorAll('.p:not(.gone):not(.tlh)>.card').forEach(function(c){
@@ -957,11 +965,11 @@ function fitView(){
   var aw=Math.max(80,right-8),ah=Math.max(80,bottom-top),k=Math.max((b[2]-b[0])/aw,(b[3]-b[1])/ah,0.8);
   api.set([(b[0]+b[2])/2-(8+aw/2)*k,(b[1]+b[3])/2-(top+ah/2)*k,r.width*k,r.height*k]);}
 function showFamily(){
-  var fam=family(ME),L=roles(ME).L,ids=Object.keys(fam);
-  head('Моя семья',NM[ME],VIC[ME],INI[ME],PH[ME]);
+  var F=FAMID||ME,mine=F===ME,fam=family(F),L=roles(F).L,ids=Object.keys(fam);
+  head(mine?'Моя семья':'Семья: '+NM[F],mine?NM[F]:'Кто кем приходится: '+NM[F],VIC[F],INI[F],PH[F]);
   var n={b:0,n:0};ids.forEach(function(i){n[fam[i]]++;});
   var st=el('div','stats fam');
-  [[ids.length,'родственников'],[Object.keys(walk(ME,kid)).length,'потомков'],[n.b,'кровных'],[n.n,'не кровных']].forEach(function(s){
+  [[ids.length,'родственников'],[Object.keys(walk(F,kid)).length,'потомков'],[n.b,'кровных'],[n.n,'не кровных']].forEach(function(s){
     var d=el('div','stat');d.appendChild(el('b',null,String(s[0])));d.appendChild(el('small',null,s[1]));st.appendChild(d);});
   pan.appendChild(st);
   [['b','Кровные'],['n','Не кровные']].forEach(function(o){
@@ -971,17 +979,29 @@ function showFamily(){
     list.forEach(function(i){var c=el('span','chip k'+o[0],NM[i]+' · '+nameRole(L,i,o[0]));c.onclick=function(){go(i);};r.appendChild(c);});
     pan.appendChild(r);});
   if(!ids.length)pan.appendChild(el('div','row fam','Родственников пока нет'));
-  var b=el('button','go','Это не я — выбрать другого');b.onclick=openPick;pan.appendChild(b);dock();}
-function openFamily(){
+  var b=el('button','go',mine?'Это не я — выбрать другого':(ME&&ME in P?'Вернуться к моей семье':'Закрыть'));
+  b.onclick=mine?openPick:(ME&&ME in P?function(){openFamily(ME);}:function(){api.pick(null);});pan.appendChild(b);dock();}
+function openFamily(id){   /* без аргумента — моя семья; с id — семья выбранного человека */
+  var F=typeof id==='string'?id:ME;if(!F||!(F in P))return;FAMID=F;
   if(tlOn)tlToggle(false);cancelLink();famMode=true;pathMode=false;
   FLT='all';document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x.getAttribute('data-f')==='all');});
-  lastId=ME;
-  api.pick(ME);
-  draw(ME);showFamily();fitView();}
+  lastId=F;
+  api.pick(F);
+  draw(F);showFamily();fitView();}
+/* «Найти себя»: убрать фильтры и приблизить схему до предела на своей карточке */
+function findMe(){
+  if(!ME){openPick();afterPick=findMe;return;}
+  if(!(ME in P)){if(!goDyn(ME))notice('Вас нет на этой схеме');return;}
+  if(tlOn)tlToggle(false);cancelLink();famMode=false;pathMode=false;FAMID='';
+  FLT='all';document.querySelectorAll('#flt button').forEach(function(x){x.classList.toggle('active',x.getAttribute('data-f')==='all');});
+  api.pick(null);api.max(ME);}
+$('findBtn').onclick=findMe;
 function fillPick(){var box=$('pickList'),v=$('pickQ').value.trim().toLowerCase();box.innerHTML='';
   Object.keys(P).filter(function(i){return NM[i].toLowerCase().indexOf(v)>=0;}).sort(function(a,b){return NM[a].localeCompare(NM[b]);}).slice(0,50).forEach(function(i){
-    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);if(!goDyn(i)){openFamily();gateCheck();}};box.appendChild(d);});}
-function openPick(){$('pickQ').value='';fillPick();sheet($('pick'),true);}
+    var d=el('div','ev',NM[i]);d.onclick=function(){setMe(i);sheet($('pick'),false);
+      if(afterPick){var f=afterPick;afterPick=null;f();gateCheck();return;}
+      if(!goDyn(i)){openFamily();gateCheck();}};box.appendChild(d);});}
+function openPick(){afterPick=null;$('pickQ').value='';fillPick();sheet($('pick'),true);}
 $('pickQ').oninput=fillPick;
 
 /* ── вход: обязательно выбрать себя (хранится только в этом браузере) и свой пол (уходит в общую базу командой /пол) ── */
@@ -993,7 +1013,7 @@ function gateCheck(){
   if(!ME){gatePick();return;}
   if(!(ME in P))return;
   var g=ls(gk());
-  if(!DBG[ME]&&g!=='m'&&g!=='f')gateGender();}
+  if(!DBG[ME]&&g!=='m'&&g!=='f'&&ls(gk()+'q')!=='1')gateGender();}   /* спрашиваем один раз; дальше — в своём профиле */
 function gatePick(){
   gateBox('Кто вы на схеме?',function(b){
     b.appendChild(el('p',null,'Выберите себя: от вас будет считаться родство. Выбор запоминается только в этом браузере.'));
@@ -1005,10 +1025,11 @@ function gatePick(){
     q.oninput=fill;fill();
     var sk=el('button','cl','Меня нет в списке, просто смотрю');
     sk.onclick=function(){try{sessionStorage.setItem('ftskip','1');}catch(e){}sheet($('gate'),false);};b.appendChild(sk);});}
-function gateGender(){
+function gateGender(){ls(gk()+'q','1');
   gateBox('Ваш пол',function(b){
-    b.appendChild(el('p',null,'Нужно выбрать, чтобы подписи родства (муж или жена, брат или сестра и так далее) были правильными. Выберите один вариант.'));
-    [['m','Мужской'],['f','Женский']].forEach(function(o){var x=el('button','cl',o[1]);x.onclick=function(){ownGender(o[0]);};b.appendChild(x);});});}
+    b.appendChild(el('p',null,'Нужно, чтобы подписи родства (муж или жена, брат или сестра и так далее) были правильными. Спрашиваю один раз. Не хотите сейчас — нажмите «Позже»: пол можно указать в своём профиле (нажмите на свою карточку).'));
+    [['m','Мужской'],['f','Женский']].forEach(function(o){var x=el('button','cl',o[1]);x.onclick=function(){ownGender(o[0]);};b.appendChild(x);});
+    var lt=el('button','cl','Позже');lt.onclick=function(){sheet($('gate'),false);};b.appendChild(lt);});}
 function copyText(t,done){var ok=false;
   try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);ok=true;}}catch(e){}
   if(!ok){try{var ta=el('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.appendChild(ta);ta.select();ok=document.execCommand('copy');document.body.removeChild(ta);}catch(e){}}
@@ -1019,23 +1040,24 @@ function ownGender(v){
   gateBox('Запишите пол в общую базу',function(b){
     b.appendChild(el('p',null,'Пол уже учтён на вашей странице. Чтобы он запомнился для всех участников, отправьте в чат с ботом команду:'));
     var c=el('p');c.appendChild(el('b',null,cmd));b.appendChild(c);
-    var a=el('a','cl','Открыть Telegram и отправить');a.href='tg://msg?text='+encodeURIComponent(cmd);a.style.cssText='text-decoration:none;text-align:center';b.appendChild(a);
+    var a=el('a','cl','Открыть Telegram и отправить');a.href='tg://msg?text='+encodeURIComponent(cmd);a.target='_self';a.rel='noopener';a.style.cssText='text-decoration:none;text-align:center';b.appendChild(a);
     var cp=el('button','cl','Скопировать команду');cp.onclick=function(){copyText(cmd,function(ok){cp.textContent=ok?'Скопировано ✓':'Не вышло скопировать, введите вручную';});};b.appendChild(cp);
     var dn=el('button','cl','Готово');dn.onclick=function(){sheet($('gate'),false);};b.appendChild(dn);});}
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
    Раскладку считает бот заранее, телефон ничего не пересчитывает: только грузит маленькую страницу. ── */
 var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
 function goDyn(id){var f=DYN[id];if(!f||f===DYNPAGE)return false;
+  if(!/^https?:/.test(location.protocol))return false;   /* файл из Telegram (content://, file://): страниц рядом нет, переход плодит пустые вкладки */
   try{sessionStorage.setItem('ftin','1');}catch(e){}
   location.replace(f+'.html#me');return true;}
-function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();}
+function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();else openPick();}
 $('meBtn').onclick=function(){
   if(ME&&(DYN[ME]||ME in P)){openMine();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
   if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace('index.html#me');return;}
   openPick();
 };
-if(DYNPAGE){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
+if(DYNPAGE&&/^https?:/.test(location.protocol)){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 /* ── события: лента и ползунок времени ── */
 var ORD={m:0,a:1,x:2},EV=[];
