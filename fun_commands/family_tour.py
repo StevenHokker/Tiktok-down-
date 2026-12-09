@@ -90,7 +90,7 @@ HELP_BUTTON = '<button class="tuBtn" id="tuGo" type="button">Пройти обу
 JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
-var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,ROT=22;
+var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,HW=__TU_HW__,HH=__TU_HH__,ROT=22;
 var lastSay=-1,sayA=null,shownN=0,offering=false,wt=false,mo=null,acted=false;
 var ALLOW_SKIP=true;   /* false: убрать «Пропустить», тогда обучение пройти можно только до конца */
 var LOCK=['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','dblclick','contextmenu','keydown','keyup','keypress','wheel'];
@@ -190,22 +190,56 @@ function place(){
   if(bub&&s.on&&!acted)bub.g.style.display=t?'none':'';   /* пока действие не сделано, «Дальше» нет (если цель на экране) */
   mark(true,t);
   if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';if(hand)hand.classList.add('hid');return;}
-  var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5;
+  var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5,tr={l:r.left,t:r.top,r:r.right,b:r.bottom};
+  function rc(x){return {l:x.left,t:x.top,r:x.right,b:x.bottom};}
+  function cut(a,b,m){var w=Math.min(a.r+m,b.r)-Math.max(a.l-m,b.l),h=Math.min(a.b+m,b.b)-Math.max(a.t-m,b.t);return w>0&&h>0?w*h:0;}   /* площадь пересечения; m — запас вокруг a */
   function side(l){box.className='tuB '+(l?'tu-t':'tu-b');box.style.left=box.style.width=box.style.transform='';
     if(l){var tb=$('top');box.style.top=(tb?Math.max(60,Math.round(tb.getBoundingClientRect().bottom+8)):96)+'px';}else box.style.top='';}
-  function hits(){var b=box.getBoundingClientRect();return b.left<r.right+6&&b.right>r.left-6&&b.top<r.bottom+6&&b.bottom>r.top-6;}
-  side(low);                                    /* подсказка не должна закрывать то, на что указывает рука */
-  if(hits()){side(!low);
-    if(hits()){side(low);var sl=r.left-22,sr=W-r.right-22;      /* мешает с обеих сторон: сужаем и сдвигаем вбок */
-      if(sl>=250){box.style.left='12px';box.style.width=sl+'px';box.style.transform='none';}
-      else if(sr>=250){box.style.left=(r.right+10)+'px';box.style.width=sr+'px';box.style.transform='none';}
-      else side(!low);}}
-  if(!hand)return;
-  var d=cy<H*0.3?'u':cx>W*0.7?'r':cy>H*0.55?'d':cy<H*0.5?'u':'d',inx=r.width>150,iny=r.height>150,tx,ty,a;
-  if(d==='r'){tx=r.left-4+(inx?26:0);ty=Math.min(Math.max(cy,r.top+6),r.bottom-6);a=ROT;}
-  else if(d==='u'){tx=Math.min(Math.max(cx,r.left+6),r.right-6);ty=r.bottom+4-(iny?26:0);a=ROT-90;}
-  else{tx=Math.min(Math.max(cx,r.left+6),r.right-6);ty=r.top-4+(iny?26:0);a=ROT+90;}
-  hand.style.transform='translate('+Math.round(tx-TX)+'px,'+Math.round(ty-TY)+'px) rotate('+a+'deg)';
+  function hits(){return cut(tr,rc(box.getBoundingClientRect()),6)>0;}
+  function lay(flip){                           /* подсказка не должна закрывать то, на что указывает рука; flip — с другой стороны */
+    side(low);
+    if(hits()){side(!low);
+      if(hits()){side(low);var sl=r.left-22,sr=W-r.right-22;      /* мешает с обеих сторон: сужаем и сдвигаем вбок */
+        if(sl>=250){box.style.left='12px';box.style.width=sl+'px';box.style.transform='none';}
+        else if(sr>=250){box.style.left=(r.right+10)+'px';box.style.width=sr+'px';box.style.transform='none';}
+        else side(!low);}}
+    if(flip)side(!box.classList.contains('tu-t'));
+  }
+  if(!hand){lay(0);return;}
+  var inx=r.width>150,iny=r.height>150,X=Math.min(Math.max(cx,r.left+6),r.right-6);
+  function hbox(tx,ty,a){                       /* прямоугольник повёрнутой руки: кончик пальца в (tx,ty) */
+    var q=a*Math.PI/180,c=Math.cos(q),n=Math.sin(q),cs=[[0,0],[HW,0],[HW,HH],[0,HH]],l=1e9,u=1e9,rr=-1e9,bb=-1e9,i,x,y,px,py;
+    for(i=0;i<4;i++){x=cs[i][0]-TX;y=cs[i][1]-TY;px=tx+x*c-y*n;py=ty+x*n+y*c;
+      l=Math.min(l,px);rr=Math.max(rr,px);u=Math.min(u,py);bb=Math.max(bb,py);}
+    return {l:l,t:u,r:rr,b:bb};
+  }
+  function pose(d){                             /* d: с какой стороны от цели рука (c — внутри высокой цели, палец вверх) */
+    var tx=X,ty,a;
+    if(d==='r'){tx=r.left-4+(inx?26:0);ty=Math.min(Math.max(cy,r.top+6),r.bottom-6);a=ROT;}
+    else if(d==='u'){ty=r.bottom+4-(iny?26:0);a=ROT-90;}
+    else if(d==='c'){ty=r.top+Math.min(r.height*0.4,90);a=ROT-90;}
+    else{ty=r.top-4+(iny?26:0);a=ROT+90;}
+    return {tx:tx,ty:ty,a:a,b:hbox(tx,ty,a)};
+  }
+  function away(b){                             /* сколько руки ушло за экран (небольшой запас допускаем) */
+    var w=b.r-b.l,h=b.b-b.t,iw=Math.min(b.r,W)-Math.max(b.l,0),ih=Math.min(b.b,H)-Math.max(b.t,0);
+    return Math.max(0,w*h-Math.max(0,iw)*Math.max(0,ih)-2000);
+  }
+  var d0=cy<H*0.3?'u':cx>W*0.7?'r':cy>H*0.55?'d':cy<H*0.5?'u':'d',ds=['u','d','r'],order=[d0],best=null,bs=1e12,k,i,p,sc,bb0;
+  for(i=0;i<3;i++)if(ds[i]!==d0)order.push(ds[i]);
+  if(iny)order.splice(1,0,'c');
+  for(k=0;k<2&&bs>0;k++){                       /* рука не должна лежать на тексте подсказки: другая сторона руки, потом другая сторона подсказки */
+    lay(k);
+    if(k&&hits())break;
+    bb0=rc(box.getBoundingClientRect());
+    for(i=0;i<order.length;i++){
+      p=pose(order[i]);sc=Math.max(0,cut(p.b,bb0,6)-600)+away(p.b);
+      if(sc<bs){bs=sc;best={k:k,p:p};}
+      if(!sc)break;
+    }
+  }
+  lay(best.k);
+  hand.style.transform='translate('+Math.round(best.p.tx-TX)+'px,'+Math.round(best.p.ty-TY)+'px) rotate('+best.p.a+'deg)';
   hand.classList.remove('hid');hand.style.visibility='';
 }
 function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
@@ -294,7 +328,9 @@ def build_js():
             .replace("__TU_HAND__", _data_uri("tour_hand.png"))
             .replace("__TU_SAYS__", json.dumps(_says()))
             .replace("__TU_TX__", repr(HAND_TIP[0]))
-            .replace("__TU_TY__", repr(HAND_TIP[1])))
+            .replace("__TU_TY__", repr(HAND_TIP[1]))
+            .replace("__TU_HW__", repr(HAND_SIZE[0]))
+            .replace("__TU_HH__", repr(HAND_SIZE[1])))
 
 
 def patch_css(css):

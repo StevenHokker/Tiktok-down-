@@ -197,6 +197,21 @@ def _norm(x):
     return repr(x)
 
 
+_site_ver = None
+
+
+def _site_version():
+    """Версия общих CSS/JS страницы: сменился скрипт (например, обучение) — страницы нужно перезалить."""
+    global _site_ver
+    if _site_ver is None:
+        try:
+            from fun_commands import family_html
+            _site_ver = hashlib.sha1("|".join(sorted(family_html.site_assets())).encode("utf-8")).hexdigest()[:8]
+        except Exception:
+            _site_ver = ""
+    return _site_ver
+
+
 def fingerprint(graph):
     """Короткий хеш данных древа: меняется только когда меняется семья."""
     text = json.dumps(_norm(graph), sort_keys=True, ensure_ascii=False)
@@ -208,6 +223,7 @@ def fingerprint(graph):
     from internals.theme import get_theme     # сменили тему — страницу нужно перезалить
     if get_theme():
         text += "|theme:%d|v4" % get_theme()
+    text += "|site:" + _site_version()
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 

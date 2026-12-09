@@ -182,5 +182,16 @@ class TourIsLight(unittest.TestCase):
         self.assertNotIn("inset:0", ft.CSS)                # нет затемняющего слоя на весь экран
 
 
+class TourHandDoesNotCoverBubble(unittest.TestCase):
+    def test_hand_is_checked_against_bubble(self):
+        for part in ("function hbox(", "function pose(", "function away(", "lay(best.k)", "order.splice(1,0,'c')"):
+            self.assertIn(part, ft.JS)
+
+    def test_hand_size_comes_from_python(self):
+        js = ft.build_js()
+        self.assertIn("HW=%d,HH=%d" % ft.HAND_SIZE, js)
+        self.assertNotIn("__TU_", js)
+
+
 if __name__ == "__main__":
     unittest.main()
