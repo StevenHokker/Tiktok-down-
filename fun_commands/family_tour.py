@@ -66,6 +66,10 @@ CSS = r"""
 .tuB.tu-b{bottom:calc(10px + var(--ph,0px) + env(safe-area-inset-bottom,0px))}
 .tuB.tu-t{top:96px}
 .tuB.hid,.tuH.hid{display:none}
+.tuB[data-cp]{padding:8px 12px 8px 8px;align-items:center}
+.tuB[data-cp] .tuK,.tuB[data-cp] .tuS,.tuB[data-cp] .tuF{display:none}
+.tuB[data-cp] .tuM{width:38px;margin:0}
+.tuB[data-cp] .tuX{font-size:13px}
 .tuM{cursor:pointer;flex:none;width:58px;height:auto;margin-top:2px;animation:tuBob 2.6s ease-in-out infinite;transform-origin:50% 90%}
 .tuC{flex:1;min-width:0}
 .tuK{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--gold2);margin:0 0 3px}
@@ -147,7 +151,7 @@ function scrollTo2(t){   /* прокрутить досье к элементу,
   var ms=pscroll(t);if(!ms)return;
   scrolling=true;hh(true);
   settle(pTo,function(){scrolling=false;place();});}
-function demo(){   /* показ листания: палец ведёт вверх по досье, оно едет вниз, потом палец ведёт вниз и досье возвращается; каждая фаза ждёт конца прокрутки */
+function demo(){   /* показ листания: палец ведёт вверх по досье, оно один раз едет вниз; потом рука прячется, досье мгновенно встаёт наверх (без обратной «пружины») */
   var mx=pan.scrollHeight-pan.clientHeight;if(mx<24||still()||!hand)return;
   var pr=pan.getBoundingClientRect(),tx=Math.round(pr.left+pr.width*0.72),ty=Math.round(pr.top+pr.height*0.7);
   function T(y){return 'translate('+(tx-TX)+'px,'+(y-TY)+'px) rotate('+(ROT-90)+'deg)';}
@@ -158,8 +162,8 @@ function demo(){   /* показ листания: палец ведёт вве�
     hand.style.transition='transform .9s ease-in-out';hand.style.transform=T(ty-50);pscroll(mx);
     settle(mx,function(){
       dT.push(setTimeout(function(){
-        hand.style.transform=T(ty+40);pscroll(0);
-        settle(0,function(){dT.push(setTimeout(function(){scrolling=false;hand.style.transition='';place();},350));});
+        hh(true);pan.scrollTop=0;hand.style.transition='';   /* руки не видно, досье возвращается мгновенно */
+        dT.push(setTimeout(function(){scrolling=false;place();},120));
       },Math.max(250,1300-(Date.now()-t1))));});},450));}
 function burst(){   /* конфетти в конце: две «хлопушки» с краёв экрана, 36 деталей, только transform и opacity, через 2,7 с убираются */
   if(still()||!box)return;
@@ -210,12 +214,12 @@ function dossierAl(e){   /* в досье можно нажимать родню
 function unfold(){if(pan.classList.contains('mini')){pan.classList.remove('mini');try{syncFold();dock();}catch(e){}}}
 function must(s,t){return !!(s.on&&!acted&&t&&!(s.soft&&s.soft()));}   /* шаг с заданием, которое обязательно выполнить; soft — задание, которое не у каждого получится */
 function clearQ(){var q=$('q');if(q&&q.value){q.value='';try{q.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}}try{q.blur();}catch(e){}}
-function tgt(s){var t=typeof s.sel==='function'?s.sel():s.sel;if(typeof t==='string')t=Q(t);return t&&shown(t)?t:null;}
+function tgt(s){var t=s.sh&&sheetOpen()?s.sh:(typeof s.sel==='function'?s.sel():s.sel);if(typeof t==='string')t=Q(t);return t&&shown(t)?t:null;}
 function clickIn(e,sel){return !!(e.target&&e.target.closest&&e.target.closest(sel));}
 
 var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
-{k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
+{k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',ring:1,lift:14,on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
 {k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,al:'.p',on:['click','pointerup'],chk:isDossier,skip:isDossier},
 {k:'Досье',x:dossierText,sel:meChip,al:dossierAl,skip:function(){return !isDossier();},enter:function(){pan.scrollTop=0;demo();}},
 {k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){scrollTo2(genRow());}},
@@ -231,7 +235,7 @@ var S=[
 {k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: по ней можно быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
 {k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. Нажмите её: если откроется страница вашей династии, я продолжу рассказ там.',sel:'#meBtn',on:['click'],ok:function(e){return clickIn(e,'#meBtn');},nav:1,soft:function(){return !ME;},after:1,skip:function(){return !shown($('meBtn'));}},
 {k:'Общее древо чата',x:'«Всё древо» возвращает со страницы династии на общее древо чата, где видны все участники.',sel:'#allBtn',skip:function(){return !shown($('allBtn'));}},
-{k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Откройте ленту и закройте её.',sel:'#feedBtn',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
+{k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Нажмите её.',sx:'Это лента событий. Посмотрите и нажмите «Закрыть».',sel:'#feedBtn',sh:'#feed .cl',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
 {k:'Время',x:'«◷» показывает, как древо росло. Нажмите её.',sel:'#tlBtn',on:['click'],ok:function(e){return clickIn(e,'#tlBtn');},chk:function(){return document.body.classList.contains('tlon');},skip:function(){return !shown($('tlBtn'));},leave:function(){if(document.body.classList.contains('tlon'))tlOpened=true;}},
 {k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',al:'#tlRange,#tlPlay',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
 {k:'Закрыть время',x:'Закройте ползунок кнопкой «×», чтобы вернуть обычный вид.',sel:'#tlClose',on:['click'],ok:function(e){return clickIn(e,'#tlClose');},chk:function(){return !document.body.classList.contains('tlon');},skip:function(){return !document.body.classList.contains('tlon');},leave:function(){tlOpened=false;}},
@@ -269,10 +273,19 @@ function say(){   /* случайная реплика смайлика, под�
   try{if(sayA)sayA.pause();sayA=new Audio(SAYS[i]);sayA.volume=1;var p=sayA.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
 }
 function saveGo(k){try{sessionStorage.setItem('fttourgo',Date.now()+','+shownN+','+k);}catch(e){}}   /* «Моя семья» и «Найти себя» могут открыть другую страницу: там продолжим со следующего шага */
+function cmp(on){   /* шаг с окном (лента): вместо скрытия подсказка сжимается в одну строку наверху и рука показывает на «Закрыть» */
+  var s=S[idx];if(!box||!s)return;
+  if(on)box.setAttribute('data-cp','1');else box.removeAttribute('data-cp');
+  bub.x.textContent=on?s.sx:(typeof s.x==='function'?s.x():s.x);}
+function hold(){   /* окно открыто: подсказка прячется или, если у шага есть своё окно, сжимается */
+  var s=S[idx];
+  if(s&&s.sh&&Q(s.sh)){box.classList.remove('hid');cmp(true);place();}
+  else{box.classList.add('hid');hh(true);}}
+function release(){if(box.hasAttribute('data-cp'))cmp(false);if(box.classList.contains('hid')){box.classList.remove('hid');}place();}
 function sync(){   /* окно (выбор себя, пол, справка) открыто: подсказку прячем, чтобы не закрывала кнопки окна */
-  if(!box||fin||wt)return;
-  if(sheetOpen()){box.classList.add('hid');hh(true);}
-  else if(box.classList.contains('hid')){box.classList.remove('hid');place();}
+  if(!box||fin)return;
+  if(sheetOpen())hold();
+  else if(box.classList.contains('hid')||box.hasAttribute('data-cp'))release();
 }
 function mk(){
   if(box)return;
@@ -300,9 +313,10 @@ function place(){
   function rc(x){return {l:x.left,t:x.top,r:x.right,b:x.bottom};}
   function cut(a,b,m){var w=Math.min(a.r+m,b.r)-Math.max(a.l-m,b.l),h=Math.min(a.b+m,b.b)-Math.max(a.t-m,b.t);return w>0&&h>0?w*h:0;}   /* площадь пересечения; m — запас вокруг a */
   function side(l){box.className='tuB '+(l?'tu-t':'tu-b');box.style.left=box.style.width=box.style.transform='';
-    if(l){var tb=$('top');box.style.top=(tb?Math.max(60,Math.round(tb.getBoundingClientRect().bottom+8)):96)+'px';}else box.style.top='';}
+    if(l){var tb=$('top');box.style.top=box.hasAttribute('data-cp')?'8px':(tb?Math.max(60,Math.round(tb.getBoundingClientRect().bottom+8)):96)+'px';}else box.style.top='';}
   function hits(){return cut(tr,rc(box.getBoundingClientRect()),6)>0;}
   function lay(flip){                           /* подсказка не должна закрывать то, на что указывает рука; flip — с другой стороны */
+    if(box.hasAttribute('data-cp')){side(true);return;}   /* сжатая подсказка всегда наверху */
     side(low);
     if(hits()){side(!low);
       if(hits()){side(low);var sl=r.left-22,sr=W-r.right-22;      /* мешает с обеих сторон: сужаем и сдвигаем вбок */
@@ -345,10 +359,11 @@ function place(){
     }
   }
   lay(best.k);
-  var px=Math.round(best.p.tx),py=Math.round(best.p.ty);   /* рука плавно переезжает с места на место, кружок под пальцем показывает, куда нажать */
+  var px=Math.round(best.p.tx),py=Math.round(best.p.ty);
+  if(s.lift)py+=py>cy?-s.lift:s.lift;   /* кончик пальца чуть ближе к самой цели */   /* рука плавно переезжает с места на место, кружок под пальцем показывает, куда нажать */
   hand.style.transform='translate('+(px-TX)+'px,'+(py-TY)+'px) rotate('+best.p.a+'deg)';
   if(rip){   /* кольцо обводит саму цель; у больших целей (панели, длинные ряды) — маленькое у кончика пальца */
-    var big=r.width>W*0.8||r.height>H*0.3||r.width*r.height>70000,rw=big?40:Math.round(r.width+14),rh=big?40:Math.round(r.height+14);
+    var big=!s.ring&&(r.width>W*0.8||r.height>H*0.3||r.width*r.height>70000),rw=big?40:Math.round(r.width+14),rh=big?40:Math.round(r.height+14);
     rip.style.width=rw+'px';rip.style.height=rh+'px';rip.style.borderRadius=big?'50%':'14px';
     rip.style.transform=big?'translate('+(px-20)+'px,'+(py-20)+'px)':'translate('+Math.round(r.left-7)+'px,'+Math.round(r.top-7)+'px)';}
   hh(false);hand.style.visibility='';if(rip)rip.style.visibility='';
@@ -356,8 +371,8 @@ function place(){
 function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
 function waitSheets(cb,n){
   if(fin||!box)return;
-  if(!sheetOpen()){wt=false;if(box)box.classList.remove('hid');cb();return;}
-  wt=true;if(box)box.classList.add('hid');hh(true);
+  if(!sheetOpen()){wt=false;if(box&&box.hasAttribute('data-cp'))cmp(false);if(box)box.classList.remove('hid');cb();return;}
+  wt=true;if(box)hold();
   if((n||0)>2000){wt=false;finish(false);return;}
   setTimeout(function(){waitSheets(cb,(n||0)+1);},300);
 }

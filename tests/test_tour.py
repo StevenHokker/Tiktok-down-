@@ -268,7 +268,9 @@ class TourScrollAndUnexpectedStart(unittest.TestCase):
     def test_scroll_phases_wait_for_the_end_of_scrolling(self):
         self.assertIn("function settle(to,cb)", ft.JS)
         demo = ft.JS[ft.JS.index("function demo()"):ft.JS.index("function burst()")]
-        self.assertEqual(demo.count("settle("), 2)          # вниз и обратно: каждая фаза ждёт конца прокрутки
+        self.assertEqual(demo.count("settle("), 1)          # один проход вниз, ждём конца прокрутки
+        self.assertEqual(demo.count("pscroll("), 1)         # обратного плавного хода («пружины») нет: возврат мгновенный
+        self.assertIn("pan.scrollTop=0", demo)
         scroll = ft.JS[ft.JS.index("function scrollTo2("):ft.JS.index("function demo()")]
         self.assertIn("settle(pTo,", scroll)
         self.assertNotIn("ms+80", scroll)                   # рука не появляется по догадке о времени
@@ -325,6 +327,22 @@ class TourScrollAndUnexpectedStart(unittest.TestCase):
 
     def test_wait_for_windows_is_as_long_as_offer(self):
         self.assertIn("(n||0)>2000", ft.JS)
+
+
+class TourSearchAndFeed(unittest.TestCase):
+    def test_search_step_rings_the_bar_and_lifts_finger(self):
+        line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Поиск"))
+        self.assertIn("ring:1", line)
+        self.assertIn("lift:", line)
+        self.assertIn("!s.ring&&", ft.JS)
+
+    def test_feed_step_keeps_hint_visible_over_the_window(self):
+        line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Лента событий"))
+        self.assertIn("sh:'#feed .cl'", line)
+        self.assertIn("sx:", line)
+        self.assertIn("function hold()", ft.JS)
+        self.assertIn("data-cp", ft.JS)
+        self.assertIn("s.sh&&sheetOpen()", ft.JS)           # рука показывает на «Закрыть» в окне
 
 
 if __name__ == "__main__":
