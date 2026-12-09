@@ -37,6 +37,8 @@ class TourSays(unittest.TestCase):
         self.assertEqual(js.count("data:audio/mpeg;base64,"), len(ft.SAY_FILES))
         self.assertNotIn("__TU_", js)
         self.assertIn("Math.random()", ft.JS)
+        self.assertIn("sayA.volume=1", ft.JS)             # на полной громкости
+        self.assertNotIn("Math.random()<", ft.JS)          # реплика на каждом шаге
         self.assertIn("lastSay", ft.JS)                    # одна и та же реплика подряд не играет
         self.assertIn("lsg('ftsnd')==='off'", ft.JS)       # выключенный «♪» глушит смайлик
 

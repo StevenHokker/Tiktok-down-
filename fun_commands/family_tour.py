@@ -137,7 +137,7 @@ var S=[
 function say(){   /* случайная реплика смайлика, подряд одна и та же не играет; выключенный «♪» её тоже глушит */
   if(!SAYS.length||lsg('ftsnd')==='off')return;
   var i=Math.floor(Math.random()*SAYS.length);if(SAYS.length>1&&i===lastSay)i=(i+1)%SAYS.length;lastSay=i;
-  try{if(sayA)sayA.pause();sayA=new Audio(SAYS[i]);sayA.volume=0.8;var p=sayA.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
+  try{if(sayA)sayA.pause();sayA=new Audio(SAYS[i]);sayA.volume=1;var p=sayA.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
 }
 function mk(){
   if(box)return;
@@ -199,7 +199,7 @@ function go(i){
   bub.q.style.display=s.end?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
   bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
   place();tmr2=setTimeout(place,340);
-  if(s.start||Math.random()<0.6)say();
+  say();
   if(s.on){
     var f=function(e){
       if(s.ok&&!s.ok(e))return;
