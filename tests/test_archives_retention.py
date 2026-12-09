@@ -1,5 +1,4 @@
 import tempfile
-import time
 import unittest
 import zipfile
 from pathlib import Path

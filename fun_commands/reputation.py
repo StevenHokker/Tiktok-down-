@@ -305,10 +305,6 @@ def get_rank(balance):
     return RANKS[-1][1]
 
 
-def get_overall_rank(positive, negative):
-    return get_rank(positive - negative)
-
-
 def get_stats(chat_id, user_id):
     """Плюсы и минусы цели: вес оценки с затуханием по времени."""
     now = int(time.time())
@@ -355,11 +351,6 @@ def grant(chat_id, user_id, amount, source="bonus", reason=""):
         log.info("Репутация %s: %+g (%s, %s)", user_id, amount, source, reason)
 
 
-def grant_bonus(chat_id, user_id, amount):
-    """Старое имя: плюс к репутации. Оставлено для совместимости."""
-    grant(chat_id, user_id, amount, source="bonus")
-
-
 # Блокировщики оценок: другие модули (браки) регистрируют функцию
 # fn(chat_id, voter_id, target_id) -> текст отказа с {name} или None.
 VOTE_BLOCKERS = []
@@ -402,11 +393,6 @@ def bonus_for(score):
         if score >= threshold:
             return bonus
     return 0
-
-
-def weight_for(score):
-    """Устарело: оставлено для совместимости."""
-    return 1 + bonus_for(score)
 
 
 def decayed(weight, created_at, now):
@@ -549,17 +535,6 @@ def apply_caps(db, chat_id, voter_id, target_id, value, now, weight):
           AND voter_id <> 0 AND created_at > ?
     """, (chat_id, target_id, value, now - 86400)).fetchone()[0]
     return min(weight, max(0.0, day_cap - used))
-
-
-def calc_weight(db, chat_id, voter_id, target_id, value, now, auth, flagged):
-    weight = base_weight(db, chat_id, voter_id, target_id, value, now, auth)
-    if flagged:
-        weight *= FLAG_FACTOR
-    weight = apply_caps(
-        db, chat_id, voter_id, target_id, value, now,
-        max(MIN_WEIGHT, weight),
-    )
-    return round(weight, 3)
 
 
 def cooldown_for(score):

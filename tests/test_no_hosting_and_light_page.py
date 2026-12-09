@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Страница древа лёгкая для телефона и не зависит от сети; хостинг-версия не тянет звук внутрь файла."""
-import re
 import unittest
 
 from tests import _stubs  # noqa: F401

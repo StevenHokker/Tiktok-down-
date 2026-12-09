@@ -29,8 +29,6 @@ BASE_DELAY = 0.5          # минимальная пауза перед печ�
 DELAY_PER_CHAR = 0.02
 MIN_DELAY = 0.8
 MAX_DELAY = 3.0
-NORMAL_MIN_DELAY = MIN_DELAY  # для самотеста
-NORMAL_MAX_DELAY = MAX_DELAY
 FAST_DELAY = 0.3
 DELAY_JITTER = (0.75, 1.35)  # разброс, чтобы паузы не повторялись
 

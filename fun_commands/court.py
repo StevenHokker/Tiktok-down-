@@ -111,28 +111,6 @@ def is_criminal_article(article):
     )
 
 
-def get_article_text(article, data):
-    url = article["url"]
-
-    if url in data["texts"]:
-        return data["texts"][url]
-
-    soup = get_soup(url)
-    main = soup.find("article") or soup.find("main") or soup.body or soup
-
-    for node in main.select("script,style,nav,footer,header,form"):
-        node.decompose()
-
-    text = re.sub(r"\s+", " ", main.get_text(" ", strip=True)).strip()
-
-    if not text:
-        raise RuntimeError("Текст статьи не найден.")
-
-    data["texts"][url] = text[:12000]
-    save_cache(data)
-    return text
-
-
 def random_article(data, chat_id=0):
     articles = [a for a in data["articles"] if is_criminal_article(a)]
 

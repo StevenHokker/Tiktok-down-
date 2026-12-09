@@ -183,12 +183,6 @@ def marker(cx, cy, kind, inc=False):
     return "".join(o)
 
 
-def warn_icon(cx, cy):
-    """Красный треугольник с «!» рядом с подписью кровосмесительного брака."""
-    return ('<g class="wn"><path d="M%.1f %.1fL%.1f %.1fH%.1fZ"/><text x="%.1f" y="%.1f">!</text></g>'
-            % (cx, cy - 14, cx + 14, cy + 10.5, cx - 14, cx, cy + 8))
-
-
 def note(cx, cy, text):
     """Подпись над парой («с 2026», «2024–2025»)."""
     return '<text class="mn" x="%.1f" y="%.1f">%s</text>' % (cx, cy + 4.5, _x(text))

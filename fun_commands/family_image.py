@@ -68,7 +68,6 @@ FONT_PATTERNS = [
 MARGIN = 40
 TITLE_H = 100
 BOX_H = 76             # высота карточки: имя вписывается само (до 3 строк на мелком кегле)
-BOX_H2 = BOX_H         # прежнее имя: высота теперь одна для всех
 VICTIM_LABEL = "ЖЕРТВА ИНЦЕСТА"   # подпись под ником у участников кровосмесительного брака
 LABEL_H = 28           # добавка к высоте карточки под подпись роли («жена», «сын»…)
 BOX_PAD = 12           # внутренний отступ текста от края карточки по бокам
@@ -205,13 +204,7 @@ def normalize_theme(value):
     return THEME_ALIASES.get(str(value).strip().lower())
 
 
-# Для совместимости: прежние имена цветов (светлая тема)
-BG = THEMES["light"]["bg"]
 TEXT = THEMES["light"]["text"]
-MUTED = THEMES["light"]["muted"]
-HEART = THEMES["light"]["heart"]
-DANGER = THEMES["light"]["danger"]
-EDGE_COLORS = THEMES["light"]["edge_colors"]
 
 def edge_color(idx, theme=None):
     """Уникальный цвет линий пары по номеру: hsv_to_rgb с фиксированными S и V."""
@@ -321,14 +314,6 @@ def clean_name(name, default="Участник"):
     return text or default
 
 
-def fit_text(draw, text, font, max_width):
-    if draw.textlength(text, font=font) <= max_width:
-        return text
-    while len(text) > 1 and draw.textlength(text + "…", font=font) > max_width:
-        text = text[:-1]
-    return text + "…"
-
-
 def text_size(draw, text, font):
     """Ширина и высота надписи по draw.textbbox()."""
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
@@ -382,19 +367,6 @@ def fit_text_block(draw, text, max_w, max_h, scale=1,
     if len(lines) > room:
         lines = lines[:room - 1] + [" ".join(lines[room - 1:])]
     return min_size, [ellipsize(draw, ln, font, max_w, scale) for ln in lines]
-
-
-def draw_text_fit(cv, probe, text, box, fill, scale=None, anchor="mm",
-                  max_size=NAME_FONT_MAX, min_size=NAME_FONT_MIN, pad=BOX_PAD):
-    """Рисует текст внутри карточки box=(x1, y1, x2, y2): сам подбирает кегль и строки.
-
-    Строки центрируются по центру карточки (anchor="mm").
-    """
-    x1, y1, x2, y2 = box
-    size, lines = fit_text_block(
-        probe, text, (x2 - x1) - 2 * pad, (y2 - y1) - 2 * TEXT_VPAD, scale or cv.s, max_size, min_size)
-    draw_fitted_lines(cv, size, lines, ((x1 + x2) / 2, (y1 + y2) / 2), fill, anchor)
-    return size, lines
 
 
 def draw_fitted_lines(cv, size, lines, center, fill, anchor="mm"):
@@ -1314,12 +1286,6 @@ def pack_grid(sizes, gap):
             (total_w, total_h))
 
 
-def pack_blocks(sizes, gap):
-    """Прежний интерфейс: позиции и общий размер (раскладка теперь — сетка pack_grid)."""
-    positions, _cells, total = pack_grid(sizes, gap)
-    return positions, total
-
-
 def _adjacent(blocks, a, b):
     """True, если a и b нарисованы рядом в одной цепочке (связь идёт прямо между коробками)."""
     for block in blocks:
@@ -1330,9 +1296,6 @@ def _adjacent(blocks, a, b):
             unit = block["units"][unit_of[a]]
             return abs(unit.index(a) - unit.index(b)) == 1
     return False
-
-
-_same_unit = _adjacent      # прежнее имя
 
 
 LEGEND_ICON_W = {"heart": 30, "broken": 30, "warn": 30, "solid": 46, "dashed": 46}

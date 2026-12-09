@@ -6,7 +6,7 @@ from telethon import events
 from internals.members_cache import get_chat_members
 from internals.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 from administration.bot_logging import get_logger
-from fun_commands.reputation import get_stats, get_rank
+from fun_commands.reputation import get_rank
 
 log = get_logger("predictions")
 

@@ -32,7 +32,6 @@ import asyncio
 import html
 import io
 import random
-import re
 import shutil
 import sqlite3
 import time

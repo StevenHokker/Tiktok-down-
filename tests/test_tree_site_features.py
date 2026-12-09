@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Сайт древа: события, «это я»/лента/время/миникарта, статика в assets/ (TREE_SITE_V1)."""
-import re
 import shutil
 import subprocess
 import tempfile
