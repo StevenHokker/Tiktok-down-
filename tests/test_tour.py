@@ -25,6 +25,31 @@ class TourAssets(unittest.TestCase):
         self.assertNotIn("__TU_", js)
 
 
+class TourSays(unittest.TestCase):
+    def test_say_files_exist_and_are_small(self):
+        for name in ft.SAY_FILES:
+            path = ft.ASSETS / name
+            self.assertTrue(path.exists(), name)
+            self.assertLess(path.stat().st_size, 64 * 1024, name)
+
+    def test_says_are_embedded_and_random(self):
+        js = ft.build_js()
+        self.assertEqual(js.count("data:audio/mpeg;base64,"), len(ft.SAY_FILES))
+        self.assertNotIn("__TU_", js)
+        self.assertIn("Math.random()", ft.JS)
+        self.assertIn("lastSay", ft.JS)                    # одна и та же реплика подряд не играет
+        self.assertIn("lsg('ftsnd')==='off'", ft.JS)       # выключенный «♪» глушит смайлик
+
+    def test_missing_files_do_not_break_tour(self):
+        old = ft.SAY_FILES
+        try:
+            ft.SAY_FILES = ("no_such_file.mp3",)
+            self.assertEqual(ft._says(), [])
+            self.assertIn("SAYS=[]", ft.build_js())
+        finally:
+            ft.SAY_FILES = old
+
+
 class TourWiring(unittest.TestCase):
     def test_script_css_and_help_button_are_installed(self):
         self.assertIn("window.__ftTour", fh.PAGE_JS)

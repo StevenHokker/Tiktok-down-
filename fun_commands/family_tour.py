@@ -22,6 +22,7 @@
 """
 
 import base64
+import json
 from pathlib import Path
 
 ASSETS = Path(__file__).with_name("assets")
@@ -29,6 +30,22 @@ ASSETS = Path(__file__).with_name("assets")
 # «кончик пальца» на tour_hand.png (180×174), показывается в половину: 90×87
 HAND_TIP = (89.5, 12.5)
 HAND_SIZE = (90, 87)
+
+
+# Короткие реплики смайлика (fun_commands/assets/tour_say_1..5.mp3, ~140 КБ всего): играют случайно
+SAY_FILES = tuple("tour_say_%d.mp3" % i for i in range(1, 6))
+
+
+def _says():
+    """Реплики как data:-ссылки. Нет файла — он пропускается, нет ни одного — смайлик молчит."""
+    out = []
+    for name in SAY_FILES:
+        try:
+            raw = (ASSETS / name).read_bytes()
+        except OSError:
+            continue
+        out.append("data:audio/mpeg;base64," + base64.b64encode(raw).decode("ascii"))
+    return out
 
 
 def _data_uri(name):
@@ -44,7 +61,7 @@ CSS = r"""
 .tuB.tu-b{bottom:calc(10px + var(--ph,0px) + env(safe-area-inset-bottom,0px))}
 .tuB.tu-t{top:96px}
 .tuB.hid,.tuH.hid{display:none}
-.tuM{flex:none;width:58px;height:auto;margin-top:2px;animation:tuBob 2.6s ease-in-out infinite;transform-origin:50% 90%}
+.tuM{cursor:pointer;flex:none;width:58px;height:auto;margin-top:2px;animation:tuBob 2.6s ease-in-out infinite;transform-origin:50% 90%}
 .tuC{flex:1;min-width:0}
 .tuK{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--gold2);margin:0 0 3px}
 .tuX{margin:0;font-size:14px;line-height:1.45;color:#dbe3ea}
@@ -71,7 +88,8 @@ HELP_BUTTON = '<button class="tuBtn" id="tuGo" type="button">Пройти обу
 JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
-var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',TX=__TU_TX__,TY=__TU_TY__,ROT=22;
+var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,ROT=22;
+var lastSay=-1,sayA=null;
 var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
 function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
@@ -116,10 +134,15 @@ var S=[
 {k:'Готово!',x:'Теперь вы знаете все разделы. Приятного пользования!',end:1}
 ];
 
+function say(){   /* случайная реплика смайлика, подряд одна и та же не играет; выключенный «♪» её тоже глушит */
+  if(!SAYS.length||lsg('ftsnd')==='off')return;
+  var i=Math.floor(Math.random()*SAYS.length);if(SAYS.length>1&&i===lastSay)i=(i+1)%SAYS.length;lastSay=i;
+  try{if(sayA)sayA.pause();sayA=new Audio(SAYS[i]);sayA.volume=0.8;var p=sayA.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
+}
 function mk(){
   if(box)return;
   box=el('div','tuB tu-b');box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
-  if(IMG_E){var m=el('img','tuM');m.alt='';m.width=58;m.height=52;m.src=IMG_E;box.appendChild(m);}
+  if(IMG_E){var m=el('img','tuM');m.alt='';m.width=58;m.height=52;m.src=IMG_E;m.onclick=say;box.appendChild(m);}
   var c=el('div','tuC');c.appendChild(el('p','tuK'));c.appendChild(el('p','tuX'));c.appendChild(el('p','tuS'));
   var f=el('div','tuF');f.appendChild(el('span','tuN'));
   var q=el('button','tuQ','Пропустить');q.type='button';q.onclick=function(){finish();};f.appendChild(q);
@@ -173,6 +196,7 @@ function go(i){
   bub.q.style.display=s.end?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
   bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
   place();tmr2=setTimeout(place,340);
+  if(s.start||Math.random()<0.6)say();
   if(s.on){
     var f=function(e){
       if(s.ok&&!s.ok(e))return;
@@ -190,6 +214,7 @@ function finish(){
   if(s&&s.leave)try{s.leave();}catch(e){}
   if(shut){try{$('tlClose').click();}catch(e){}}
   clearQ();mark(false);
+  if(sayA){try{sayA.pause();}catch(e){}sayA=null;}
   window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
   [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
   box=hand=bub=null;idx=-1;lss('fttour','1');window.__ftTourOn=false;
@@ -216,6 +241,7 @@ def build_js():
     """Скрипт обучения с подставленными картинками и точкой кончика пальца."""
     return (JS.replace("__TU_EMOJI__", _data_uri("tour_emoji.png"))
             .replace("__TU_HAND__", _data_uri("tour_hand.png"))
+            .replace("__TU_SAYS__", json.dumps(_says()))
             .replace("__TU_TX__", repr(HAND_TIP[0]))
             .replace("__TU_TY__", repr(HAND_TIP[1])))
 
