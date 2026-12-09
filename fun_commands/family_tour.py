@@ -89,7 +89,7 @@ JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
 var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,ROT=22;
-var lastSay=-1,sayA=null,shownN=0,offering=false;
+var lastSay=-1,sayA=null,shownN=0,offering=false,wt=false,mo=null;
 var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
 function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
@@ -112,7 +112,7 @@ var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
 {k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
 {k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,on:['click','pointerup'],chk:isOpen,skip:isOpen},
-{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать.',sel:'#info',skip:function(){return !isOpen();}},
+{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать. Нажмите «это я» у себя: подписи родства станут точными, и я попрошу выбрать пол.',sel:'#info',skip:function(){return !isOpen();}},
 {k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
 {k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье: нажмите её, затем на втором человеке, и схема покажет цепочку родства.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
 {k:'Фильтр',x:'Сверху можно оставить всех родственников, только кровных или только не кровных. Выберите вариант.',sel:'#flt',on:['click'],ok:function(e){return clickIn(e,'#flt button');},skip:function(){return !$('flt').classList.contains('on');}},
@@ -121,7 +121,7 @@ var S=[
 {k:'Поколения',x:'«▲» и «▼» переносят к соседнему поколению. Нажмите одну из них.',sel:'#gUp',on:['click'],ok:function(e){return clickIn(e,'#gUp,#gDown');},skip:function(){return !shown($('gUp'));}},
 {k:'Всё древо',x:'«⌂» показывает всё древо целиком, «↺» сбрасывает вид. Нажмите «⌂».',sel:'#home',on:['click'],ok:function(e){return clickIn(e,'#home,#reset');}},
 {k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: нажмите на неё или потяните, чтобы быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
-{k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. В первый раз выберите себя из списка, это запомнится в браузере. Нажмёте позже.',sel:'#meBtn',skip:function(){return !shown($('meBtn'));}},
+{k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. Нажмите её: если откроется страница вашей династии, я продолжу рассказ там.',sel:'#meBtn',on:['click'],ok:function(e){var y=clickIn(e,'#meBtn');if(y)saveGo();return y;},after:1,skip:function(){return !shown($('meBtn'));}},
 {k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Откройте ленту и закройте её.',sel:'#feedBtn',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
 {k:'Время',x:'«◷» показывает, как древо росло. Нажмите её.',sel:'#tlBtn',on:['click'],ok:function(e){return clickIn(e,'#tlBtn');},chk:function(){return document.body.classList.contains('tlon');},skip:function(){return !shown($('tlBtn'));},leave:function(){if(document.body.classList.contains('tlon'))tlOpened=true;}},
 {k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
@@ -139,6 +139,12 @@ function say(){   /* случайная реплика смайлика, под�
   var i=Math.floor(Math.random()*SAYS.length);if(SAYS.length>1&&i===lastSay)i=(i+1)%SAYS.length;lastSay=i;
   try{if(sayA)sayA.pause();sayA=new Audio(SAYS[i]);sayA.volume=1;var p=sayA.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
 }
+function saveGo(){try{sessionStorage.setItem('fttourgo',Date.now()+','+shownN);}catch(e){}}   /* «Моя семья» может открыть другую страницу: там продолжим */
+function sync(){   /* окно (выбор себя, пол, справка) открыто: подсказку прячем, чтобы не закрывала кнопки окна */
+  if(!box||fin||wt)return;
+  if(sheetOpen()){box.classList.add('hid');if(hand)hand.classList.add('hid');}
+  else if(box.classList.contains('hid')){box.classList.remove('hid');place();}
+}
 function mk(){
   if(box)return;
   box=el('div','tuB tu-b');box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
@@ -150,6 +156,7 @@ function mk(){
   c.appendChild(f);box.appendChild(c);document.body.appendChild(box);
   if(IMG_H){hand=el('div','tuH hid');var h=el('img');h.alt='';h.src=IMG_H;hand.appendChild(h);document.body.appendChild(hand);}
   bub={k:c.children[0],x:c.children[1],s:c.children[2],n:f.children[0],q:q,g:n};
+  try{mo=new MutationObserver(sync);document.querySelectorAll('.sheet').forEach(function(x){mo.observe(x,{attributes:true,attributeFilter:['class']});});}catch(e){mo=null;}
 }
 function mark(on,t){var o=document.querySelectorAll('.tuOn'),i;for(i=0;i<o.length;i++)o[i].classList.remove('tuOn');if(on&&t)t.classList.add('tuOn');}
 function place(){
@@ -178,9 +185,9 @@ function place(){
 function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
 function waitSheets(cb,n){
   if(fin||!box)return;
-  if(!sheetOpen()){if(box)box.classList.remove('hid');cb();return;}
-  if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
-  if((n||0)>200){finish();return;}
+  if(!sheetOpen()){wt=false;if(box)box.classList.remove('hid');cb();return;}
+  wt=true;if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
+  if((n||0)>200){wt=false;finish();return;}
   setTimeout(function(){waitSheets(cb,(n||0)+1);},300);
 }
 function ticked(){bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';}
@@ -216,7 +223,9 @@ function finish(){
   var s=S[idx],shut=document.body.classList.contains('tlon')&&tlOpened;   /* ползунок открыли мы: закроем за собой */
   if(s&&s.leave)try{s.leave();}catch(e){}
   if(shut){try{$('tlClose').click();}catch(e){}}
-  clearQ();mark(false);
+  clearQ();mark(false);wt=false;
+  if(mo){try{mo.disconnect();}catch(e){}mo=null;}
+  try{sessionStorage.removeItem('fttourgo');}catch(e){}
   if(sayA){try{sayA.pause();}catch(e){}sayA=null;}
   window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
   [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
@@ -225,10 +234,13 @@ function finish(){
 var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и после окончания CSS-переходов панелей */
 function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
 function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
-function start(){
-  if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=0;
+function start(from,cnt){
+  if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=cnt||0;wt=false;
   mk();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
-  go(0);
+  go(from||0);
+}
+function idle(cb){   /* ждём, пока закроются вход и окна (до 10 минут: человек может долго выбирать себя) */
+  var n=0;(function w(){if(window.__ftTourOn)return;if(!sheetOpen()&&!$('intro')){cb();return;}if(++n<1200)setTimeout(w,500);})();
 }
 function offer(){
   if(lsg('fttour')!==null||window.__ftTourOn||offering)return;offering=true;
@@ -237,6 +249,9 @@ function offer(){
     if(++n<1200)setTimeout(w,500);else offering=false;})();   /* до 10 минут: человек может долго выбирать себя в окне «Кто вы» */
 }
 var gb=$('tuGo');if(gb)gb.onclick=function(){sheet(hlp,false);setTimeout(start,60);};
+var rg=null;try{rg=sessionStorage.getItem('fttourgo');sessionStorage.removeItem('fttourgo');}catch(e){}
+if(rg){var pr=rg.split(','),age=Date.now()-(+pr[0]);   /* пришли с «Моя семья» на другую страницу: продолжаем со следующего шага */
+  if(age>=0&&age<30000)idle(function(){var j,at=0;for(j=0;j<S.length;j++)if(S[j].k==='Моя семья')at=j+1;start(at,+pr[1]||0);});}
 window.__ftTour={start:start,offer:offer};
 })();
 """
@@ -270,6 +285,11 @@ def patch_js(js):
          "if(s.id==='help'){gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
         ("}else gateCheck();",
          "}else{gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
+        # «это я» в карточке: если у выбранного человека пол ещё не задан, сразу просим его выбрать
+        # (окно «Ваш пол»; не зависит от «Меня нет в списке, просто смотрю»)
+        ("c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;};",
+         "c.onclick=function(){setMe(id);var st=pan.scrollTop;show(id);pan.scrollTop=st;"
+         "if(ME in P&&!DBG[ME]&&ls(gk())!=='m'&&ls(gk())!=='f')gateGender();};"),
     )
     for old, new in pairs:
         if js.count(old) != 1:

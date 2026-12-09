@@ -72,6 +72,29 @@ class TourBugfixes(unittest.TestCase):
         self.assertGreater(offer.index("start();"), offer.index("lss('fttour','1')"))   # «показано» ставится при старте
 
 
+class TourMyFamilyAndGender(unittest.TestCase):
+    def test_my_family_step_survives_page_change(self):
+        # «Моя семья» может открыть страницу династии: место в туре запоминается и тур продолжается там
+        line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Моя семья"))
+        self.assertIn("on:['click']", line)
+        self.assertIn("saveGo()", line)
+        self.assertIn("after:1", line)                      # окно выбора себя: подсказка ждёт, пока оно закроется
+        self.assertIn("sessionStorage.setItem('fttourgo'", ft.JS)
+        self.assertIn("sessionStorage.getItem('fttourgo')", ft.JS)
+        self.assertIn("age<30000", ft.JS)                   # устаревшее место не оживает
+
+    def test_tour_hides_while_a_window_is_open(self):
+        self.assertIn("MutationObserver", ft.JS)
+        self.assertIn("mo.disconnect()", ft.JS)             # наблюдатель снимается при выходе
+
+    def test_this_is_me_asks_for_gender(self):
+        js = fh.PAGE_JS
+        i = js.index("c.onclick=function(){setMe(id);")
+        chunk = js[i:i + 260]
+        self.assertIn("gateGender()", chunk)
+        self.assertIn("ls(gk())!=='m'", chunk)              # пол уже выбран: не спрашиваем второй раз
+
+
 class TourWiring(unittest.TestCase):
     def test_script_css_and_help_button_are_installed(self):
         self.assertIn("window.__ftTour", fh.PAGE_JS)
