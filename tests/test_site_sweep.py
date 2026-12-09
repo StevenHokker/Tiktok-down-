@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""tools.site_publish.sweep_site: с сайта автоматически уходит старая музыка и старые страницы древ."""
+"""publishing.site_sync.sweep_site: с сайта автоматически уходит старая музыка и старые страницы древ."""
 import tempfile
 import unittest
 from pathlib import Path
 
 from tests import _stubs  # noqa: F401
-from tools import site_publish as sp
+from publishing import site_sync as sp
 
 
 def put(root, rel, data="x"):

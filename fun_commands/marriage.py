@@ -43,7 +43,7 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands.family_image import normalize_theme
+from tree_site.image import normalize_theme
 
 log = get_logger("marriage")
 
@@ -410,7 +410,7 @@ def gender_of(db, chat_id, user_id):
 
 def tree_theme(db, user_id, word=None):
     """Тема картинки: слово из команды, иначе сохранённая у участника, иначе по умолчанию."""
-    from fun_commands.family_image import normalize_theme
+    from tree_site.image import normalize_theme
     return (normalize_theme(word)
             or normalize_theme(get_prefs(db, user_id)[1])
             or normalize_theme(DEFAULT_TREE_THEME) or "light")
@@ -1133,7 +1133,7 @@ def role_labels(focus, parents, kinds, spouse, exes, gender, shown, spouses=None
 
 
 def normalize_tree_theme(word):
-    from fun_commands.family_image import normalize_theme
+    from tree_site.image import normalize_theme
     return normalize_theme(word) or "light"
 
 
@@ -1226,7 +1226,7 @@ def incest_kin(db, chat_id, shown):
 
 def collect_family(db, chat_id, user_id, theme=None):
     """Данные для картинки древа или None, если у участника нет ни семьи, ни родни."""
-    from fun_commands.family_image import clean_name
+    from tree_site.image import clean_name
 
     parents = load_parents(db, chat_id)
     children = invert(parents)
@@ -1477,7 +1477,7 @@ def collect_chat_family(db, chat_id, theme=None, limit=True):
     """Данные для общего древа чата или None, если в чате нет ни браков, ни родни.
 
     limit=False: без ограничения CHAT_TREE_MAX_PEOPLE (нужно для страниц династий)."""
-    from fun_commands.family_image import clean_name
+    from tree_site.image import clean_name
 
     parents = load_parents(db, chat_id)
     marriages = [
@@ -1606,7 +1606,7 @@ def dynasty_ids(parents, kinds, marriages, exes, user_id):
 
 
 def _dynasty_title(full, blood):
-    from fun_commands.family_image import clean_name
+    from tree_site.image import clean_name
 
     kinds, parents = full.get("kinds") or {}, full.get("parents") or {}
     roots = [
@@ -2834,7 +2834,7 @@ def register_marriage(client):
     async def send_tree_html_file(event, graph):
         """HTML-страница с древом документом (открывать в браузере). True, если отправлена."""
         try:
-            from fun_commands.family_image import build_html
+            from tree_site.image import build_html
             page = await asyncio.get_running_loop().run_in_executor(None, build_html, graph)
             bio = io.BytesIO(page.encode("utf-8"))
             bio.name = "family_tree.html"
@@ -2865,7 +2865,7 @@ def register_marriage(client):
     async def send_tree_html_link(event, graph):
         """Шлёт ссылку на страницу сайта. True, если ссылка отправлена."""
         try:
-            from tools.site_publish import tree_url, PUBLISH_SITE
+            from publishing.site_sync import tree_url, PUBLISH_SITE
             if not PUBLISH_SITE:
                 return False
             url = tree_url(event.chat_id, graph.get("focus"))
@@ -2885,13 +2885,13 @@ def register_marriage(client):
         """Публикует страницу древа на GitHub Pages и отвечает ссылкой. True, если вышло.
 
         Страница запоминается: дальше её сама обновляет фоновая задача, когда семья меняется."""
-        from fun_commands import tree_pages
-        if not tree_pages.enabled():
+        from publishing import github_pages
+        if not github_pages.enabled():
             return False
         try:
             url = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: tree_pages.publish(event.chat_id, key, user_id, graph))
-        except tree_pages.PagesError as e:
+                None, lambda: github_pages.publish(event.chat_id, key, user_id, graph))
+        except github_pages.PagesError as e:
             log.warning("Страница древа не опубликована: %s", e)
             return False
         except Exception:
@@ -2919,7 +2919,7 @@ def register_marriage(client):
         png = None
         if graph:
             try:
-                from fun_commands.family_image import build_png
+                from tree_site.image import build_png
                 png = await asyncio.get_running_loop().run_in_executor(
                     None, build_png, graph, graph.get("max_side"))
             except Exception:

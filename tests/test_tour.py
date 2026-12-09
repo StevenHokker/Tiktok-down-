@@ -5,8 +5,9 @@ import unittest
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import family_html as fh
-from fun_commands import family_tour as ft
+from tree_site import page as site_page
+from tree_site import scripts, ui
+from tree_site import tour as ft
 
 ROOT = _stubs.ROOT
 
@@ -92,7 +93,7 @@ class TourMyFamilyAndGender(unittest.TestCase):
         self.assertIn("mo.disconnect()", ft.JS)             # наблюдатель снимается при выходе
 
     def test_this_is_me_asks_for_gender(self):
-        js = fh.PAGE_JS
+        js = site_page.PAGE_JS
         i = js.index("c.onclick=function(){setMe(id);")
         chunk = js[i:i + 260]
         self.assertIn("gateGender()", chunk)
@@ -102,7 +103,7 @@ class TourMyFamilyAndGender(unittest.TestCase):
 
 class NewFeatures(unittest.TestCase):
     def test_gender_is_asked_once_and_set_in_profile(self):
-        js = fh.PAGE_JS
+        js = site_page.PAGE_JS
         self.assertIn("function gateGender(){ls(gk()+'q','1');", js)
         self.assertIn("&&ls(gk()+'q')!=='1')gateGender();", js)
         self.assertIn("function ownGenderRow(", js)
@@ -110,13 +111,13 @@ class NewFeatures(unittest.TestCase):
         self.assertIn("'Позже'", js)
 
     def test_find_me_button_zooms_to_max(self):
-        self.assertIn('id="findBtn"', fh.PAGE_UI)
-        self.assertIn("api.max(ME)", fh.PAGE_JS)
-        from fun_commands import family_image as fi
+        self.assertIn('id="findBtn"', site_page.PAGE_UI)
+        self.assertIn("api.max(ME)", site_page.PAGE_JS)
+        from tree_site import image as fi
         self.assertIn("max:function(i){focusOn(i,home[2]/12);}", fi.TREE_JS if hasattr(fi, "TREE_JS") else open(fi.__file__, encoding="utf-8").read())
 
     def test_other_family_from_profile(self):
-        js = fh.PAGE_JS
+        js = site_page.PAGE_JS
         self.assertIn("Показать семью этого человека", js)
         self.assertIn("function openFamily(id)", js)
         self.assertIn("FAMID", js)
@@ -124,19 +125,19 @@ class NewFeatures(unittest.TestCase):
 
 class FirstEntryWithoutHelp(unittest.TestCase):
     def test_help_does_not_open_by_itself(self):
-        self.assertNotIn("ls('ftseen')===null", fh.PAGE_JS)
-        self.assertIn("ls('ftseen','1');gateCheck();if(window.__ftTour)window.__ftTour.offer();", fh.PAGE_JS)
-        self.assertIn("$('bHelp')", fh.PAGE_JS)             # справка остаётся по кнопке
+        self.assertNotIn("ls('ftseen')===null", site_page.PAGE_JS)
+        self.assertIn("ls('ftseen','1');gateCheck();if(window.__ftTour)window.__ftTour.offer();", site_page.PAGE_JS)
+        self.assertIn("$('bHelp')", site_page.PAGE_JS)             # справка остаётся по кнопке
 
 
 class TourWiring(unittest.TestCase):
     def test_script_css_and_help_button_are_installed(self):
-        self.assertIn("window.__ftTour", fh.PAGE_JS)
-        self.assertIn(".tuB{", fh.PAGE_CSS)
-        self.assertIn('id="tuGo"', fh.PAGE_UI)
+        self.assertIn("window.__ftTour", site_page.PAGE_JS)
+        self.assertIn(".tuB{", site_page.PAGE_CSS)
+        self.assertIn('id="tuGo"', site_page.PAGE_UI)
         # запуск из справки и одно предложение при первом входе
-        self.assertIn("window.__ftTour.offer()", fh.PAGE_JS)
-        self.assertLess(fh.PAGE_JS.index("window.__ftTour={"), fh.PAGE_JS.index("window.__ftReady=true"))
+        self.assertIn("window.__ftTour.offer()", site_page.PAGE_JS)
+        self.assertLess(site_page.PAGE_JS.index("window.__ftTour={"), site_page.PAGE_JS.index("window.__ftReady=true"))
 
     def test_every_section_has_a_step(self):
         # у каждого раздела страницы есть шаг, а его цель есть в разметке
@@ -144,7 +145,7 @@ class TourWiring(unittest.TestCase):
                     "#tlBtn", "#tlRange", "#tlClose", "#legend", "#fx", "#snd", "#png", "#bHelp"):
             self.assertIn("'" + sel + "'", ft.JS, sel)
             if sel not in ("#info .go",):
-                self.assertIn('id="%s"' % sel[1:], fh.PAGE_UI, sel)
+                self.assertIn('id="%s"' % sel[1:], site_page.PAGE_UI, sel)
         for title in ("Поиск", "Карточка", "Досье", "Пол для подписей", "Связь между людьми", "Фильтр",
                       "Масштаб", "Поколения", "Миникарта", "Моя семья", "Лента событий", "Время",
                       "Легенда", "Эффекты", "Звук", "Картинка", "Помощь"):
@@ -208,14 +209,16 @@ class TourDossierAndOtherFamily(unittest.TestCase):
         self.assertIn("document.body.classList.remove('tuLk')", ft.JS)
 
     def test_show_other_family_uses_my_family_mechanism(self):
-        js = fh.PAGE_JS
+        js = site_page.PAGE_JS
         self.assertIn("function openOther(id)", js)
         self.assertIn("fb2.onclick=function(){openOther(id);};", js)
         self.assertIn("goDyn(id,'fam')", js)
         self.assertIn("function goDyn(id,h)", js)
         self.assertIn("location.hash==='#fam'", js)
-        with open(fh.__file__, encoding="utf-8") as f:
-            src = f.read()
+        src = ""
+        for mod in (ui, scripts):            # шаблон страницы и скрипт: условие входа есть в обоих
+            with open(mod.__file__, encoding="utf-8") as f:
+                src += f.read()
         self.assertEqual(src.count("||location.hash==='#fam')&&sessionStorage"), 2)   # вход без заставки
 
 

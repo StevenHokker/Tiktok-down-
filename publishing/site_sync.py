@@ -8,7 +8,7 @@ from pathlib import Path
 
 from administration.bot_logging import get_logger
 
-log = get_logger("site_publish")
+log = get_logger("site_sync")
 
 try:
     import config
@@ -66,8 +66,8 @@ _page_cache = {}       # {путь: (отпечаток графа, html)}: не
 
 
 def _html(path, graph):
-    from fun_commands.family_image import build_html
-    from fun_commands.tree_pages import fingerprint
+    from tree_site.image import build_html
+    from publishing.github_pages import fingerprint
     key = fingerprint(graph) + "|" + SITE_URL
     hit = _page_cache.get(path)
     if hit and hit[0] == key:
@@ -111,7 +111,7 @@ def _sync_assets(site):
     """Кладёт звуки в <сайт>/assets/ (страницы ссылаются на них, а не вшивают base64).
 
     Устаревшие треки убираем, чтобы они не лежали в репозитории зря."""
-    from fun_commands.tree_pages import ASSETS, ASSET_FILES
+    from publishing.github_pages import ASSETS, ASSET_FILES
     out = site / "assets"
     out.mkdir(parents=True, exist_ok=True)
     for name in ASSET_FILES:
@@ -126,8 +126,8 @@ def _sync_assets(site):
     for old in out.glob("*.mp3"):
         if old.name not in ASSET_FILES:
             old.unlink()
-    from fun_commands import family_html
-    wanted = family_html.site_assets()          # общие CSS и JS страниц (TREE_SITE_V1)
+    from tree_site.page import site_assets
+    wanted = site_assets()          # общие CSS и JS страниц (TREE_SITE_V1)
     for name, text in wanted.items():
         path = out / name
         data = text.encode("utf-8")
@@ -154,7 +154,7 @@ def _needs_push(site):
     return ahead.stdout.strip() not in ("", "0")
 
 
-# та же пустая заглушка, которую кладёт в корень tools/setup_pages.py
+# та же пустая заглушка, которую кладёт в корень publishing/setup_pages.py
 STUB = "<!doctype html><meta charset=utf-8><title>·</title>".encode("utf-8")
 _KEEP_ROOT = {"index.html", "404.html"}
 _TREE_MARK = ("ftsnd", 'id="wrap"')           # по этим меткам узнаём страницу древа, а не чужой файл
@@ -232,9 +232,9 @@ def sync_site():
                     if old not in keep:
                         old.unlink()
             if SITE_URL and pages:                  # при пустой сборке (сбой базы) ничего не чистим
-                from fun_commands.tree_pages import ASSET_FILES
-                from fun_commands import family_html
-                removed = sweep_site(site, set(pages), set(ASSET_FILES) | set(family_html.site_assets()))
+                from publishing.github_pages import ASSET_FILES
+                from tree_site.page import site_assets
+                removed = sweep_site(site, set(pages), set(ASSET_FILES) | set(site_assets()))
                 if removed:
                     log.info("С сайта убрано устаревшего: %d (%s)", len(removed), ", ".join(removed[:5]))
             (site / ".nojekyll").touch()

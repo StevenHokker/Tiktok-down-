@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Проверка публикации древа на GitHub Pages:  python -m tools.check_pages
+"""Проверка публикации древа на GitHub Pages:  python -m publishing.check_pages
 
 Что проверяется:
   1. SITE_DIR — git-репозиторий, есть remote origin, нет незапушенных коммитов и неотправленных правок;
@@ -19,7 +19,7 @@ try:
 except ImportError:                                   # pragma: no cover
     requests = None
 
-from tools import site_publish as sp
+from publishing import site_sync as sp
 
 try:
     import config

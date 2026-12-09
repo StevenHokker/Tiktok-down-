@@ -8,11 +8,11 @@ from pathlib import Path
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import family_html as fh
+from tree_site import page as site_page
 from fun_commands import marriage as m
 
 try:
-    from fun_commands import family_image as fi
+    from tree_site import image as fi
     HAVE = fi.find_font_path() is not None
 except ImportError:                       # pragma: no cover
     HAVE = False
@@ -87,7 +87,7 @@ class SitePages(unittest.TestCase):
     def test_site_page_uses_shared_assets(self):
         base = "https://own.github.io/site"
         page = fi.build_html(self.graph, sound_base=base)
-        names = fh.site_assets()
+        names = site_page.site_assets()
         css = next(n for n in names if n.endswith(".css"))
         js = next(n for n in names if n.endswith(".js"))
         self.assertIn('href="%s/assets/%s"' % (base, css), page)
@@ -96,7 +96,7 @@ class SitePages(unittest.TestCase):
         self.assertIn("function roles(", names[js])
         self.assertIn("treeApi", names[js])                          # и управление схемой тоже
         self.assertLess(len(page), 60 * 1024)
-        self.assertEqual(set(names), set(fh.site_assets()))          # имена стабильны
+        self.assertEqual(set(names), set(site_page.site_assets()))          # имена стабильны
 
     def test_inline_page_stays_self_contained(self):
         page = fi.build_html(self.graph)
@@ -104,13 +104,13 @@ class SitePages(unittest.TestCase):
         self.assertNotRegex(page, r'(?:src|href)="https?://')
 
     def test_asset_name_changes_with_content(self):
-        a = fh.site_assets("var a=1;")
-        b = fh.site_assets("var a=2;")
+        a = site_page.site_assets("var a=1;")
+        b = site_page.site_assets("var a=2;")
         self.assertNotEqual(sorted(a), sorted(b))
 
     @unittest.skipUnless(shutil.which("node"), "нет node")
     def test_bundled_js_is_valid(self):
-        js = next(v for k, v in fh.site_assets().items() if k.endswith(".js"))
+        js = next(v for k, v in site_page.site_assets().items() if k.endswith(".js"))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "tree.js"
             path.write_text(js, encoding="utf-8")

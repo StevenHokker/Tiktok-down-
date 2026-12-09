@@ -100,9 +100,9 @@ def tree_hosts():
         if value:
             hosts.add(urllib.parse.urlparse(value).netloc.lower())
     try:
-        from fun_commands import tree_pages
-        if tree_pages.enabled():
-            hosts.add(urllib.parse.urlparse(tree_pages.base_url()).netloc.lower())
+        from publishing import github_pages
+        if github_pages.enabled():
+            hosts.add(urllib.parse.urlparse(github_pages.base_url()).netloc.lower())
     except Exception:
         pass
     return {h for h in hosts if h}

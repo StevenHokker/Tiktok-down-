@@ -374,13 +374,13 @@ class FamilyImage(unittest.TestCase):
             import PIL  # noqa: F401
         except ImportError:
             self.skipTest("Pillow не установлен")
-        from fun_commands import family_image as fi
+        from tree_site import image as fi
         if not fi.find_font_path():
             self.skipTest("нет шрифта с кириллицей")
         data = fi.build_png(self.graph())
         self.assertTrue(data.startswith(b"\x89PNG"))
 
     def test_clean_name_strips_emoji(self):
-        from fun_commands import family_image as fi
+        from tree_site import image as fi
         self.assertEqual(fi.clean_name("🇯🇵Глеб"), "Глеб")
         self.assertEqual(fi.clean_name("🙂"), "Участник")

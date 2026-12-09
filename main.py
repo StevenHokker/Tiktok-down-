@@ -1085,7 +1085,7 @@ async def main():
 
     from tools.auto_backup import start_auto_backup
     start_auto_backup()
-    from tools.site_publish import start_site_sync
+    from publishing.site_sync import start_site_sync
     start_site_sync()
 
     # Недели брака: общий список юбиляров каждый день в 10:30 МСК.
@@ -1104,7 +1104,7 @@ async def main():
 
     # Страницы древа на GitHub Pages обновляются сами, когда меняется семья (если настроено в config.py).
     try:
-        start_autoupdate = lambda *a, **k: None  # отключено: сайт ведёт tools.site_publish
+        start_autoupdate = lambda *a, **k: None  # отключено: сайт ведёт publishing.site_sync
         start_autoupdate()
     except Exception:
         log.warning("Автообновление страниц древа не запущено", exc_info=True)

@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 from tests import _stubs  # noqa: F401
-from fun_commands import xmas_theme as x
+from tree_site import xmas as x
 
-ASSETS = Path(__file__).resolve().parents[1] / "fun_commands" / "assets"
+ASSETS = Path(__file__).resolve().parents[1] / "tree_site" / "assets"
 PAGE = ('<html><head></head><body><svg><rect class="gen" x="0" y="100" width="1800" height="80" rx="18"/></svg>'
         '<div id="wrap"></div></body></html>')
 

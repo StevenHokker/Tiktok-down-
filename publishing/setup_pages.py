@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """Один раз настраивает GitHub Pages для страниц семейного древа.
 
-  python -m tools.setup_pages            создать репозиторий (если нет), ветку, залить звуки, включить Pages
-  python -m tools.setup_pages --private  то же, но репозиторий приватный (Pages для приватных нужен платный план)
+  python -m publishing.setup_pages            создать репозиторий (если нет), ветку, залить звуки, включить Pages
+  python -m publishing.setup_pages --private  то же, но репозиторий приватный (Pages для приватных нужен платный план)
 
 Перед запуском в config.py (см. config.example.py) нужны GITHUB_TOKEN и GITHUB_REPO.
 Токен: GitHub → Settings → Developer settings → Personal access tokens → Fine-grained.
@@ -19,7 +19,7 @@ import sys
 
 import requests
 
-from fun_commands import tree_pages as tp
+from publishing import github_pages as tp
 
 
 def die(text):

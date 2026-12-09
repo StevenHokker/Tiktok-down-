@@ -12,8 +12,8 @@ from fun_commands import avatars
 
 try:
     from PIL import Image
-    from fun_commands import family_image as fi
-    from fun_commands import family_html as fh
+    from tree_site import image as fi
+    from tree_site import cards
     from tests.test_family_image_layout import sample_graph
     HAVE = fi.find_font_path() is not None
 except ImportError:                       # pragma: no cover
@@ -126,11 +126,11 @@ class PageEffects(unittest.TestCase):
         self.assertIn("c.classList.remove('live')", page)
 
     def test_card_html_escapes_and_is_unique(self):
-        a = fh.avatar(10, 10, 21, "АБ", "data:image/jpeg;base64,AAAA", 5)
-        b = fh.avatar(10, 10, 21, "АБ", "data:image/jpeg;base64,AAAA", 6)
+        a = cards.avatar(10, 10, 21, "АБ", "data:image/jpeg;base64,AAAA", 5)
+        b = cards.avatar(10, 10, 21, "АБ", "data:image/jpeg;base64,AAAA", 6)
         self.assertIn('id="ac5"', a)
         self.assertIn('id="ac6"', b)
-        self.assertNotIn("<image", fh.avatar(10, 10, 21, "АБ"))
+        self.assertNotIn("<image", cards.avatar(10, 10, 21, "АБ"))
 
     def test_photo_page_stays_light(self):
         for uid in self.ids:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""tools.site_publish: звук лежит в <сайт>/assets/ и доезжает до git, а страницы остаются лёгкими."""
+"""publishing.site_sync: звук лежит в <сайт>/assets/ и доезжает до git, а страницы остаются лёгкими."""
 import subprocess
 import tempfile
 import unittest
@@ -9,11 +9,11 @@ from unittest import mock
 from tests import _stubs  # noqa: F401
 
 from fun_commands import marriage as m
-from fun_commands import tree_pages as tp
-from tools import site_publish as sp
+from publishing import github_pages as tp
+from publishing import site_sync as sp
 
 try:
-    from fun_commands import family_image as fi
+    from tree_site import image as fi
     HAVE = fi.find_font_path() is not None
 except ImportError:                       # pragma: no cover
     HAVE = False

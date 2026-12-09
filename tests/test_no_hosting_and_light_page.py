@@ -8,7 +8,7 @@ ROOT = _stubs.ROOT
 
 
 try:
-    from fun_commands import family_image as fi
+    from tree_site import image as fi
     from tests.test_family_image_layout import sample_graph
     HAVE = fi.find_font_path() is not None
 except ImportError:                       # pragma: no cover

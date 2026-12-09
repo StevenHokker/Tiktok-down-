@@ -528,7 +528,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'){clear();}})
 """
 
 
-# HTML-страница (интерфейс, стили оформления, поиск, карточка) живёт в fun_commands/family_html.py
+# HTML-страница (интерфейс, стили оформления, поиск, карточка) живёт в tree_site/page.py
 ROLE_KEYS = ("bg", "panel_fill", "panel_line", "box_fill", "box_line", "focus_fill", "focus_line",
              "text", "muted", "edge", "heart", "danger", "ex", "pair_fill", "pair_line")
 
@@ -625,12 +625,13 @@ class SvgCanvas:
             'font-family=%s>' % (self.w, self.h, _attr(SVG_FONT_STACK)))
         body = "".join(self.parts) + "</g>" * self.depth
         if html:
-            from fun_commands import family_html
-            inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), family_html.TREE_CSS)
-                     + family_html.TREE_DEFS
+            from tree_site import page
+            from tree_site.cards import TREE_CSS, TREE_DEFS
+            inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), TREE_CSS)
+                     + TREE_DEFS
                      + '<rect class="bgr" width="100%" height="100%" fill="url(#bgGrad)"/>' + body)
-            return family_html.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes(), self.meta,
-                                          sound_base=sound_base)
+            return page.build_page(_xml(title), inner + "</svg>", SVG_JS, _html_themes(), self.meta,
+                                   sound_base=sound_base)
         inner = (head + "<title>%s</title><style>%s</style>" % (_xml(title), SVG_CSS)
                  + '<rect width="100%%" height="100%%" fill="%s"/>' % _hex(self.bg) + body)
         return ('<?xml version="1.0" encoding="UTF-8"?>\n' + inner
@@ -1425,7 +1426,7 @@ def _render(graph, max_side, fmt, sound_base=None):
     # ── HTML-страница: карточка с аватаром; считаем поколения, усыновлённых и подписи заново ──
     meta_fit, adopt, gen_rank, ordered_levels, vt_w = {}, set(), {}, [], 0
     if html:
-        from fun_commands import family_html as fh
+        from tree_site import cards
         lv = graph.get("level") or {}
         genders = graph.get("genders") or {}
         families = split_families(graph)
@@ -1441,7 +1442,7 @@ def _render(graph, max_side, fmt, sound_base=None):
                 parts.append("Центр древа")
             elif pid in labels:
                 parts.append(labels[pid][:1].upper() + labels[pid][1:])
-            parts.append("%s поколение" % fh.roman(gen_rank.get(pid, 0) + 1))
+            parts.append("%s поколение" % cards.roman(gen_rank.get(pid, 0) + 1))
             if pid in adopt:
                 parts.append({"m": "усыновлён", "f": "усыновлена"}.get(genders.get(pid), "приёмный"))
             meta_text[pid] = " · ".join(parts)
@@ -1568,11 +1569,11 @@ def _render(graph, max_side, fmt, sound_base=None):
             tops = sorted(rows)
             bx, bw = ox - H_BAND_PAD_X, block["w"] + 2 * H_BAND_PAD_X
             for k, top in enumerate(tops):
-                cv.raw(fh.band(bx, oy + top - H_BAND_TOP, bw, bh + H_BAND_TOP + H_BAND_BOTTOM,
-                               fh.gen_label(k, len(tops), gen_rank.get(rows[top][0], 0) + 1), oy + top - 36))
+                cv.raw(cards.band(bx, oy + top - H_BAND_TOP, bw, bh + H_BAND_TOP + H_BAND_BOTTOM,
+                               cards.gen_label(k, len(tops), gen_rank.get(rows[top][0], 0) + 1), oy + top - 36))
                 if k + 1 < len(tops):
                     mid = oy + (top + bh + H_BAND_BOTTOM + tops[k + 1] - H_BAND_TOP) / 2
-                    cv.raw(fh.gen_line(bx + 8, bx + bw - 8, mid))
+                    cv.raw(cards.gen_line(bx + 8, bx + bw - 8, mid))
 
     def link_color(kind, inc):
         if kind == "x":
@@ -1798,14 +1799,14 @@ def _render(graph, max_side, fmt, sound_base=None):
         extra = {}
         if html:                                   # данные карточки для скрипта страницы
             extra = {"n": names[pid], "r": ("" if pid == graph.get("focus") else labels.get(pid, "")),
-                     "gi": fh.roman(gen_rank.get(pid, 0) + 1),
+                     "gi": cards.roman(gen_rank.get(pid, 0) + 1),
                      "a": "1" if pid in adopt else ""}
         cv.begin("p", id=pid, g=(graph.get("genders") or {}).get(pid) or "", f="1" if focus else "",
                  v="1" if vic else "", **extra)
         if html:
             size, lines = fitted[pid]
-            cv.raw(fh.card(cx - w / 2, top, w, bh, lines=lines, size=size, meta=meta_fit[pid],
-                           ini=fh.initials(names[pid]), focus=focus, adopt=pid in adopt,
+            cv.raw(cards.card(cx - w / 2, top, w, bh, lines=lines, size=size, meta=meta_fit[pid],
+                           ini=cards.initials(names[pid]), focus=focus, adopt=pid in adopt,
                            victim_text=VICTIM_LABEL if vic else "", victim_w=vt_w,
                            kin=kin_lines.get(pid, ""), kin_row=1 if vic else 0,
                            photo=photos.get(pid) or photos.get(str(pid)) or "", uid=pid, shine=card_no))
@@ -1871,18 +1872,18 @@ def _render(graph, max_side, fmt, sound_base=None):
         else:
             _path, (mx, my), note_y = side_geo[(min(a, b), max(a, b), kind)]
         if html:
-            cv.raw(fh.marker(mx, my, kind, bool(inc)))
+            cv.raw(cards.marker(mx, my, kind, bool(inc)))
         elif kind == "x":
             draw_broken_heart(cv, mx, my, HEART_SIZE, color, under)
         else:
             draw_heart(cv, mx, my, HEART_SIZE, color)
-        note_w = width_of(note, fh.NOTE_SIZE if html else NOTE_FONT) if note else 0
+        note_w = width_of(note, cards.NOTE_SIZE if html else NOTE_FONT) if note else 0
         warn_w = 26 if inc and not html else 0       # в HTML кровосмесительный брак виден по красному сердцу
         total = note_w + warn_w + (6 if note and inc else 0)
         sx = mx - total / 2
         if html:
             if note:
-                cv.raw(fh.note(sx + warn_w + (6 if inc else 0) + note_w / 2, note_y, note))
+                cv.raw(cards.note(sx + warn_w + (6 if inc else 0) + note_w / 2, note_y, note))
             cv.end()
             continue
         if inc:

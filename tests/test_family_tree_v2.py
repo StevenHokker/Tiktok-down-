@@ -169,7 +169,7 @@ class Rendering(Base):
             import PIL  # noqa: F401
         except ImportError:
             self.skipTest("Pillow не установлен")
-        from fun_commands import family_image as fi
+        from tree_site import image as fi
         if not fi.find_font_path():
             self.skipTest("нет шрифта с кириллицей")
         self.fi = fi

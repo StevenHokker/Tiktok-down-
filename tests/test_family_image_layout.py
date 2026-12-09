@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Правила раскладки и рендера семейного древа (fun_commands/family_image.py)."""
+"""Правила раскладки и рендера семейного древа (tree_site/image.py)."""
 import colorsys
 import io
 import random
@@ -9,7 +9,7 @@ from tests import _stubs  # noqa: F401
 
 try:
     import PIL  # noqa: F401
-    from fun_commands import family_image as fi
+    from tree_site import image as fi
     HAVE_PIL = fi.find_font_path() is not None
 except ImportError:                       # pragma: no cover
     HAVE_PIL = False

@@ -13,7 +13,7 @@
 
 Настройки (config.py): GITHUB_TOKEN, GITHUB_REPO («владелец/репозиторий»), PAGES_SECRET; необязательно
 GITHUB_BRANCH (по умолчанию gh-pages), PAGES_BASE_URL (свой домен), PAGES_REFRESH_SEC (по умолчанию 30).
-Первичная настройка репозитория: python -m tools.setup_pages
+Первичная настройка репозитория: python -m publishing.setup_pages
 """
 
 import asyncio
@@ -31,7 +31,7 @@ from administration.bot_logging import get_logger
 log = get_logger("tree_pages")
 
 API = "https://api.github.com"
-ASSETS = Path(__file__).with_name("assets")
+ASSETS = Path(__file__).resolve().parent.parent / "tree_site" / "assets"
 ASSET_FILES = ("hymn_to_zagreus.mp3", "click.mp3", "santa_claus.mp3", "sleigh.mp3")
 DEFAULT_BRANCH = "gh-pages"
 DEFAULT_REFRESH = 30            # сек между проверками изменений
@@ -158,7 +158,7 @@ def put_file(path, data, message, s=None):
                 continue
             hint = ""
             if put.status_code == 404:
-                hint = " (нет репозитория или ветки %s: запусти python -m tools.setup_pages)" % s["branch"]
+                hint = " (нет репозитория или ветки %s: запусти python -m publishing.setup_pages)" % s["branch"]
             elif put.status_code in (401, 403):
                 hint = " (проверь GITHUB_TOKEN: нужен доступ Contents: write к репозиторию)"
             raise PagesError("GitHub %s при записи %s%s" % (put.status_code, path, hint))
@@ -177,8 +177,8 @@ def ensure_assets(s=None):
         except OSError:
             continue
         put_file("assets/" + name, data, "assets: " + name, s)
-    from fun_commands import family_html
-    for name, text in family_html.site_assets().items():      # общие CSS и JS страниц (TREE_SITE_V1)
+    from tree_site.page import site_assets
+    for name, text in site_assets().items():      # общие CSS и JS страниц (TREE_SITE_V1)
         put_file("assets/" + name, text.encode("utf-8"), "assets: " + name, s)
     _assets_done = True
 
@@ -205,8 +205,8 @@ def _site_version():
     global _site_ver
     if _site_ver is None:
         try:
-            from fun_commands import family_html
-            _site_ver = hashlib.sha1("|".join(sorted(family_html.site_assets())).encode("utf-8")).hexdigest()[:8]
+            from tree_site.page import site_assets
+            _site_ver = hashlib.sha1("|".join(sorted(site_assets())).encode("utf-8")).hexdigest()[:8]
         except Exception:
             _site_ver = ""
     return _site_ver
@@ -293,7 +293,7 @@ def publish(chat_id, key, user_id=None, graph=None, touch=True):
     graph = graph or collect(chat_id, key, user_id)
     if not graph:
         raise PagesError("в чате пока нет семей для древа")
-    from fun_commands.family_image import build_html
+    from tree_site.image import build_html
     page = build_html(graph, sound_base=base_url(s))
     ensure_assets(s)
     path = page_path(chat_id, key, s)

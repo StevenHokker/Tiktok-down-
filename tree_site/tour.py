@@ -23,7 +23,7 @@
   • Затемнения экрана нет, но касания вне подсказки и нужной кнопки блокируются (window-capture), а у шага с заданием
     нет «Дальше»: его нужно выполнить. Нажатие на сани и пустое место схемы обучение больше не сбивает.
     Окна (выбор себя, пол, лента) открываются сами и работают как обычно. «Пропустить» убирается ALLOW_SKIP=false.
-  • Картинки — две PNG на 3 и 7 КБ (fun_commands/assets/tour_emoji.png, tour_hand.png), вшитые в скрипт.
+  • Картинки — две PNG на 3 и 7 КБ (tree_site/assets/tour_emoji.png, tour_hand.png), вшитые в скрипт.
 """
 
 import base64
@@ -37,7 +37,7 @@ HAND_TIP = (89.5, 12.5)
 HAND_SIZE = (90, 87)
 
 
-# Короткие реплики смайлика (fun_commands/assets/tour_say_1..5.mp3, ~140 КБ всего): играют случайно
+# Короткие реплики смайлика (tree_site/assets/tour_say_1..5.mp3, ~140 КБ всего): играют случайно
 SAY_FILES = tuple("tour_say_%d.mp3" % i for i in range(1, 6))
 
 
@@ -498,7 +498,7 @@ def patch_css(css):
 def patch_ui(ui):
     mark = '<button class="cl">Понятно</button>'
     if mark not in ui:
-        raise RuntimeError("family_tour: в справке нет кнопки «Понятно»")
+        raise RuntimeError("tree_site.tour: в справке нет кнопки «Понятно»")
     return ui.replace(mark, HELP_BUTTON + mark, 1)
 
 
@@ -520,6 +520,6 @@ def patch_js(js):
     )
     for old, new in pairs:
         if js.count(old) != 1:
-            raise RuntimeError("family_tour: не найдено место для вставки: " + old)
+            raise RuntimeError("tree_site.tour: не найдено место для вставки: " + old)
         js = js.replace(old, new, 1)
     return js
