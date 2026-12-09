@@ -118,7 +118,7 @@ JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
 var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,HW=__TU_HW__,HH=__TU_HH__,ROT=22;
-var lastSay=-1,sayA=null,shownN=0,offering=false,resuming=false,wt=false,mo=null,acted=false,pTo=0,kt=0;
+var lastSay=-1,sayA=null,shownN=0,offering=false,resuming=false,wt=false,mo=null,acted=false,pTo=0,kt=0,rid='';
 var ALLOW_SKIP=true;   /* false: убрать «Пропустить», тогда обучение пройти можно только до конца */
 var LOCK=['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','dblclick','contextmenu','keydown','keyup','keypress','wheel'];
 var rip=null,scrolling=false,scT=0,dT=[];
@@ -187,16 +187,26 @@ function isOpen(){return pan.classList.contains('open');}
 function isDossier(){return isOpen()&&!pan.querySelector('.stats.fam');}   /* досье человека, а не окно «Моя семья» */
 function goBtn(re){var b=pan.querySelectorAll('.go'),i;for(i=0;i<b.length;i++)if(re.test(b[i].textContent))return b[i];return null;}
 function genRow(){var rs=pan.querySelectorAll('.row'),i,b;for(i=0;i<rs.length;i++){b=rs[i].firstChild;if(b&&b.textContent==='Пол для подписей')return rs[i];}return null;}
-function pickCard(){   /* карточка целиком на экране и не закрыта досье, окном «Моя семья» или кнопками (подсказку на время проверки прячем) */
-  var W=window.innerWidth,H=window.innerHeight,best=null,bd=1e12,cs=svg.querySelectorAll('.p:not(.gone):not(.tlh)>.card'),i,r,d,e,hv=box?box.style.visibility:'';
-  if(box)box.style.visibility='hidden';
-  try{for(i=0;i<cs.length;i++){r=cs[i].getBoundingClientRect();
-    if(r.width<20||r.left<4||r.right>W-4||r.top<120||r.bottom>H-120)continue;
-    e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-    if(!e||!cs[i].parentNode.contains(e))continue;
-    d=Math.abs(r.left+r.width/2-W/2)+Math.abs(r.top+r.height/2-H/2);if(d<bd){bd=d;best=cs[i];}}
-  }finally{if(box)box.style.visibility=hv;}
-  return best;}
+function randIds(){   /* кого можно показать: не вы, карточка на странице есть и не скрыта (например, лентой времени) */
+  var cs=svg.querySelectorAll('.p:not(.gone):not(.tlh)'),out=[],i,id;
+  for(i=0;i<cs.length;i++){id=cs[i].getAttribute('data-id');if(id&&id!==ME&&id in P&&cs[i].querySelector('.card'))out.push(id);}
+  return out;}
+function pickRandom(){   /* вместо «найдите карточку»: само приближаем схему к случайному участнику (не вам), а нажать на него просим человека */
+  var a=randIds(),t=window.treeApi;
+  rid='';
+  if(!a.length||!t)return;
+  rid=a[Math.floor(Math.random()*a.length)];
+  try{t.focus(rid);}catch(e){rid='';return;}
+  scrolling=true;hh(true);   /* пока схема летит к карточке, рука спрятана: покажем её, когда движение закончится */
+  dT.push(setTimeout(function(){scrolling=false;place();},1000));}
+function ridCard(){return rid?svg.querySelector('.p[data-id="'+rid+'"]>.card'):null;}
+function onRid(e){var p=e.target&&e.target.closest&&e.target.closest('.p');return !!p&&!!rid&&p.getAttribute('data-id')===rid;}   /* нажата выбранная карточка */
+function selCard(){   /* выбранная карточка, если она на экране и не закрыта досье (подсказку на время проверки прячем) */
+  var c=ridCard(),r,e,hv;
+  if(!c||!box)return c;
+  r=c.getBoundingClientRect();hv=box.style.visibility;box.style.visibility='hidden';
+  try{e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);}finally{box.style.visibility=hv;}
+  return e&&c.parentNode.contains(e)?c:null;}
 function ownDossier(){return !!pan.querySelector('.badge.green');}   /* открыто досье самого человека (метка «ЭТО ВЫ») */
 function meMode(){return !ME?'ask':(ME in P?(ownDossier()?'own':'other'):'away');}   /* ask — себя ещё не выбрали; away — выбранного человека на этой странице нет */
 function meChip(){   /* рука показывает на «это я» только тому, кто себя ещё не выбрал: иначе нажатие подменило бы его на чужого человека; в остальных случаях — шапка досье */
@@ -221,7 +231,7 @@ function clickIn(e,sel){return !!(e.target&&e.target.closest&&e.target.closest(s
 var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
 {k:'Поиск',x:'Нажмите на строку поиска и начните вводить имя участника: список подскажет, а выбор перенесёт к карточке.',kx:'Введите любое имя или первые буквы: список появится ниже.',dx:'Отлично, поиск работает: список подсказывает участников, а выбор переносит к карточке. Жмите «Дальше».',sel:'#sb',ring:1,lift:14,kb:1,manual:1,on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
-{k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,al:'.p',on:['click','pointerup'],chk:isDossier,skip:isDossier},
+{k:'Карточка',x:'Я приблизил случайного участника. Нажмите на его карточку, чтобы открыть досье.',sel:selCard,al:onRid,on:['click','pointerup'],ok:onRid,chk:isDossier,skip:function(){return (isDossier()&&!ownDossier())||!randIds().length;},enter:pickRandom},
 {k:'Досье',x:dossierText,sel:meChip,al:dossierAl,skip:function(){return !isDossier();},enter:function(){pan.scrollTop=0;}},
 {k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){scrollTo2(genRow());}},
 {k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье показывает цепочку родства между двумя людьми: потом сами нажмёте её, выберете второго человека.',sel:function(){return goBtn(/^Показать связь/);},skip:function(){return !goBtn(/^Показать связь/);},enter:function(){scrollTo2(goBtn(/^Показать связь/));}},

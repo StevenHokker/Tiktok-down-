@@ -251,7 +251,10 @@ class TourAnimationsAndCoverage(unittest.TestCase):
         # в окне «Моя семья» нет кнопки «Показать связь», а карточку всё равно нужно нажать
         self.assertIn("function isDossier()", ft.JS)
         card = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Карточка"))
-        self.assertIn("skip:isDossier", card)
+        self.assertIn("enter:pickRandom", card)               # к карточке приближает само обучение
+        self.assertIn("al:onRid", card)                       # а нажимает человек, и только на выбранную
+        self.assertIn("chk:isDossier", card)
+        self.assertIn("isDossier()&&!ownDossier()", card)     # чужое досье уже открыто: второй раз не выбираем
         for title in ("Связь между людьми", "Семья человека"):
             line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'%s" % title))
             self.assertIn("goBtn(", line, title)
@@ -293,8 +296,15 @@ class TourScrollAndUnexpectedStart(unittest.TestCase):
         for mode in ("'ask'", "'own'", "'other'", "'away'"):
             self.assertIn(mode, ft.JS[ft.JS.index("function meMode()"):ft.JS.index("function meChip()")] + ft.JS[ft.JS.index("function dossierText()"):ft.JS.index("function dossierAl(")])
 
+    def test_random_card_is_never_me_and_zooms_in(self):
+        rnd = ft.JS[ft.JS.index("function randIds()"):ft.JS.index("function selCard()")]
+        self.assertIn("id!==ME", rnd)
+        self.assertIn("Math.random()", rnd)
+        self.assertIn("t.focus(rid)", rnd)                    # сначала приблизили
+        self.assertNotIn("t.pick(", rnd)                      # а досье открывает уже сам человек нажатием
+
     def test_card_target_is_not_covered_by_panels(self):
-        card = ft.JS[ft.JS.index("function pickCard()"):ft.JS.index("function ownDossier()")]
+        card = ft.JS[ft.JS.index("function selCard()"):ft.JS.index("function ownDossier()")]
         self.assertIn("elementFromPoint", card)
         self.assertIn("finally{", card)                     # подсказка, спрятанная на время проверки, всегда возвращается
 
