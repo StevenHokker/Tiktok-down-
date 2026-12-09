@@ -1155,6 +1155,13 @@ window.__ftReady=true;
 """
 
 
+# Интерактивное обучение (смайлик и рука): CSS, кнопка в справке и скрипт; подробности в family_tour.py
+from fun_commands import family_tour  # noqa: E402
+
+PAGE_CSS = family_tour.patch_css(PAGE_CSS)
+PAGE_UI = family_tour.patch_ui(PAGE_UI)
+PAGE_JS = family_tour.patch_js(PAGE_JS)
+
 ASSETS = Path(__file__).with_name("assets")
 SOUND_FILES = {"bg": ("hymn_to_zagreus.mp3", "audio/mpeg"), "click": ("click.mp3", "audio/mpeg")}
 

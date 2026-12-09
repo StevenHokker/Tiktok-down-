@@ -1,0 +1,247 @@
+# -*- coding: utf-8 -*-
+"""Интерактивное обучение на странице древа: смайлик-проводник и рука, которая показывает, куда нажать.
+
+Что делает
+  • Проходит по всем разделам страницы: поиск, карточка и досье, пол, связь между людьми, фильтр, масштаб,
+    поколения, миникарта, «Моя семья», лента, ползунок времени, легенда, эффекты, звук, картинка, помощь.
+  • Шаги с заданием ждут, пока человек сам нажмёт на нужное, и идут дальше сами; у любого шага есть «Дальше»,
+    а у всего обучения «Пропустить». Шаги, которых на этой странице нет (например, ленты без событий),
+    пропускаются сами.
+  • Запускается один раз сам (после справки при первом входе) и в любой момент кнопкой «Пройти обучение»
+    в окне «Как пользоваться».
+
+Почему это не нагружает телефон
+  • Ничего не создаётся, пока обучение не запущено: DOM, картинки и слушатели появляются при старте и убираются
+    при выходе. До этого на странице лежит только текст скрипта.
+  • Нет requestAnimationFrame, canvas, фильтров, размытия и will-change. Движение — две CSS-анимации
+    (покачивание смайлика и «тычок» рукой) только через transform; при prefers-reduced-motion и в режиме «эффекты
+    выключены» они отключаются.
+  • Положение руки считается один раз на шаг (и ещё раз после анимации панели) и при смене размера окна.
+  • Затемнения экрана нет: страница остаётся живой, рука и подсказка лежат поверх неё и не перехватывают касания.
+  • Картинки — две PNG на 3 и 7 КБ (fun_commands/assets/tour_emoji.png, tour_hand.png), вшитые в скрипт.
+"""
+
+import base64
+from pathlib import Path
+
+ASSETS = Path(__file__).with_name("assets")
+
+# «кончик пальца» на tour_hand.png (180×174), показывается в половину: 90×87
+HAND_TIP = (89.5, 12.5)
+HAND_SIZE = (90, 87)
+
+
+def _data_uri(name):
+    try:
+        raw = (ASSETS / name).read_bytes()
+    except OSError:
+        return ""                      # нет файла — обучение работает без картинки
+    return "data:image/png;base64," + base64.b64encode(raw).decode("ascii")
+
+
+CSS = r"""
+.tuB{position:fixed;left:50%;transform:translateX(-50%);width:min(94vw,410px);box-sizing:border-box;z-index:35;display:flex;gap:10px;align-items:flex-start;padding:12px 14px 12px 10px;border-radius:16px;background:linear-gradient(150deg,#26313e,#161d26);border:1px solid rgba(217,179,108,.55);box-shadow:var(--shadow);color:var(--text)}
+.tuB.tu-b{bottom:calc(10px + var(--ph,0px) + env(safe-area-inset-bottom,0px))}
+.tuB.tu-t{top:96px}
+.tuB.hid,.tuH.hid{display:none}
+.tuM{flex:none;width:58px;height:auto;margin-top:2px;animation:tuBob 2.6s ease-in-out infinite;transform-origin:50% 90%}
+.tuC{flex:1;min-width:0}
+.tuK{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--gold2);margin:0 0 3px}
+.tuX{margin:0;font-size:14px;line-height:1.45;color:#dbe3ea}
+.tuS{margin:7px 0 0;font-size:12px;color:var(--gold2);min-height:16px}
+.tuF{display:flex;align-items:center;gap:8px;margin-top:9px}
+.tuN{margin-right:auto;font-size:11px;color:var(--muted)}
+.tuB button{border:1px solid rgba(217,179,108,.4);background:rgba(217,179,108,.14);color:var(--gold2);border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;min-height:34px}
+.tuB button.tuQ{border-color:transparent;background:transparent;color:var(--muted);font-weight:400;padding:8px 6px}
+.tuB button:active{background:rgba(217,179,108,.28)}
+.tuH{position:fixed;left:0;top:0;width:90px;height:87px;pointer-events:none;z-index:36;transform-origin:89.5px 12.5px}
+.tuH img{display:block;width:90px;height:87px;animation:tuPoke .8s ease-in-out infinite alternate}
+.tuOn{outline:2px solid #d9b36c;outline-offset:2px}
+.card.tuOn{stroke:#f0d49a;stroke-width:3;outline:0}
+.tuBtn{display:block;width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1px solid rgba(217,179,108,.7);background:rgba(217,179,108,.2);color:var(--gold2);font-size:15px;font-weight:600}
+@keyframes tuBob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-2px)}}
+@keyframes tuPoke{from{transform:translate(-10px,4px)}to{transform:translate(0,0)}}
+body.still .tuM,body.still .tuH img{animation:none}
+@media (prefers-reduced-motion:reduce){.tuM,.tuH img{animation:none}}
+@media(max-width:700px){.tuB{padding:10px 12px 10px 8px}.tuM{width:48px}.tuX{font-size:13px}}
+"""
+
+HELP_BUTTON = '<button class="tuBtn" id="tuGo" type="button">Пройти обучение со смайликом</button>\n'
+
+JS = r"""
+/* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
+(function(){
+var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',TX=__TU_TX__,TY=__TU_TY__,ROT=22;
+var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
+function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function Q(s){return document.querySelector(s);}
+function shown(n){if(!n)return false;var r=n.getBoundingClientRect();return r.width>0&&r.height>0;}
+function sheetOpen(){return !!document.querySelector('.sheet.open,.ov');}
+function isOpen(){return pan.classList.contains('open');}
+function genRow(){var rs=pan.querySelectorAll('.row'),i,b;for(i=0;i<rs.length;i++){b=rs[i].firstChild;if(b&&b.textContent==='Пол для подписей')return rs[i];}return null;}
+function pickCard(){
+  var W=window.innerWidth,H=window.innerHeight,best=null,bd=1e12,cs=svg.querySelectorAll('.p:not(.gone):not(.tlh)>.card'),i,r,d;
+  for(i=0;i<cs.length;i++){r=cs[i].getBoundingClientRect();
+    if(r.width<20||r.left<4||r.right>W-4||r.top<120||r.bottom>H-120)continue;
+    d=Math.abs(r.left+r.width/2-W/2)+Math.abs(r.top+r.height/2-H/2);if(d<bd){bd=d;best=cs[i];}}
+  return best;}
+function clearQ(){var q=$('q');if(q&&q.value){q.value='';try{q.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}}try{q.blur();}catch(e){}}
+function tgt(s){var t=typeof s.sel==='function'?s.sel():s.sel;if(typeof t==='string')t=Q(t);return t&&shown(t)?t:null;}
+function clickIn(e,sel){return !!(e.target&&e.target.closest&&e.target.closest(sel));}
+
+var S=[
+{k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
+{k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
+{k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,on:['click','pointerup'],chk:isOpen,skip:isOpen},
+{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать.',sel:'#info',skip:function(){return !isOpen();}},
+{k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
+{k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье: нажмите её, затем на втором человеке, и схема покажет цепочку родства.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
+{k:'Фильтр',x:'Сверху можно оставить всех родственников, только кровных или только не кровных. Выберите вариант.',sel:'#flt',on:['click'],ok:function(e){return clickIn(e,'#flt button');},skip:function(){return !$('flt').classList.contains('on');}},
+{k:'Вернуть всех',x:'Нажмите на пустое место схемы или на ↺, чтобы снова показать всех.',sel:'#reset',on:['click','pointerup'],chk:function(){return !isOpen();},skip:function(){return !isOpen();}},
+{k:'Масштаб',x:'«+» и «−» меняют масштаб. Ещё можно щипком двумя пальцами или колёсиком мыши, а схему — тянуть пальцем. Нажмите «+».',sel:'#zin',on:['click','wheel'],ok:function(e){return e.type==='wheel'||clickIn(e,'#zin,#zout');}},
+{k:'Поколения',x:'«▲» и «▼» переносят к соседнему поколению. Нажмите одну из них.',sel:'#gUp',on:['click'],ok:function(e){return clickIn(e,'#gUp,#gDown');},skip:function(){return !shown($('gUp'));}},
+{k:'Всё древо',x:'«⌂» показывает всё древо целиком, «↺» сбрасывает вид. Нажмите «⌂».',sel:'#home',on:['click'],ok:function(e){return clickIn(e,'#home,#reset');}},
+{k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: нажмите на неё или потяните, чтобы быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
+{k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. В первый раз выберите себя из списка, это запомнится в браузере. Нажмёте позже.',sel:'#meBtn',skip:function(){return !shown($('meBtn'));}},
+{k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Откройте ленту и закройте её.',sel:'#feedBtn',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
+{k:'Время',x:'«◷» показывает, как древо росло. Нажмите её.',sel:'#tlBtn',on:['click'],ok:function(e){return clickIn(e,'#tlBtn');},chk:function(){return document.body.classList.contains('tlon');},skip:function(){return !shown($('tlBtn'));},leave:function(){if(document.body.classList.contains('tlon'))tlOpened=true;}},
+{k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
+{k:'Закрыть время',x:'Закройте ползунок кнопкой «×», чтобы вернуть обычный вид.',sel:'#tlClose',on:['click'],ok:function(e){return clickIn(e,'#tlClose');},chk:function(){return !document.body.classList.contains('tlon');},skip:function(){return !document.body.classList.contains('tlon');},leave:function(){tlOpened=false;}},
+{k:'Легенда',x:'Легенда объясняет линии и значки: родство, брак, усыновление, прежние связи.',sel:'#legend',skip:function(){return !shown($('legend'));}},
+{k:'Эффекты',x:'«✦» включает и выключает живые эффекты: рост ветвей и блики. Если устройство тормозит, выключите.',sel:'#fx',skip:function(){return !shown($('fx'));}},
+{k:'Звук',x:'«♪» включает и выключает музыку и щелчки.',sel:'#snd',skip:function(){return !shown($('snd'));}},
+{k:'Картинка',x:'Кнопка со стрелкой собирает схему в картинку: сохраняется то, что сейчас показано.',sel:'#png',skip:function(){return !shown($('png'));}},
+{k:'Помощь',x:'Здесь полная справка, а кнопка «Пройти обучение» в ней запустит меня снова.',sel:'#bHelp'},
+{k:'Готово!',x:'Теперь вы знаете все разделы. Приятного пользования!',end:1}
+];
+
+function mk(){
+  if(box)return;
+  box=el('div','tuB tu-b');box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
+  if(IMG_E){var m=el('img','tuM');m.alt='';m.width=58;m.height=52;m.src=IMG_E;box.appendChild(m);}
+  var c=el('div','tuC');c.appendChild(el('p','tuK'));c.appendChild(el('p','tuX'));c.appendChild(el('p','tuS'));
+  var f=el('div','tuF');f.appendChild(el('span','tuN'));
+  var q=el('button','tuQ','Пропустить');q.type='button';q.onclick=function(){finish();};f.appendChild(q);
+  var n=el('button','tuG','Дальше');n.type='button';n.onclick=function(){next();};f.appendChild(n);
+  c.appendChild(f);box.appendChild(c);document.body.appendChild(box);
+  if(IMG_H){hand=el('div','tuH hid');var h=el('img');h.alt='';h.src=IMG_H;hand.appendChild(h);document.body.appendChild(hand);}
+  bub={k:c.children[0],x:c.children[1],s:c.children[2],n:f.children[0],q:q,g:n};
+}
+function mark(on,t){var o=document.querySelectorAll('.tuOn'),i;for(i=0;i<o.length;i++)o[i].classList.remove('tuOn');if(on&&t)t.classList.add('tuOn');}
+function place(){
+  if(!box||idx<0)return;
+  var s=S[idx],t=tgt(s),W=window.innerWidth,H=window.innerHeight;
+  mark(true,t);
+  if(!t){box.className='tuB tu-b';if(hand)hand.classList.add('hid');return;}
+  var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5;
+  function side(l){box.className='tuB '+(l?'tu-t':'tu-b');box.style.left=box.style.width=box.style.transform='';
+    if(l){var tb=$('top');box.style.top=(tb?Math.max(60,Math.round(tb.getBoundingClientRect().bottom+8)):96)+'px';}else box.style.top='';}
+  function hits(){var b=box.getBoundingClientRect();return b.left<r.right+6&&b.right>r.left-6&&b.top<r.bottom+6&&b.bottom>r.top-6;}
+  side(low);                                    /* подсказка не должна закрывать то, на что указывает рука */
+  if(hits()){side(!low);
+    if(hits()){side(low);var sl=r.left-22,sr=W-r.right-22;      /* мешает с обеих сторон: сужаем и сдвигаем вбок */
+      if(sl>=250){box.style.left='12px';box.style.width=sl+'px';box.style.transform='none';}
+      else if(sr>=250){box.style.left=(r.right+10)+'px';box.style.width=sr+'px';box.style.transform='none';}
+      else side(!low);}}
+  if(!hand)return;
+  var d=cy<H*0.3?'u':cx>W*0.7?'r':cy>H*0.55?'d':cy<H*0.5?'u':'d',inx=r.width>150,iny=r.height>150,tx,ty,a;
+  if(d==='r'){tx=r.left-4+(inx?26:0);ty=Math.min(Math.max(cy,r.top+6),r.bottom-6);a=ROT;}
+  else if(d==='u'){tx=Math.min(Math.max(cx,r.left+6),r.right-6);ty=r.bottom+4-(iny?26:0);a=ROT-90;}
+  else{tx=Math.min(Math.max(cx,r.left+6),r.right-6);ty=r.top-4+(iny?26:0);a=ROT+90;}
+  hand.style.transform='translate('+Math.round(tx-TX)+'px,'+Math.round(ty-TY)+'px) rotate('+a+'deg)';
+  hand.classList.remove('hid');hand.style.visibility='';
+}
+function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
+function waitSheets(cb,n){
+  if(!sheetOpen()){if(box)box.classList.remove('hid');cb();return;}
+  if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
+  if((n||0)>200){finish();return;}
+  setTimeout(function(){waitSheets(cb,(n||0)+1);},300);
+}
+function ticked(){bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';}
+function go(i){
+  disarm();clearTimeout(tmr2);
+  var s=S[idx];if(s&&s.leave)try{s.leave();}catch(e){}
+  while(i<S.length&&S[i].skip&&S[i].skip())i++;
+  if(i>=S.length){finish();return;}
+  idx=i;s=S[i];
+  if(s.enter)try{s.enter();}catch(e){}
+  bub.k.textContent=s.k;bub.x.textContent=typeof s.x==='function'?s.x():s.x;
+  bub.n.textContent=s.start||s.end?'':(i+1)+' / '+S.length;
+  bub.s.textContent=s.on?'Сделайте это — и я пойму':'';
+  bub.q.style.display=s.end?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
+  bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
+  place();tmr2=setTimeout(place,340);
+  if(s.on){
+    var f=function(e){
+      if(s.ok&&!s.ok(e))return;
+      var fire=function(){if(idx!==i||fin)return;disarm();ticked();
+        tmr=setTimeout(function(){var nx=function(){go(i+1);};if(s.after)waitSheets(nx);else nx();},750);};
+      if(s.chk)setTimeout(function(){if(idx===i&&s.chk())fire();},320);else fire();
+    };
+    arm={t:s.on,f:f};s.on.forEach(function(t){document.addEventListener(t,f,true);});
+  }
+}
+function next(){if(fin)return;if(idx>=S.length-1)finish();else go(idx+1);}
+function finish(){
+  if(fin)return;fin=true;disarm();clearTimeout(tmr2);
+  var s=S[idx],shut=document.body.classList.contains('tlon')&&tlOpened;   /* ползунок открыли мы: закроем за собой */
+  if(s&&s.leave)try{s.leave();}catch(e){}
+  if(shut){try{$('tlClose').click();}catch(e){}}
+  clearQ();mark(false);
+  window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
+  [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
+  box=hand=bub=null;idx=-1;lss('fttour','1');window.__ftTourOn=false;
+}
+var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и после окончания CSS-переходов панелей */
+function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
+function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
+function start(){
+  if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;
+  mk();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
+  go(0);
+}
+function offer(){
+  if(lsg('fttour')!==null||window.__ftTourOn)return;lss('fttour','1');
+  var n=0;(function w(){if(window.__ftTourOn)return;if(!sheetOpen()&&!$('intro')){start();return;}if(++n<120)setTimeout(w,500);})();
+}
+var gb=$('tuGo');if(gb)gb.onclick=function(){sheet(hlp,false);setTimeout(start,60);};
+window.__ftTour={start:start,offer:offer};
+})();
+"""
+
+
+def build_js():
+    """Скрипт обучения с подставленными картинками и точкой кончика пальца."""
+    return (JS.replace("__TU_EMOJI__", _data_uri("tour_emoji.png"))
+            .replace("__TU_HAND__", _data_uri("tour_hand.png"))
+            .replace("__TU_TX__", repr(HAND_TIP[0]))
+            .replace("__TU_TY__", repr(HAND_TIP[1])))
+
+
+def patch_css(css):
+    return css + CSS
+
+
+def patch_ui(ui):
+    mark = '<button class="cl">Понятно</button>'
+    if mark not in ui:
+        raise RuntimeError("family_tour: в справке нет кнопки «Понятно»")
+    return ui.replace(mark, HELP_BUTTON + mark, 1)
+
+
+def patch_js(js):
+    """Вставляет обучение перед window.__ftReady и подключает запуск: из справки и один раз при первом входе."""
+    pairs = (
+        ("window.__ftReady=true;", build_js() + "window.__ftReady=true;"),
+        ("if(s.id==='help')gateCheck();",
+         "if(s.id==='help'){gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
+        ("}else gateCheck();",
+         "}else{gateCheck();if(window.__ftTour)window.__ftTour.offer();}"),
+    )
+    for old, new in pairs:
+        if js.count(old) != 1:
+            raise RuntimeError("family_tour: не найдено место для вставки: " + old)
+        js = js.replace(old, new, 1)
+    return js
