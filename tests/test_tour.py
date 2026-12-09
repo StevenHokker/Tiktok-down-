@@ -195,3 +195,27 @@ class TourHandDoesNotCoverBubble(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TourDossierAndOtherFamily(unittest.TestCase):
+    def test_dossier_step_points_at_me_chip_and_does_not_promise_scrolling(self):
+        step = ft.JS[ft.JS.index("{k:'Досье'"):ft.JS.index("{k:'Пол для подписей'")]
+        self.assertIn("sel:meChip", step)
+        self.assertNotIn("листать", step)
+        self.assertIn("function meChip()", ft.JS)
+
+    def test_dossier_cannot_be_scrolled_during_tour(self):
+        self.assertIn("body.tuLk .info{overflow:hidden!important", ft.CSS)
+        self.assertIn("document.body.classList.add('tuLk')", ft.JS)
+        self.assertIn("document.body.classList.remove('tuLk')", ft.JS)
+
+    def test_show_other_family_uses_my_family_mechanism(self):
+        js = fh.PAGE_JS
+        self.assertIn("function openOther(id)", js)
+        self.assertIn("fb2.onclick=function(){openOther(id);};", js)
+        self.assertIn("goDyn(id,'fam')", js)
+        self.assertIn("function goDyn(id,h)", js)
+        self.assertIn("location.hash==='#fam'", js)
+        with open(fh.__file__, encoding="utf-8") as f:
+            src = f.read()
+        self.assertEqual(src.count("||location.hash==='#fam')&&sessionStorage"), 2)   # вход без заставки

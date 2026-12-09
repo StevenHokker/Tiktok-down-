@@ -76,6 +76,7 @@ CSS = r"""
 .tuH{position:fixed;left:0;top:0;width:90px;height:87px;pointer-events:none;z-index:36;transform-origin:89.5px 12.5px}
 .tuH img{display:block;width:90px;height:87px;animation:tuPoke .8s ease-in-out infinite alternate}
 .tuOn{outline:2px solid #d9b36c;outline-offset:2px}
+body.tuLk .info{overflow:hidden!important;touch-action:none;overscroll-behavior:none}
 .card.tuOn{stroke:#f0d49a;stroke-width:3;outline:0}
 .tuBtn{display:block;width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1px solid rgba(217,179,108,.7);background:rgba(217,179,108,.2);color:var(--gold2);font-size:15px;font-weight:600}
 @keyframes tuBob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-2px)}}
@@ -108,6 +109,10 @@ function pickCard(){
     if(r.width<20||r.left<4||r.right>W-4||r.top<120||r.bottom>H-120)continue;
     d=Math.abs(r.left+r.width/2-W/2)+Math.abs(r.top+r.height/2-H/2);if(d<bd){bd=d;best=cs[i];}}
   return best;}
+function meChip(){   /* чип «это я» / «это не я» в досье; если его не видно — шапка досье */
+  var cs=pan.querySelectorAll('.chip'),i;
+  for(i=0;i<cs.length;i++)if(/^это\s/.test(cs[i].textContent)&&shown(cs[i]))return cs[i];
+  return Q('#info .infoHead')||Q('#info');}
 function clearQ(){var q=$('q');if(q&&q.value){q.value='';try{q.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}}try{q.blur();}catch(e){}}
 function tgt(s){var t=typeof s.sel==='function'?s.sel():s.sel;if(typeof t==='string')t=Q(t);return t&&shown(t)?t:null;}
 function clickIn(e,sel){return !!(e.target&&e.target.closest&&e.target.closest(sel));}
@@ -116,7 +121,7 @@ var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
 {k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
 {k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,al:'.p',on:['click','pointerup'],chk:isOpen,skip:isOpen},
-{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Панель можно листать. Нажмите «это я» у себя: подписи родства станут точными, а свой пол потом можно указать в этом же профиле.',sel:'#info',al:'#info .chip',skip:function(){return !isOpen();}},
+{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Нажмите «это я» у себя: подписи родства станут точными, а свой пол потом можно указать в этом же профиле.',sel:meChip,al:'#info .chip',skip:function(){return !isOpen();},enter:function(){pan.scrollTop=0;}},
 {k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
 {k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье показывает цепочку родства между двумя людьми: потом сами нажмёте её, выберете второго человека.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
 {k:'Фильтр',x:'Сверху можно оставить всех родственников, только кровных или только не кровных. Выберите вариант.',sel:'#flt',on:['click'],ok:function(e){return clickIn(e,'#flt button');},skip:function(){return !$('flt').classList.contains('on');}},
@@ -172,6 +177,7 @@ function sync(){   /* окно (выбор себя, пол, справка) о�
 }
 function mk(){
   if(box)return;
+  document.body.classList.add('tuLk');   /* досье во время обучения листать нельзя: прокручивает только обучение */
   box=el('div','tuB tu-b');box.setAttribute('role','dialog');box.setAttribute('aria-live','polite');
   if(IMG_E){var m=el('img','tuM');m.alt='';m.width=58;m.height=52;m.src=IMG_E;m.onclick=say;box.appendChild(m);}
   var c=el('div','tuC');c.appendChild(el('p','tuK'));c.appendChild(el('p','tuX'));c.appendChild(el('p','tuS'));
@@ -289,8 +295,9 @@ function finish(ok){   /* ok: обучение пройдено до конца;
   if(mo){try{mo.disconnect();}catch(e){}mo=null;}
   try{sessionStorage.removeItem('fttourgo');}catch(e){}
   if(sayA){try{sayA.pause();}catch(e){}sayA=null;}
-  lockOff();window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);
+  lockOff();window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);document.removeEventListener('click',onTr,true);
   [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
+  document.body.classList.remove('tuLk');
   box=hand=bub=null;idx=-1;window.__ftTourOn=false;
   if(ok)lss('fttour','done');else try{sessionStorage.setItem('fttourskip','1');}catch(e){}
 }
@@ -299,7 +306,7 @@ function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))re
 function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
 function start(from,cnt){
   if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=cnt||0;wt=false;
-  mk();lockOn();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
+  mk();lockOn();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);document.addEventListener('click',onTr,true);
   go(from||0);
 }
 function idle(cb){   /* ждём, пока закроются вход и окна (до 10 минут: человек может долго выбирать себя) */

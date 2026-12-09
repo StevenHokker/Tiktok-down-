@@ -533,7 +533,7 @@ PAGE_TEMPLATE = r"""<!DOCTYPE html>
 <meta name="theme-color" content="#11151b">
 <link rel="icon" href="data:,">
 <title>__TITLE__</title>
-<script>document.documentElement.className+=' js';try{if((location.hash==='#me'||location.hash==='#all')&&sessionStorage.getItem('ftin')==='1')document.documentElement.className+=' ftauto';}catch(e){}setTimeout(function(){if(window.__ftReady)return;var i=document.getElementById('intro');if(i)i.style.display='none';},4000);</script>
+<script>document.documentElement.className+=' js';try{if((location.hash==='#me'||location.hash==='#all'||location.hash==='#fam')&&sessionStorage.getItem('ftin')==='1')document.documentElement.className+=' ftauto';}catch(e){}setTimeout(function(){if(window.__ftReady)return;var i=document.getElementById('intro');if(i)i.style.display='none';},4000);</script>
 <style>__CSS__</style></head><body>
 <div id="wrap">__SVG__</div>
 __UI__
@@ -768,7 +768,7 @@ function show(id){
   var b=el('button','go','Показать связь с другим человеком');
   b.onclick=function(){linkFrom=id;famMode=false;setOpen(false);draw(null);bn.textContent='Нажмите на второго человека на схеме · отмена: нажать сюда';bn.style.display='block';};
   pan.appendChild(b);
-  var fb2=el('button','go',id===ME?'Моя семья':'Показать семью этого человека');fb2.onclick=function(){openFamily(id);};pan.appendChild(fb2);dock();
+  var fb2=el('button','go',id===ME?'Моя семья':'Показать семью этого человека');fb2.onclick=function(){openOther(id);};pan.appendChild(fb2);dock();
 }
 function path(a,b,useEx){
   var prev={};prev[a]=null;var q=[a];
@@ -1046,11 +1046,16 @@ function ownGender(v){
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
    Раскладку считает бот заранее, телефон ничего не пересчитывает: только грузит маленькую страницу. ── */
 var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
-function goDyn(id){var f=DYN[id];if(!f||f===DYNPAGE)return false;
+function goDyn(id,h){var f=DYN[id];if(!f||f===DYNPAGE)return false;
   if(!/^https?:/.test(location.protocol))return false;   /* файл из Telegram (content://, file://): страниц рядом нет, переход плодит пустые вкладки */
   try{sessionStorage.setItem('ftin','1');}catch(e){}
-  location.replace(f+'.html#me');return true;}
+  location.replace(f+'.html#'+(h||'me'));return true;}
 function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();else openPick();}
+/* «Показать семью этого человека»: тот же путь, что у «Моя семья» — готовая страница династии этого человека, а если она та же или её нет, семья открывается здесь */
+function openOther(id){
+  if(id===ME){openMine();return;}
+  if(DYN[id]&&DYN[id]!==DYNPAGE&&/^https?:/.test(location.protocol)){try{sessionStorage.setItem('ftfam',id);}catch(e){}if(goDyn(id,'fam'))return;}
+  if(id in P)openFamily(id);}
 $('meBtn').onclick=function(){
   if(ME&&(DYN[ME]||ME in P)){openMine();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
@@ -1059,6 +1064,8 @@ $('meBtn').onclick=function(){
 };
 if(DYNPAGE&&/^https?:/.test(location.protocol)){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
+if(location.hash==='#fam'){var ftf='';try{ftf=sessionStorage.getItem('ftfam')||'';sessionStorage.removeItem('ftfam');}catch(e){}
+  if(ftf&&ftf in P)setTimeout(function(){openFamily(ftf);},900);}
 /* ── события: лента и ползунок времени ── */
 var ORD={m:0,a:1,x:2},EV=[];
 (META.events||[]).forEach(function(e){
@@ -1168,7 +1175,7 @@ function enter(){if(entered)return;entered=true;try{sessionStorage.setItem('ftin
   setTimeout(function(){var i=$('intro');if(i&&i.parentNode)i.parentNode.removeChild(i);},600);}
 $('enter').onclick=enter;
 try{$('enter').focus();}catch(e){}
-var autoIn=false;try{autoIn=(location.hash==='#me'||location.hash==='#all')&&sessionStorage.getItem('ftin')==='1';}catch(e){}
+var autoIn=false;try{autoIn=(location.hash==='#me'||location.hash==='#all'||location.hash==='#fam')&&sessionStorage.getItem('ftin')==='1';}catch(e){}
 if(autoIn){enter();var again=function(){playBg();document.removeEventListener('pointerdown',again,true);};
   document.addEventListener('pointerdown',again,true);}   /* музыку браузер даёт включить только по касанию */
 fxApply();
