@@ -32,7 +32,8 @@ log = get_logger("tree_pages")
 
 API = "https://api.github.com"
 ASSETS = Path(__file__).resolve().parent.parent / "tree_site" / "assets"
-ASSET_FILES = ("hymn_to_zagreus.mp3", "click.mp3", "santa_claus.mp3", "sleigh.mp3")
+ASSET_FILES = ("hymn_to_zagreus.mp3", "click.mp3", "santa_claus.mp3", "sleigh.mp3",
+              "rumble.mp3")
 DEFAULT_BRANCH = "gh-pages"
 DEFAULT_REFRESH = 30            # сек между проверками изменений
 PERSONAL_TTL = 30 * 86400       # личные страницы, которые не запрашивали дольше, перестают обновляться

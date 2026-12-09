@@ -7,7 +7,7 @@ from internals.theme import THEMES, get_theme, set_theme
 def theme_list():
     current = get_theme()
     rows = ["%d — %s%s" % (n, name, " ✅" if n == current else "") for n, name in THEMES.items()]
-    return "\n".join(["🎨 Темы древа:", *rows, "", "Сменить: /тема 0 или /тема 1"])
+    return "\n".join(["🎨 Темы древа:", *rows, "", "Сменить: " + " · ".join("/тема %d" % n for n in THEMES)])
 
 
 def run_command(text):

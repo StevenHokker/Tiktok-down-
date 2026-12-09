@@ -256,7 +256,8 @@
         scripts.py         JavaScript страницы
         page.py            сборка страницы из частей
         tour.py            интерактивное обучение
-        xmas.py            новогодняя тема
+        xmas.py            новогодняя тема (1)
+        noir.py            тема «манга-нуар / секретный архив» (2)
         assets/            звуки и картинки страницы
     publishing/          публикация древа
         github_pages.py    страницы чатов через GitHub API

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Сборка страницы древа из частей: карточки (cards), стили (styles), разметка (ui), скрипты (scripts),
-обучение (tour) и новогодняя тема (xmas).
+обучение (tour), новогодняя (xmas) и нуарная (noir) темы.
 
 Страница одна, без сети и внешних файлов. Для сайта звуки, CSS и JS выносятся в <сайт>/assets/
 (site_assets), и страница остаётся лёгкой. Для телефона: без фильтров SVG, размытия, canvas и
@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from internals.theme import get_theme
-from tree_site import scripts, styles, tour, ui, xmas
+from tree_site import noir, scripts, styles, tour, ui, xmas
 
 # Интерактивное обучение (смайлик и рука): CSS, кнопка в справке и скрипт; подробности в tour.py
 PAGE_CSS = tour.patch_css(styles.PAGE_CSS)
@@ -93,6 +93,8 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
     snd = sound_urls(sound_base) if sound_base else sounds()
     if get_theme() == 1:      # в новогодней теме другая фоновая музыка, щелчки прежние
         snd = dict(snd, bg=xmas.music(ASSETS, sound_base) or snd["bg"])
+    if get_theme() == 2:      # в нуаре играет свой трек (Paledusk — RUMBLE), щелчки прежние
+        snd = dict(snd, bg=noir.music(ASSETS, sound_base) or snd["bg"])
     ft = _json_for_script({"meta": meta or {}, "snd": snd})
     parts = {"TITLE": title, "SVG": svg_markup, "UI": PAGE_UI, "FT": ft}
     if sound_base:
@@ -108,4 +110,6 @@ def build_page(title, svg_markup, svg_js, themes=None, meta=None, sound_base=Non
     page = re.sub(r"__(TITLE|CSSURL|JSURL|CSS|SVGJS|SVG|UI|JS|FT)__", lambda m: parts[m.group(1)], template)
     if get_theme() == 1:
         page = xmas.apply(page, xmas.sleigh_sound(ASSETS, sound_base))
+    elif get_theme() == 2:    # манга-нуар: музыка и щелчки прежние, меняется только оформление
+        page = noir.apply(page)
     return page
