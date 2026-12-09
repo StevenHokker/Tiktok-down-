@@ -50,6 +50,26 @@ class TourSays(unittest.TestCase):
             ft.SAY_FILES = old
 
 
+class TourBugfixes(unittest.TestCase):
+    def test_step_without_target_resets_box_styles(self):
+        # иначе top от прошлого шага остаётся и подсказка на шаге «Миникарта» тянется на весь экран
+        self.assertIn("if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';", ft.JS)
+
+    def test_no_calls_after_finish(self):
+        self.assertIn("function go(i){\n  if(fin||!bub)return;", ft.JS)
+        self.assertIn("function waitSheets(cb,n){\n  if(fin||!box)return;", ft.JS)
+
+    def test_counter_counts_shown_steps_only(self):
+        self.assertIn("'Шаг '+shownN", ft.JS)
+        self.assertNotIn("+' / '+S.length", ft.JS)
+
+    def test_offer_waits_for_who_are_you_window_and_marks_only_on_start(self):
+        offer = ft.JS[ft.JS.index("function offer(){"):ft.JS.index("var gb=")]
+        self.assertIn("1200", offer)                                   # ждём до 10 минут, а не 60 секунд
+        self.assertLess(offer.index("start();"), offer.index("lss('fttour','1')") + len("lss('fttour','1');start();"))
+        self.assertGreater(offer.index("start();"), offer.index("lss('fttour','1')"))   # «показано» ставится при старте
+
+
 class TourWiring(unittest.TestCase):
     def test_script_css_and_help_button_are_installed(self):
         self.assertIn("window.__ftTour", fh.PAGE_JS)

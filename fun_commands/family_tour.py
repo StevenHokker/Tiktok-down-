@@ -89,7 +89,7 @@ JS = r"""
 /* ── обучение: смайлик-проводник и рука (создаётся только при запуске) ── */
 (function(){
 var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__TU_TY__,ROT=22;
-var lastSay=-1,sayA=null;
+var lastSay=-1,sayA=null,shownN=0,offering=false;
 var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
 function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
@@ -156,7 +156,7 @@ function place(){
   if(!box||idx<0)return;
   var s=S[idx],t=tgt(s),W=window.innerWidth,H=window.innerHeight;
   mark(true,t);
-  if(!t){box.className='tuB tu-b';if(hand)hand.classList.add('hid');return;}
+  if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';if(hand)hand.classList.add('hid');return;}
   var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5;
   function side(l){box.className='tuB '+(l?'tu-t':'tu-b');box.style.left=box.style.width=box.style.transform='';
     if(l){var tb=$('top');box.style.top=(tb?Math.max(60,Math.round(tb.getBoundingClientRect().bottom+8)):96)+'px';}else box.style.top='';}
@@ -177,6 +177,7 @@ function place(){
 }
 function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
 function waitSheets(cb,n){
+  if(fin||!box)return;
   if(!sheetOpen()){if(box)box.classList.remove('hid');cb();return;}
   if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
   if((n||0)>200){finish();return;}
@@ -184,6 +185,7 @@ function waitSheets(cb,n){
 }
 function ticked(){bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';}
 function go(i){
+  if(fin||!bub)return;
   disarm();clearTimeout(tmr2);
   var s=S[idx];if(s&&s.leave)try{s.leave();}catch(e){}
   while(i<S.length&&S[i].skip&&S[i].skip())i++;
@@ -191,7 +193,8 @@ function go(i){
   idx=i;s=S[i];
   if(s.enter)try{s.enter();}catch(e){}
   bub.k.textContent=s.k;bub.x.textContent=typeof s.x==='function'?s.x():s.x;
-  bub.n.textContent=s.start||s.end?'':(i+1)+' / '+S.length;
+  if(!s.start&&!s.end)shownN++;       /* считаем показанные шаги: часть шагов пропускается, общее число заранее неизвестно */
+  bub.n.textContent=s.start||s.end?'':'Шаг '+shownN;
   bub.s.textContent=s.on?'Сделайте это — и я пойму':'';
   bub.q.style.display=s.end?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
   bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
@@ -223,13 +226,15 @@ var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и п
 function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
 function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
 function start(){
-  if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;
+  if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=0;
   mk();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);
   go(0);
 }
 function offer(){
-  if(lsg('fttour')!==null||window.__ftTourOn)return;lss('fttour','1');
-  var n=0;(function w(){if(window.__ftTourOn)return;if(!sheetOpen()&&!$('intro')){start();return;}if(++n<120)setTimeout(w,500);})();
+  if(lsg('fttour')!==null||window.__ftTourOn||offering)return;offering=true;
+  var n=0;(function w(){if(window.__ftTourOn){offering=false;return;}
+    if(!sheetOpen()&&!$('intro')){offering=false;lss('fttour','1');start();return;}
+    if(++n<1200)setTimeout(w,500);else offering=false;})();   /* до 10 минут: человек может долго выбирать себя в окне «Кто вы» */
 }
 var gb=$('tuGo');if(gb)gb.onclick=function(){sheet(hlp,false);setTimeout(start,60);};
 window.__ftTour={start:start,offer:offer};
