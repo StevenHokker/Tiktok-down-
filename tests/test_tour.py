@@ -166,7 +166,7 @@ class TourIsLight(unittest.TestCase):
 
     def test_only_compositor_animations(self):
         self.assertEqual(sorted(re.findall(r"@keyframes (\w+)", ft.CSS)),
-                         ["tuBob", "tuConf", "tuJump", "tuPoke", "tuPopA", "tuRip", "tuSw", "tuSw2"])
+                         ["tuBob", "tuConf", "tuJump", "tuPoke", "tuPopA", "tuRip"])
         self.assertNotRegex(ft.CSS, r"@keyframes[^{]+\{[^@]*?(left|top|width|height|box-shadow)\s*:")
 
     def test_animations_stop_for_still_mode(self):
@@ -241,9 +241,20 @@ class TourAnimationsAndCoverage(unittest.TestCase):
         self.assertIn("leave:function(){if(pan.classList.contains('mini'))", step)
 
     def test_fun_effects_are_cheap_and_stop_in_still_mode(self):
-        for name in ("tuRip", "tuPopA", "tuJump", "tuConf", "tuSw"):
+        for name in ("tuRip", "tuPopA", "tuJump", "tuConf"):
             self.assertIn("@keyframes " + name, ft.CSS)
         self.assertIn("body.still .tuCf", ft.CSS)
         self.assertIn("function still()", ft.JS)
-        self.assertIn("for(i=0;i<16;i++)", ft.JS)                # конфетти: 16 деталей
-        self.assertIn("},1500);}", ft.JS)                        # и через 1,5 с убираются
+        self.assertIn("for(i=0;i<36;i++)", ft.JS)                # конфетти: 36 деталей
+        self.assertIn("},2700);}", ft.JS)                        # и через 2,7 с убираются
+        self.assertNotRegex(ft.CSS, r"(^|[;{])\s*(translate|rotate|scale)\s*:")   # только transform: работает в любом браузере
+
+    def test_family_window_does_not_break_dossier_steps(self):
+        # в окне «Моя семья» нет кнопки «Показать связь», а карточку всё равно нужно нажать
+        self.assertIn("function isDossier()", ft.JS)
+        card = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Карточка"))
+        self.assertIn("skip:isDossier", card)
+        for title in ("Связь между людьми", "Семья человека"):
+            line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'%s" % title))
+            self.assertIn("goBtn(", line, title)
+            self.assertNotIn("'#info .go'", line, title)
