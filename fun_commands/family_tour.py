@@ -13,9 +13,11 @@
 Почему это не нагружает телефон
   • Ничего не создаётся, пока обучение не запущено: DOM, картинки и слушатели появляются при старте и убираются
     при выходе. До этого на странице лежит только текст скрипта.
-  • Нет requestAnimationFrame, canvas, фильтров, размытия и will-change. Движение — две CSS-анимации
-    (покачивание смайлика и «тычок» рукой) только через transform; при prefers-reduced-motion и в режиме «эффекты
-    выключены» они отключаются.
+  • Нет requestAnimationFrame, setInterval, canvas, фильтров, размытия и will-change. Движение — короткие CSS-анимации
+    только через transform, translate, scale и opacity: покачивание смайлика, «тычок» рукой, плавный переезд руки,
+    кружок под пальцем, всплытие подсказки, подскок смайлика на выполненном шаге, показ листания досье и конфетти
+    в конце (16 деталей на 1,5 секунды). Листает досье браузер (scroll-behavior), скрипт только задаёт цель.
+    При prefers-reduced-motion и в режиме «эффекты выключены» всё это отключается, а прокрутка мгновенная.
   • Положение руки считается один раз на шаг (и ещё раз после анимации панели) и при смене размера окна.
   • Затемнения экрана нет, но касания вне подсказки и нужной кнопки блокируются (window-capture), а у шага с заданием
     нет «Дальше»: его нужно выполнить. Нажатие на сани и пустое место схемы обучение больше не сбивает.
@@ -76,13 +78,30 @@ CSS = r"""
 .tuH{position:fixed;left:0;top:0;width:90px;height:87px;pointer-events:none;z-index:36;transform-origin:89.5px 12.5px}
 .tuH img{display:block;width:90px;height:87px;animation:tuPoke .8s ease-in-out infinite alternate}
 .tuOn{outline:2px solid #d9b36c;outline-offset:2px}
-body.tuLk .info{overflow:hidden!important;touch-action:none;overscroll-behavior:none}
+body.tuLk .info{overflow:hidden!important;touch-action:none;overscroll-behavior:none;scroll-behavior:smooth}
+.tuH{transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.tuR{position:fixed;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;pointer-events:none;z-index:35;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.tuR.hid{display:none}
+.tuR i{display:block;width:28px;height:28px;border-radius:50%;border:2px solid #f0d49a;box-sizing:border-box;animation:tuRip 1.5s ease-out infinite}
+.tuH.sw{animation:tuSw .9s ease-in-out both}
+.tuH.sw2{animation:tuSw2 .9s ease-in-out both}
+.tuPop{animation:tuPopA .38s cubic-bezier(.2,.9,.3,1.15)}
+.tuM.jump{animation:tuJump .6s ease-out}
+.tuCf{position:fixed;width:8px;height:12px;border-radius:2px;z-index:37;pointer-events:none;animation:tuConf 1.3s cubic-bezier(.15,.7,.3,1) forwards}
 .card.tuOn{stroke:#f0d49a;stroke-width:3;outline:0}
 .tuBtn{display:block;width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1px solid rgba(217,179,108,.7);background:rgba(217,179,108,.2);color:var(--gold2);font-size:15px;font-weight:600}
 @keyframes tuBob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-2px)}}
 @keyframes tuPoke{from{transform:translate(-10px,4px)}to{transform:translate(0,0)}}
-body.still .tuM,body.still .tuH img{animation:none}
-@media (prefers-reduced-motion:reduce){.tuM,.tuH img{animation:none}}
+@keyframes tuRip{0%{transform:scale(.3);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+@keyframes tuSw{from{translate:0 30px}to{translate:0 -50px}}
+@keyframes tuSw2{from{translate:0 -50px}to{translate:0 30px}}
+@keyframes tuPopA{from{opacity:0;translate:0 14px;scale:.95}}
+@keyframes tuJump{0%{transform:translateY(0) scale(1)}30%{transform:translateY(-14px) scale(1.1,.94) rotate(-8deg)}60%{transform:translateY(0) scale(.94,1.06)}100%{transform:translateY(0) scale(1)}}
+@keyframes tuConf{from{translate:0 0;rotate:0deg;opacity:1}to{translate:var(--x) var(--y);rotate:var(--r);opacity:0}}
+body.still .tuM,body.still .tuH img,body.still .tuPop,body.still .tuR i,body.still .tuH.sw,body.still .tuH.sw2{animation:none}
+body.still .tuH,body.still .tuR,body.still .info{transition:none;scroll-behavior:auto}
+body.still .tuCf,body.still .tuR{display:none}
+@media (prefers-reduced-motion:reduce){.tuM,.tuH img,.tuPop,.tuR i,.tuH.sw,.tuH.sw2{animation:none}.tuH,.tuR{transition:none}.tuCf,.tuR{display:none}body.tuLk .info{scroll-behavior:auto}}
 @media(max-width:700px){.tuB{padding:10px 12px 10px 8px}.tuM{width:48px}.tuX{font-size:13px}}
 """
 
@@ -95,11 +114,48 @@ var IMG_E='__TU_EMOJI__',IMG_H='__TU_HAND__',SAYS=__TU_SAYS__,TX=__TU_TX__,TY=__
 var lastSay=-1,sayA=null,shownN=0,offering=false,wt=false,mo=null,acted=false;
 var ALLOW_SKIP=true;   /* false: убрать «Пропустить», тогда обучение пройти можно только до конца */
 var LOCK=['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','dblclick','contextmenu','keydown','keyup','keypress','wheel'];
+var rip=null,scrolling=false,scT=0,dT=[];
 var box=null,hand=null,bub=null,idx=-1,arm=null,tmr=0,tmr2=0,fin=false,tlOpened=false,wasQ='';
 function lsg(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function lss(k,v){try{localStorage.setItem(k,v);}catch(e){}}
 function Q(s){return document.querySelector(s);}
 function shown(n){if(!n)return false;var r=n.getBoundingClientRect();return r.width>0&&r.height>0;}
+function still(){return document.body.classList.contains('still')||!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}
+function hh(on){if(hand)hand.classList.toggle('hid',on);if(rip)rip.classList.toggle('hid',on);}   /* рука и кружок под пальцем прячутся вместе */
+function pop(n){if(!n||still())return;n.classList.remove('tuPop');void n.offsetWidth;n.classList.add('tuPop');}
+/* плавная прокрутка досье к элементу (или к числу): сам человек листать не может, листает обучение.
+   Движение делает браузер (scroll-behavior), скрипт только задаёт цель; возвращает оценку времени в мс */
+function pscroll(t){
+  var to=t,pr,r,d;
+  if(typeof t!=='number'){if(!t)return 0;pr=pan.getBoundingClientRect();r=t.getBoundingClientRect();to=pan.scrollTop+(r.top-pr.top)-Math.max(8,(pan.clientHeight-r.height)/2);}
+  to=Math.max(0,Math.min(to,pan.scrollHeight-pan.clientHeight));d=Math.abs(to-pan.scrollTop);
+  if(d<3)return 0;
+  if(still()){pan.scrollTop=to;return 0;}
+  try{pan.scrollTo({top:to,behavior:'smooth'});}catch(e){pan.scrollTop=to;return 0;}
+  return Math.min(900,320+d*1.1);}
+function clr(){clearTimeout(scT);dT.forEach(clearTimeout);dT=[];scrolling=false;if(hand){hand.classList.remove('sw','sw2');hand.style.transition='';}}
+function scrollTo2(t){   /* прокрутить досье к элементу, пока идёт движение, рука спрятана */
+  var ms=pscroll(t);if(!ms)return;
+  scrolling=true;hh(true);clearTimeout(scT);
+  scT=setTimeout(function(){scrolling=false;place();},ms+80);}
+function demo(){   /* показ листания: палец «тянет» досье вверх, оно едет вниз и возвращается */
+  var mx=pan.scrollHeight-pan.clientHeight;if(mx<24||still()||!hand||!rip)return;
+  var pr=pan.getBoundingClientRect(),tx=Math.round(pr.left+pr.width*0.72),ty=Math.round(pr.top+pr.height*0.72);
+  function at(c){hand.classList.remove('sw','sw2');void hand.offsetWidth;hand.classList.add(c);}
+  scrolling=true;hh(true);
+  dT.push(setTimeout(function(){
+    hand.style.transition='none';hand.style.transform='translate('+(tx-TX)+'px,'+(ty-TY)+'px) rotate('+(ROT-90)+'deg)';
+    hand.classList.remove('hid');at('sw');pscroll(mx);},450));
+  dT.push(setTimeout(function(){at('sw2');pscroll(0);},1650));
+  dT.push(setTimeout(function(){scrolling=false;hand.classList.remove('sw','sw2');hand.style.transition='';place();},2750));}
+function burst(){   /* конфетти в конце: 16 деталей, только transform и opacity, через 1,5 с убираются */
+  if(still()||!box)return;
+  var r=box.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+16,cols=['#d9b36c','#f0d49a','#c0392b','#79b9d7','#7fd49a'],i,p,a,d;
+  for(i=0;i<16;i++){p=el('span','tuCf');a=-Math.PI/2+(Math.random()-0.5)*2.6;d=70+Math.random()*110;
+    p.style.left=Math.round(cx)+'px';p.style.top=Math.round(cy)+'px';p.style.background=cols[i%cols.length];
+    p.style.setProperty('--x',Math.round(Math.cos(a)*d)+'px');p.style.setProperty('--y',Math.round(Math.sin(a)*d+70+Math.random()*60)+'px');p.style.setProperty('--r',Math.round(Math.random()*720-360)+'deg');
+    document.body.appendChild(p);}
+  setTimeout(function(){var o=document.querySelectorAll('.tuCf'),j;for(j=0;j<o.length;j++)if(o[j].parentNode)o[j].parentNode.removeChild(o[j]);},1500);}
 function sheetOpen(){return !!document.querySelector('.sheet.open,.ov');}
 function isOpen(){return pan.classList.contains('open');}
 function genRow(){var rs=pan.querySelectorAll('.row'),i,b;for(i=0;i<rs.length;i++){b=rs[i].firstChild;if(b&&b.textContent==='Пол для подписей')return rs[i];}return null;}
@@ -121,9 +177,11 @@ var S=[
 {k:'Привет!',x:'Я проведу вас по всем разделам страницы за пару минут. Делайте то, на что показывает рука, или жмите «Дальше».',start:1},
 {k:'Поиск',x:'Начните вводить имя участника: список подскажет, а выбор перенесёт к его карточке.',sel:'#sb',on:['input'],ok:function(e){return e.target&&e.target.id==='q'&&e.target.value.length>0;},leave:clearQ},
 {k:'Карточка',x:'Нажмите на любую карточку на схеме.',sel:pickCard,al:'.p',on:['click','pointerup'],chk:isOpen,skip:isOpen},
-{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Нажмите «это я» у себя: подписи родства станут точными, а свой пол потом можно указать в этом же профиле.',sel:meChip,al:'#info .chip',skip:function(){return !isOpen();},enter:function(){pan.scrollTop=0;}},
-{k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){var r=genRow();if(r&&r.scrollIntoView)try{r.scrollIntoView({block:'nearest'});}catch(e){}}},
-{k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье показывает цепочку родства между двумя людьми: потом сами нажмёте её, выберете второго человека.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){var b=Q('#info .go');if(b&&b.scrollIntoView)try{b.scrollIntoView({block:'nearest'});}catch(e){}}},
+{k:'Досье',x:'Это досье: родители, супруги, дети, братья и сёстры. На схеме остаётся только его родня, а в карточках видно, кем каждый ему приходится. Смотрите, как оно листается само. Нажмите «это я» у себя: подписи родства станут точными, а свой пол потом можно указать в этом же профиле.',sel:meChip,al:'#info .chip',skip:function(){return !isOpen();},enter:function(){pan.scrollTop=0;demo();}},
+{k:'Пол для подписей',x:'Выберите пол — и подписи родства станут точными («брат», «сестра»…). Нажмите на любой вариант. Это видно только вам.',sel:function(){var r=genRow();return r&&r.querySelector('.chip');},al:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},on:['click'],ok:function(e){var r=genRow();return !!(r&&r.contains(e.target)&&e.target.classList&&e.target.classList.contains('chip'));},skip:function(){return !genRow();},enter:function(){scrollTo2(genRow());}},
+{k:'Связь между людьми',x:'Кнопка «Показать связь…» в досье показывает цепочку родства между двумя людьми: потом сами нажмёте её, выберете второго человека.',sel:'#info .go',skip:function(){return !Q('#info .go');},enter:function(){scrollTo2(Q('#info .go'));}},
+{k:'Семья человека',x:'«Показать семью этого человека» открывает родню любого участника так же, как «Моя семья»: если у него есть своя страница династии, я приведу туда. Попробуете сами после обучения.',sel:function(){var b=pan.querySelectorAll('.go');return b.length>1?b[b.length-1]:null;},skip:function(){return !isOpen()||pan.querySelectorAll('.go').length<2;},enter:function(){var b=pan.querySelectorAll('.go');scrollTo2(b[b.length-1]);}},
+{k:'Свернуть досье',x:'Стрелка ▾ сворачивает досье, чтобы оно не закрывало схему; нажатие на шапку делает то же самое. Нажмите ▾.',sel:'#info .fold',al:'#info .fold,#info .infoHead',on:['click'],ok:function(e){return clickIn(e,'#info .fold,#info .infoHead');},chk:function(){return pan.classList.contains('mini');},skip:function(){return !isOpen();},enter:function(){scrollTo2(0);},leave:function(){if(pan.classList.contains('mini')){var f=Q('#info .fold');if(f)try{f.click();}catch(e){}}}},
 {k:'Фильтр',x:'Сверху можно оставить всех родственников, только кровных или только не кровных. Выберите вариант.',sel:'#flt',on:['click'],ok:function(e){return clickIn(e,'#flt button');},skip:function(){return !$('flt').classList.contains('on');}},
 {k:'Вернуть всех',x:'Нажмите ↺, чтобы снова показать всех.',sel:'#reset',on:['click'],chk:function(){return !isOpen();},skip:function(){return !isOpen();}},
 {k:'Масштаб',x:'«+» и «−» меняют масштаб. Ещё можно щипком двумя пальцами или колёсиком мыши, а схему — тянуть пальцем. Сейчас нажмите «+».',sel:'#zin',al:'#zin,#zout',wheel:1,on:['click','wheel'],ok:function(e){return e.type==='wheel'||clickIn(e,'#zin,#zout');}},
@@ -132,6 +190,7 @@ var S=[
 {k:'Найти себя',x:'Кнопка «Найти себя» приближает схему до предела на вашей карточке. Нажмите её.',sel:'#findBtn',on:['click'],ok:function(e){return clickIn(e,'#findBtn');},after:1,skip:function(){return !shown($('findBtn'));}},
 {k:'Миникарта',x:function(){return $('mm').classList.contains('on')?'Миникарта слева внизу: по ней можно быстро переместиться.':'Когда схема приближена, слева внизу появляется миникарта: по ней можно быстро переместиться.';},sel:function(){return $('mm').classList.contains('on')?'#mm':null;}},
 {k:'Моя семья',x:'«Моя семья» показывает всех ваших родственников в любом колене. Нажмите её: если откроется страница вашей династии, я продолжу рассказ там.',sel:'#meBtn',on:['click'],ok:function(e){var y=clickIn(e,'#meBtn');if(y&&/^https?:/.test(location.protocol))saveGo();return y;},after:1,skip:function(){return !shown($('meBtn'));}},
+{k:'Общее древо чата',x:'«Всё древо» возвращает со страницы династии на общее древо чата, где видны все участники.',sel:'#allBtn',skip:function(){return !shown($('allBtn'));}},
 {k:'Лента событий',x:'«≡» — браки, разводы и усыновления от новых к старым. Откройте ленту и закройте её.',sel:'#feedBtn',on:['click'],ok:function(e){return clickIn(e,'#feedBtn');},after:1,skip:function(){return !shown($('feedBtn'));}},
 {k:'Время',x:'«◷» показывает, как древо росло. Нажмите её.',sel:'#tlBtn',on:['click'],ok:function(e){return clickIn(e,'#tlBtn');},chk:function(){return document.body.classList.contains('tlon');},skip:function(){return !shown($('tlBtn'));},leave:function(){if(document.body.classList.contains('tlon'))tlOpened=true;}},
 {k:'Ползунок времени',x:'Тяните ползунок или нажмите ▶: древо будет расти по событиям. Подпись под ним говорит, что случилось.',sel:'#tlRange',al:'#tlRange,#tlPlay',on:['input','click'],ok:function(e){return clickIn(e,'#tlRange,#tlPlay');},skip:function(){return !document.body.classList.contains('tlon');}},
@@ -172,7 +231,7 @@ function say(){   /* случайная реплика смайлика, под�
 function saveGo(){try{sessionStorage.setItem('fttourgo',Date.now()+','+shownN);}catch(e){}}   /* «Моя семья» может открыть другую страницу: там продолжим */
 function sync(){   /* окно (выбор себя, пол, справка) открыто: подсказку прячем, чтобы не закрывала кнопки окна */
   if(!box||fin||wt)return;
-  if(sheetOpen()){box.classList.add('hid');if(hand)hand.classList.add('hid');}
+  if(sheetOpen()){box.classList.add('hid');hh(true);}
   else if(box.classList.contains('hid')){box.classList.remove('hid');place();}
 }
 function mk(){
@@ -185,17 +244,18 @@ function mk(){
   var q=el('button','tuQ','Пропустить');q.type='button';q.onclick=function(){finish(false);};f.appendChild(q);
   var n=el('button','tuG','Дальше');n.type='button';n.onclick=function(){next();};f.appendChild(n);
   c.appendChild(f);box.appendChild(c);document.body.appendChild(box);
-  if(IMG_H){hand=el('div','tuH hid');var h=el('img');h.alt='';h.src=IMG_H;hand.appendChild(h);document.body.appendChild(hand);}
-  bub={k:c.children[0],x:c.children[1],s:c.children[2],n:f.children[0],q:q,g:n};
+  if(IMG_H){hand=el('div','tuH hid');var h=el('img');h.alt='';h.src=IMG_H;hand.appendChild(h);document.body.appendChild(hand);rip=el('div','tuR hid');rip.appendChild(el('i'));document.body.appendChild(rip);}
+  bub={c:c,k:c.children[0],x:c.children[1],s:c.children[2],n:f.children[0],q:q,g:n};
   try{mo=new MutationObserver(sync);document.querySelectorAll('.sheet').forEach(function(x){mo.observe(x,{attributes:true,attributeFilter:['class']});});}catch(e){mo=null;}
 }
 function mark(on,t){var o=document.querySelectorAll('.tuOn'),i;for(i=0;i<o.length;i++)o[i].classList.remove('tuOn');if(on&&t)t.classList.add('tuOn');}
 function place(){
   if(!box||idx<0)return;
+  if(scrolling){hh(true);return;}
   var s=S[idx],t=tgt(s),W=window.innerWidth,H=window.innerHeight;
   if(bub&&s.on&&!acted)bub.g.style.display=t?'none':'';   /* пока действие не сделано, «Дальше» нет (если цель на экране) */
   mark(true,t);
-  if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';if(hand)hand.classList.add('hid');return;}
+  if(!t){box.className='tuB tu-b';box.style.left=box.style.width=box.style.transform=box.style.top='';hh(true);return;}
   var r=t.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,low=cy>H*0.5,tr={l:r.left,t:r.top,r:r.right,b:r.bottom};
   function rc(x){return {l:x.left,t:x.top,r:x.right,b:x.bottom};}
   function cut(a,b,m){var w=Math.min(a.r+m,b.r)-Math.max(a.l-m,b.l),h=Math.min(a.b+m,b.b)-Math.max(a.t-m,b.t);return w>0&&h>0?w*h:0;}   /* площадь пересечения; m — запас вокруг a */
@@ -245,21 +305,25 @@ function place(){
     }
   }
   lay(best.k);
-  hand.style.transform='translate('+Math.round(best.p.tx-TX)+'px,'+Math.round(best.p.ty-TY)+'px) rotate('+best.p.a+'deg)';
-  hand.classList.remove('hid');hand.style.visibility='';
+  var px=Math.round(best.p.tx),py=Math.round(best.p.ty);   /* рука плавно переезжает с места на место, кружок под пальцем показывает, куда нажать */
+  hand.style.transform='translate('+(px-TX)+'px,'+(py-TY)+'px) rotate('+best.p.a+'deg)';
+  if(rip)rip.style.transform='translate('+px+'px,'+py+'px)';
+  hh(false);hand.style.visibility='';if(rip)rip.style.visibility='';
 }
 function disarm(){if(arm){arm.t.forEach(function(t){document.removeEventListener(t,arm.f,true);});arm=null;}clearTimeout(tmr);}
 function waitSheets(cb,n){
   if(fin||!box)return;
   if(!sheetOpen()){wt=false;if(box)box.classList.remove('hid');cb();return;}
-  wt=true;if(box)box.classList.add('hid');if(hand)hand.classList.add('hid');
+  wt=true;if(box)box.classList.add('hid');hh(true);
   if((n||0)>200){wt=false;finish(false);return;}
   setTimeout(function(){waitSheets(cb,(n||0)+1);},300);
 }
-function ticked(){acted=true;bub.s.textContent='✓ Отлично!';bub.g.textContent='Дальше';bub.g.style.display='';}
+function ticked(){acted=true;bub.s.textContent='✓ Отлично!';pop(bub.s);
+  var m=box&&box.querySelector('.tuM');if(m&&!still()){m.classList.add('jump');setTimeout(function(){m.classList.remove('jump');},650);}
+ bub.g.textContent='Дальше';bub.g.style.display='';}
 function go(i){
   if(fin||!bub)return;
-  disarm();clearTimeout(tmr2);
+  disarm();clearTimeout(tmr2);clr();
   var s=S[idx];if(s&&s.leave)try{s.leave();}catch(e){}
   while(i<S.length&&S[i].skip&&S[i].skip())i++;
   if(i>=S.length){finish(true);return;}
@@ -273,6 +337,7 @@ function go(i){
   bub.q.style.display=(s.end||!ALLOW_SKIP)?'none':'';bub.q.textContent=s.start?'Не сейчас':'Пропустить';
   bub.g.textContent=s.start?'Начать':s.end?'Готово':'Дальше';
   place();tmr2=setTimeout(place,340);
+  pop(bub.c);if(s.end)burst();
   say();
   if(s.on){
     var f=function(e){
@@ -287,7 +352,7 @@ function go(i){
 function next(){if(fin)return;var s=S[idx];if(s&&s.on&&!acted&&tgt(s))return;   /* шаг с заданием пропустить нельзя */
   if(idx>=S.length-1)finish(true);else go(idx+1);}
 function finish(ok){   /* ok: обучение пройдено до конца; иначе оно предложится снова при следующем входе */
-  if(fin)return;fin=true;disarm();clearTimeout(tmr2);
+  if(fin)return;fin=true;disarm();clearTimeout(tmr2);clr();
   var s=S[idx],shut=document.body.classList.contains('tlon')&&tlOpened;   /* ползунок открыли мы: закроем за собой */
   if(s&&s.leave)try{s.leave();}catch(e){}
   if(shut){try{$('tlClose').click();}catch(e){}}
@@ -296,14 +361,14 @@ function finish(ok){   /* ok: обучение пройдено до конца;
   try{sessionStorage.removeItem('fttourgo');}catch(e){}
   if(sayA){try{sayA.pause();}catch(e){}sayA=null;}
   lockOff();window.removeEventListener('resize',onRes);document.removeEventListener('pointerdown',onDown,true);document.removeEventListener('transitionend',onTr,true);document.removeEventListener('click',onTr,true);
-  [box,hand].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
+  [box,hand,rip].forEach(function(n){if(n&&n.parentNode)n.parentNode.removeChild(n);});
   document.body.classList.remove('tuLk');
-  box=hand=bub=null;idx=-1;window.__ftTourOn=false;
+  box=hand=rip=bub=null;idx=-1;window.__ftTourOn=false;
   if(ok)lss('fttour','done');else try{sessionStorage.setItem('fttourskip','1');}catch(e){}
 }
 var rt=0;function onRes(){clearTimeout(rt);rt=setTimeout(place,150);}   /* и после окончания CSS-переходов панелей */
 function onTr(e){if(e.target&&e.target.closest&&e.target.closest('.tuB,.tuH'))return;clearTimeout(rt);rt=setTimeout(place,60);}
-function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree'))hand.style.visibility='hidden';}
+function onDown(e){if(hand&&e.target&&e.target.closest&&e.target.closest('#tree')){hand.style.visibility='hidden';if(rip)rip.style.visibility='hidden';}}
 function start(from,cnt){
   if(window.__ftTourOn)return;window.__ftTourOn=true;fin=false;idx=-1;tlOpened=false;shownN=cnt||0;wt=false;
   mk();lockOn();window.addEventListener('resize',onRes);document.addEventListener('pointerdown',onDown,true);document.addEventListener('transitionend',onTr,true);document.addEventListener('click',onTr,true);

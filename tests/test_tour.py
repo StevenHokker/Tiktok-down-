@@ -164,8 +164,9 @@ class TourIsLight(unittest.TestCase):
         self.assertNotRegex(ft.CSS, r"#[0-9a-fA-F]{8}(?![0-9a-fA-F])")
         self.assertNotIn("</", ft.JS)        # не ломает <script>
 
-    def test_only_two_transform_animations(self):
-        self.assertEqual(sorted(re.findall(r"@keyframes (\w+)", ft.CSS)), ["tuBob", "tuPoke"])
+    def test_only_compositor_animations(self):
+        self.assertEqual(sorted(re.findall(r"@keyframes (\w+)", ft.CSS)),
+                         ["tuBob", "tuConf", "tuJump", "tuPoke", "tuPopA", "tuRip", "tuSw", "tuSw2"])
         self.assertNotRegex(ft.CSS, r"@keyframes[^{]+\{[^@]*?(left|top|width|height|box-shadow)\s*:")
 
     def test_animations_stop_for_still_mode(self):
@@ -219,3 +220,30 @@ class TourDossierAndOtherFamily(unittest.TestCase):
         with open(fh.__file__, encoding="utf-8") as f:
             src = f.read()
         self.assertEqual(src.count("||location.hash==='#fam')&&sessionStorage"), 2)   # вход без заставки
+
+
+class TourAnimationsAndCoverage(unittest.TestCase):
+    def test_scroll_demo_and_smooth_scroll(self):
+        self.assertIn("function demo()", ft.JS)
+        self.assertIn("enter:function(){pan.scrollTop=0;demo();}", ft.JS)
+        self.assertIn("scroll-behavior:smooth", ft.CSS)          # листает браузер, без цикла кадров
+        self.assertNotIn("scrollIntoView", ft.JS)                # везде плавная прокрутка досье
+
+    def test_new_steps_cover_other_family_fold_and_all_tree(self):
+        for title in ("Семья человека", "Свернуть досье", "Общее древо чата"):
+            line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'%s" % title))
+            self.assertIn("skip:", line, title)
+        self.assertIn("'#allBtn'", ft.JS)
+        self.assertLess(ft.JS.index("k:'Моя семья'"), ft.JS.index("k:'Общее древо чата'"))   # продолжение тура после перехода идёт с него
+
+    def test_fold_step_restores_panel(self):
+        step = ft.JS[ft.JS.index("{k:'Свернуть досье'"):ft.JS.index("{k:'Фильтр'")]
+        self.assertIn("leave:function(){if(pan.classList.contains('mini'))", step)
+
+    def test_fun_effects_are_cheap_and_stop_in_still_mode(self):
+        for name in ("tuRip", "tuPopA", "tuJump", "tuConf", "tuSw"):
+            self.assertIn("@keyframes " + name, ft.CSS)
+        self.assertIn("body.still .tuCf", ft.CSS)
+        self.assertIn("function still()", ft.JS)
+        self.assertIn("for(i=0;i<16;i++)", ft.JS)                # конфетти: 16 деталей
+        self.assertIn("},1500);}", ft.JS)                        # и через 1,5 с убираются
