@@ -221,8 +221,8 @@ class TourDossierAndOtherFamily(unittest.TestCase):
 
 class TourAnimationsAndCoverage(unittest.TestCase):
     def test_scroll_demo_and_smooth_scroll(self):
-        self.assertIn("function demo()", ft.JS)
-        self.assertIn("enter:function(){pan.scrollTop=0;demo();}", ft.JS)
+        self.assertNotIn("function demo()", ft.JS)                # демо-листание на шаге «Досье» убрано: рука сразу показывает на досье
+        self.assertIn("enter:function(){pan.scrollTop=0;}", ft.JS)
         self.assertNotRegex(ft.CSS, r"(?<!over)scroll-behavior")  # глобального smooth нет: иначе pan.scrollTop=… страницы тоже едет и досье «листается» после каждой перерисовки
         self.assertIn("behavior:'smooth'", ft.JS)                # листает браузер, без цикла кадров, но только там, где листает обучение
         self.assertNotIn("scrollIntoView", ft.JS)                # везде плавная прокрутка досье
@@ -267,11 +267,7 @@ class TourScrollAndUnexpectedStart(unittest.TestCase):
 
     def test_scroll_phases_wait_for_the_end_of_scrolling(self):
         self.assertIn("function settle(to,cb)", ft.JS)
-        demo = ft.JS[ft.JS.index("function demo()"):ft.JS.index("function burst()")]
-        self.assertEqual(demo.count("settle("), 1)          # один проход вниз, ждём конца прокрутки
-        self.assertEqual(demo.count("pscroll("), 1)         # обратного плавного хода («пружины») нет: возврат мгновенный
-        self.assertIn("pan.scrollTop=0", demo)
-        scroll = ft.JS[ft.JS.index("function scrollTo2("):ft.JS.index("function demo()")]
+        scroll = ft.JS[ft.JS.index("function scrollTo2("):ft.JS.index("function burst()")]
         self.assertIn("settle(pTo,", scroll)
         self.assertNotIn("ms+80", scroll)                   # рука не появляется по догадке о времени
 
@@ -330,6 +326,20 @@ class TourScrollAndUnexpectedStart(unittest.TestCase):
 
 
 class TourSearchAndFeed(unittest.TestCase):
+    def test_search_step_keeps_hint_above_keyboard_and_does_not_auto_advance(self):
+        line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Поиск"))
+        for part in ("kb:1", "manual:1", "kx:", "dx:", "leave:clearQ"):
+            self.assertIn(part, line)
+        self.assertIn("function kbPlace(s)", ft.JS)
+        self.assertIn("if(s.kb&&kbOn()){kbPlace(s);return;}", ft.JS)   # при наборе подсказка наверху, под списком результатов
+        self.assertIn("if(s.manual)return;", ft.JS)                   # введённый текст не стирается сам: дальше человек идёт кнопкой
+        self.assertIn(".tuB[data-kb]", ft.CSS)
+        self.assertIn("visualViewport", ft.JS)
+
+    def test_hand_appears_in_place_without_flying_across_the_screen(self):
+        self.assertIn("var wasHid=hand.classList.contains('hid');", ft.JS)
+        self.assertIn("if(wasHid){void hand.offsetWidth;hand.style.transition='';}", ft.JS)
+
     def test_search_step_rings_the_bar_and_lifts_finger(self):
         line = next(l for l in ft.JS.splitlines() if l.startswith("{k:'Поиск"))
         self.assertIn("ring:1", line)
