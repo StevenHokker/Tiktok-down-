@@ -1,8 +1,11 @@
 import json
 import html
+import random
 from pathlib import Path
 
 from telethon import events
+from telethon.extensions import html as tg_html
+from telethon.tl.types import MessageEntityBlockquote
 from telethon.utils import get_display_name
 from internals.randomizer import choice_grouped
 from administration.bot_logging import get_logger
@@ -31,6 +34,29 @@ def load_warcrime_cases():
             raise ValueError("Некорректная запись в базе исторических дел.")
 
     return data
+
+
+def utf16_len(text):
+    # Telegram считает позиции форматирования в единицах UTF-16.
+    return len(text.encode("utf-16-le")) // 2
+
+
+def with_collapsed_quote(head, body):
+    """Шапка видна сразу, подробности — в сворачиваемой цитате."""
+    head_text, head_entities = tg_html.parse(head)
+    body_text, body_entities = tg_html.parse(body)
+    start = utf16_len(head_text + "\n\n")
+
+    for entity in body_entities:
+        entity.offset += start
+
+    quote = MessageEntityBlockquote(
+        offset=start, length=utf16_len(body_text), collapsed=True
+    )
+    return (
+        head_text + "\n\n" + body_text,
+        head_entities + [quote] + body_entities,
+    )
 
 
 def register_warcrime(client):
@@ -82,64 +108,33 @@ def register_warcrime(client):
             if username:
                 mention += f" (@{html.escape(username)})"
 
-            accused = (
-                f"@{html.escape(username)}"
-                if username else html.escape(get_display_name(target) or "Неизвестный участник")
-            )
 
 
-            def compact(value, limit):
-                text = " ".join(str(value).split())
+            esc = lambda key: html.escape(str(case.get(key) or "—"))
 
-                if len(text) <= limit:
-                    return text
-
-                shortened = text[:limit - 1].rsplit(" ", 1)[0]
-                if not shortened:
-                    shortened = text[:limit - 1]
-
-                return shortened.rstrip(" ,.;:") + "…"
-
-
-            result = "\n".join([
+            head = "\n".join([
                 "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>",
                 "━━━━━━━━━━━━━━━━━━",
+                f"<b>ДЕЛО № {random.randint(1, 9999):04d}/ICT</b>",
                 "",
-                "<b>ДЕЛО № 0042/ICT</b>",
-                "",
-                "<b>ОБВИНЯЕМЫЙ</b>",
-                f"<b>{mention}</b>",
-                "",
-                "📜 <b>ПРЕДЪЯВЛЕННОЕ ОБВИНЕНИЕ</b>",
-                f"<b>{html.escape(case['title'])}</b>",
-                "",
-                f"📅 {html.escape(case['date'])}",
-                f"📍 {html.escape(case['place'])}",
-                "",
-                "⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>",
-                html.escape(compact(case['details'], 220)),
-                "",
-                "🩸 <b>ПОСТРАДАВШИЕ</b>",
-                html.escape(compact(case['victims'], 120)),
-                "",
-                html.escape(compact(case['scale'], 120)),
-                "",
-                "🏛 <b>СУДЕБНОЕ РЕШЕНИЕ</b>",
-                f"В отношении {accused}: обвинение предъявлено.",
-                "",
-                "⚖️ <b>ЮРИДИЧЕСКАЯ КВАЛИФИКАЦИЯ</b>",
-                html.escape(compact(case['qualification'], 180)),
-                "",
-                "📜 <b>СУДЕБНОЕ ОСНОВАНИЕ</b>",
-                html.escape(compact(case['verdict'], 150)),
-                "",
-                "━━━━━━━━━━━━━━━━━━",
-                "⚖️ <b>ОБВИНЕНИЕ СФОРМИРОВАНО</b>",
+                f"<b>ОБВИНЯЕМЫЙ:</b> {mention}",
+                f"📜 <b>{esc('title')}</b>",
+                f"📅 {esc('date')}",
+                f"📍 {esc('place')}",
             ])
+            body = "\n\n".join([
+                f"⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>\n{esc('details')}",
+                f"🩸 <b>ПОСТРАДАВШИЕ</b>\n{esc('victims')}",
+                f"📊 <b>МАСШТАБ</b>\n{esc('scale')}",
+                f"⚖️ <b>КВАЛИФИКАЦИЯ</b>\n{esc('qualification')}",
+                f"🏛 <b>РЕШЕНИЕ ПО РЕАЛЬНОМУ ДЕЛУ</b>\n{esc('verdict')}",
+            ])
+
+            text, entities = with_collapsed_quote(head, body)
             await event.client.send_human_message(
                 event.chat_id,
-                result,
-                parse_mode="html",
+                text,
+                formatting_entities=entities,
                 link_preview=False,
                 reply_to=reply.id,
             )
