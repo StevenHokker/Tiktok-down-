@@ -445,7 +445,6 @@ async def update_card(client, trial, recruiting=True):
 def final_text(trial, result):
     p_rolls, l_rolls = trial.rolls["prosecutor"], trial.rolls["lawyer"]
     lines = [
-        "",
         "📊 <b>ХОД ЗАСЕДАНИЯ</b>",
         scoreboard(p_rolls, l_rolls),
         f"Удачных бросков: 🔴 <b>{result['prosecutor_wins']}</b> · 🔵 <b>{result['lawyer_wins']}</b>",
@@ -571,41 +570,44 @@ async def run_trial(client, trial, reply_target):
             f"Суд назначает дежурного, кубик за него бросит секретарь."
         )
 
-    turns = [(rnd, side) for rnd in range(1, ROUNDS + 1)
-             for side in ("prosecutor", "lawyer")]
+    opened = await say(client, chat_id, "\n".join(intro), reply_to=card.id)
+    if opened is None:
+        return
+    track(trial, 1, opened.id)
 
-    # Каждое сообщение: результат прошлого броска + объявление следующей очереди.
-    pending = "\n".join(intro) + "\n\n" + floor_text(trial, turns[0][1], turns[0][0])
-    reply_to = card.id
     prev = None
+    reply_to = card.id
 
-    for index, (rnd, side) in enumerate(turns):
+    for rnd in range(1, ROUNDS + 1):
         trial.round = rnd
-        if side == "prosecutor" and rnd > 1:
+        if rnd > 1:
             await purge(client, trial, below=rnd)
 
-        sent = await say(client, chat_id, pending, reply_to=reply_to)
-        if sent is None:
-            return
-        track(trial, rnd, sent.id)
+        for side in ("prosecutor", "lawyer"):
+            floor = await say(client, chat_id, floor_text(trial, side, rnd), reply_to=reply_to)
+            if floor is None:
+                return
+            track(trial, rnd, floor.id)
 
-        roll_event, timed_out = await wait_for_roll(trial, side)
-        roll, result = resolve_turn(trial, side, rnd, prev, timed_out)
-        prev = roll
-        reply_to = roll_event.id if roll_event is not None else sent.id
+            roll_event, timed_out = await wait_for_roll(trial, side)
+            roll, result = resolve_turn(trial, side, rnd, prev, timed_out)
+            prev = roll
 
-        if index + 1 < len(turns):
-            next_rnd, next_side = turns[index + 1]
-            pending = result + "\n\n" + floor_text(trial, next_side, next_rnd)
-        else:
-            verdict = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
-            pending = (
-                result + "\n\n🏛 <b>Присяжные удаляются для вынесения вердикта…</b>\n"
-                + final_text(trial, verdict)
+            sent = await say(
+                client, chat_id, result,
+                reply_to=roll_event.id if roll_event is not None else floor.id,
             )
+            if sent is None:
+                return
+            track(trial, rnd, sent.id)
+            reply_to = sent.id
 
     await purge(client, trial, below=ROUNDS + 1 if CLEAN_LAST_ROUND else ROUNDS)
-    await say(client, chat_id, pending, reply_to=reply_to)
+
+    await say(client, chat_id, "🏛 <b>Присяжные удаляются для вынесения вердикта…</b>",
+              reply_to=card.id)
+    verdict = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
+    await say(client, chat_id, final_text(trial, verdict), reply_to=card.id)
 
 
 # ───────────── Telegram ─────────────

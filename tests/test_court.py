@@ -320,13 +320,14 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(("НАКАЗАНИЕ" in text), ("ВИНОВЕН." in text))
         # прокурор всегда говорит первым в каждом раунде
         order = [m.text for m in self.client.sent if "бросает кубик ·" in m.text]
-        self.assertLessEqual(len(self.client.sent), 8, "заседание засоряет чат")
+        self.assertEqual(len(self.client.sent), 16)  # карточка, открытие, 12 ходов, 2 финальных
         card_id = self.client.sent[0].id
         deleted = [i for batch in self.client.deleted for i in batch]
         self.assertNotIn(card_id, deleted, "карточку дела удалять нельзя")
         final_id = self.client.sent[-1].id
         self.assertNotIn(final_id, deleted, "вердикт удалять нельзя")
-        middle = [m.id for m in self.client.sent[1:-1]]
+        self.assertNotIn(self.client.sent[-2].id, deleted)
+        middle = [m.id for m in self.client.sent[1:-2]]
         self.assertEqual(sorted(deleted), sorted(middle), "сообщения раундов должны быть удалены")
         self.assertIn("Пётр", self.client.edits[-1].text)   # роли видны в карточке
         self.assertIn("Анна", self.client.edits[-1].text)
@@ -351,7 +352,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await task
         # к началу 2-го раунда сообщения 1-го уже удалены, а 2-й ещё нет
         self.assertTrue(seen_at_round_2)
-        round2_msg = self.client.sent[3].id
+        round2_msg = self.client.sent[6].id
         self.assertNotIn(round2_msg, seen_at_round_2)
 
     async def test_cleanup_can_be_switched_off(self):
