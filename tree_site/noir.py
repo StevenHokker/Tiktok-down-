@@ -225,15 +225,46 @@ html body .tuOn{outline-color:#ff1f3a}
 /* появление: штамп, а не плавное всплытие; только при загрузке и только если движение не выключено */
 #wrap .live .p{animation:nstamp .45s cubic-bezier(.2,.9,.3,1) backwards}
 @keyframes nstamp{from{opacity:0;transform:scale(1.08)}}
-html body .info.open{animation:nslide .3s ease-out}
-@keyframes nslide{from{opacity:.4;translate:14px 0}}
 html body :is(.brand,.tools,.search){animation:ndrop .5s ease-out backwards}
 @keyframes ndrop{from{opacity:0;translate:0 -10px}}
 html body #intro:not(.gone) #enter{animation:nbeat 2.2s ease-in-out infinite}
 @keyframes nbeat{50%{box-shadow:6px 6px 0 #000,0 0 20px rgba(224,0,45,.8)}}
 body.still #wrap .p,body.still #wrap .p>.sh1{transition:none}
 body.still #wrap .sd,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search),body.still #enter{animation:none!important}
-@media(prefers-reduced-motion:reduce){html body *,#wrap *{animation:none!important}}
+body.still #wrap :is(.lamp,.hb,.nsi),body.still .info.open::after{animation:none!important}
+@media(prefers-reduced-motion:reduce){html body *,#wrap *,html body .info::after{animation:none!important}}
+
+/* ── четыре «поломки архива». Анимируются только transform, translate и opacity (без теней, фильтров и размытия),
+   каждая короткая и редкая; кнопка «✦» и prefers-reduced-motion их выключают. ── */
+
+/* 1. штамп: при выборе карточки красная печать падает на неё и слегка отскакивает (один раз за нажатие) */
+#wrap .nst{display:none;pointer-events:none}
+#wrap .p.sel:not([data-v="1"])>.nsp,#wrap .p.sel[data-v="1"]>.nsv{display:inline}
+#wrap .nst text{font-family:var(--ndisp);font-weight:700;font-size:13px;text-anchor:middle}
+#wrap .nsi{transform-box:fill-box;transform-origin:center;opacity:.94}
+#wrap .nsp .nsi>rect{fill:#f0eee8;stroke:#c90019;stroke-width:2.4}
+#wrap .nsp .nsi>rect+rect{fill:none;stroke-width:.9}
+#wrap .nsp text{fill:#c90019}
+#wrap .nsv .nsi>rect{fill:#c90019;stroke:#101010;stroke-width:2}
+#wrap .nsv .nsi>rect+rect{fill:none;stroke:#f0eee8;stroke-width:.9}
+#wrap .nsv text{fill:#fff}
+#wrap .p.sel>.nst>.nsi{animation:nseal .46s ease-out both}
+@keyframes nseal{0%{opacity:0;transform:translate(0,-26px) scale(2.1)}40%{opacity:1;transform:translate(0,0) scale(.88)}58%{transform:translate(0,0) scale(1.07)}78%{transform:translate(0,0) scale(.97)}100%{opacity:.94;transform:translate(0,0) scale(1)}}
+
+/* 2. сбой плёнки: досье выезжает с короткой тряской, а красная копия слоя на пару кадров смещается в сторону */
+html body .info::after{content:"";position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none;opacity:0;background:linear-gradient(to bottom,transparent 18%,rgba(255,31,58,.34) 18%,rgba(255,31,58,.34) 23%,transparent 23%,transparent 57%,rgba(240,238,232,.2) 57%,rgba(240,238,232,.2) 59%,transparent 59%,transparent 80%,rgba(255,31,58,.28) 80%,rgba(255,31,58,.28) 83%,transparent 83%);box-shadow:inset 4px 0 0 rgba(255,31,58,.5),inset -4px 0 0 rgba(255,255,255,.16)}
+html body .info.open{animation:nglitch .5s steps(1,end)}
+html body .info.open::after{animation:nghost .5s steps(1,end)}
+@keyframes nglitch{0%{opacity:.3;translate:-9px 0}9%{opacity:1;translate:6px 0}18%{translate:-4px 2px}27%{opacity:.7;translate:5px -1px}36%{opacity:1;translate:0 0}100%{opacity:1;translate:0 0}}
+@keyframes nghost{0%{opacity:1;transform:translateX(9px)}14%{opacity:0}26%{opacity:.85;transform:translateX(-6px)}40%{opacity:0}54%{opacity:.5;transform:translateX(4px)}68%{opacity:0}100%{opacity:0}}
+
+/* 3. лампа: подпись первого поколения раз в ~11 секунд коротко моргает, как неисправная лампа в архиве */
+#wrap .gt.lamp{animation:nlamp 11s linear -6s infinite}
+@keyframes nlamp{0%,86%,100%{opacity:1}87%{opacity:.12}88%{opacity:1}89%{opacity:.3}90%{opacity:.9}91%{opacity:.1}92%{opacity:1}}
+
+/* 4. сердце жертвы: раз в ~3.6 с быстрый удар с дрожью, остальные браки спокойные */
+#wrap .m[data-i="1"] .hb{transform-box:fill-box;transform-origin:50% 50%;animation:nthrob 3.6s ease-out infinite}
+@keyframes nthrob{0%,30%,100%{transform:scale(1) rotate(0deg)}4%{transform:scale(1.32) rotate(-4deg)}8%{transform:scale(.94) rotate(3deg)}12%{transform:scale(1.2) rotate(-3deg)}17%{transform:scale(1) rotate(2deg)}23%{transform:scale(1) rotate(-1deg)}}
 
 @media(max-width:700px){
 html body .brand b{font-size:12px;letter-spacing:.12em}
@@ -258,7 +289,10 @@ _HELP = (
     ("Зелёная точка — человек", "Красная точка — человек"),
 )
 
-_CARD = re.compile(r'<rect class="card" x="([-\d.]+)" y="([-\d.]+)" width="[\d.]+" height="[\d.]+" rx="13"/>')
+_CARD = re.compile(r'(<rect class="card" x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="13"/>)'
+                   r'((?:(?!<rect class="card").)*?<g class="rs">.*?</g>)?', re.S)
+_LAMP = re.compile(r'<text class="gt"([^>]*>[^<]*СТАРШЕЕ ПОКОЛЕНИЕ</text>)')
+_HEARTS = re.compile(r'(<path class="hr" transform="translate\([-\d.]+ [-\d.]+\)" d="[^"]*"/><text class="hx"[^>]*>!</text>)')
 _INTRO = ('<div class="introBox"><div class="introSigil">✥</div><h1>Хроники рода</h1>',
           '<div class="introBox"><div class="introSigil">✥</div><div class="nkick">UNEARTH THE TRUTH // ДЕЛО № 001</div>'
           '<h1>Хроники рода</h1>')
@@ -266,10 +300,26 @@ _INTRO_TAG = ('<button id="enter" type="button">',
               '<div class="ntag">В каждой семье есть <span>тёмная сторона.</span></div><button id="enter" type="button">')
 
 
+def _stamp(cls, word, cx, cy, angle):
+    """Печать на карточке: рамка в рамке и слово. Скрыта, пока карточку не выбрали (CSS показывает по .sel)."""
+    w = 14 + 10.4 * len(word)
+    return ('<g class="nst %s" transform="translate(%.1f %.1f) rotate(%s)"><g class="nsi">'
+            '<rect x="%.1f" y="-12" width="%.1f" height="24"/><rect x="%.1f" y="-9" width="%.1f" height="18"/>'
+            '<text x="0" y="4.6" textLength="%.1f" lengthAdjust="spacingAndGlyphs">%s</text></g></g>'
+            % (cls, cx, cy, angle, -w / 2, w, -w / 2 + 3, w - 6, w - 18, word))
+
+
 def _tab(match):
-    """Красный уголок на карточке (слева сверху, там пусто: аватар и значки — справа и ниже)."""
-    x, y = float(match.group(1)), float(match.group(2))
-    return match.group(0) + '<path class="nf" d="M%.1f %.1fh15l-15 15z"/>' % (x, y)
+    """Красный уголок на карточке (слева сверху, там пусто: аватар и значки — справа и ниже)
+    и две скрытые печати («УЧАСТНИК» и «ЖЕРТВА»): они поверх остального, в конце группы карточки."""
+    x, y, w, h = (float(match.group(i)) for i in (2, 3, 4, 5))
+    out = match.group(1) + '<path class="nf" d="M%.1f %.1fh15l-15 15z"/>' % (x, y)
+    if match.group(6):
+        cy = y + h - 20
+        out += (match.group(6)
+                + _stamp("nsp", "УЧАСТНИК", x + w - (14 + 10.4 * 8) / 2 - 12, cy, -7)
+                + _stamp("nsv", "ЖЕРТВА", x + w - (14 + 10.4 * 6) / 2 - 12, cy, 6))
+    return out
 
 
 def apply(page):
@@ -277,6 +327,10 @@ def apply(page):
     for old, new in _HELP:
         page = page.replace(old, new)
     page = _CARD.sub(_tab, page)
+    page = _LAMP.sub(r'<text class="gt lamp"\1', page, 1)            # моргает лампа над старшим поколением
+    if "gt lamp" not in page:                                         # нет «старшего»: первая подпись любого поколения
+        page = page.replace('<text class="gt"', '<text class="gt lamp"', 1)
+    page = _HEARTS.sub(r'<g class="hb">\1</g>', page)                # сердце с «!» в группе: его можно пульсировать
     page = page.replace(*_INTRO, 1).replace(*_INTRO_TAG, 1)
     page = page.replace('content="#11151b"', 'content="#111111"', 1)
     return page.replace("</head>", "<style>%s</style></head>" % CSS, 1)

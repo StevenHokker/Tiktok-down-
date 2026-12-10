@@ -74,5 +74,73 @@ class NoirTheme(unittest.TestCase):
         self.assertNotIn("nstamp", out)
 
 
+class NoirEffects(unittest.TestCase):
+    """Штамп, сбой плёнки, лампа и сердце жертвы: разметка на месте и анимации лёгкие для слабых телефонов."""
+
+    CARD = ('<g class="p" data-id="1" data-v="1"><rect class="card" x="10" y="20" width="243" height="112" rx="13"/>'
+            '<text class="nm">A</text><g class="rs"><rect x="18" y="108" width="227" height="18" rx="7"/>'
+            '<text x="130" y="121"></text></g></g>'
+            '<g class="p" data-id="2"><rect class="card" x="300" y="20" width="200" height="76" rx="13"/></g>')
+    PAGE2 = ('<html><head></head><body><div id="wrap"><svg>' + CARD +
+             '<text class="gt" x="1" y="2">II · ПОКОЛЕНИЕ</text><text class="gt" x="1" y="2">I · СТАРШЕЕ ПОКОЛЕНИЕ</text>'
+             '<g class="m" data-i="1"><path class="hr" transform="translate(5 6)" d="M0 0Z"/><text class="hx" x="5" y="6">!</text></g>'
+             '<g class="m"><path class="hr" transform="translate(9 9)" d="M0 0Z"/></g>'
+             '</svg></div></body></html>')
+
+    def test_stamps_are_added_only_where_the_card_has_a_rows_group(self):
+        out = noir.apply(self.PAGE2)
+        self.assertEqual(out.count('class="nst nsp"'), 1)
+        self.assertEqual(out.count('class="nst nsv"'), 1)
+        self.assertIn("УЧАСТНИК", out)
+        self.assertIn("ЖЕРТВА", out)
+        # печать лежит после строки «кем приходится» (поверх текста) и внутри группы карточки
+        self.assertLess(out.index('<g class="rs">'), out.index('class="nst nsp"'))
+        self.assertLess(out.index('class="nst nsv"'), out.index("</g></g><g class=\"p\" data-id=\"2\""))
+        self.assertIn('class="nf"', out)                       # красный уголок остался у обеих карточек
+        self.assertEqual(out.count('class="nf"'), 2)
+
+    def test_lamp_goes_to_first_older_generation_label_and_heart_is_wrapped(self):
+        out = noir.apply(self.PAGE2)
+        self.assertEqual(out.count("gt lamp"), 1)
+        self.assertIn('class="gt lamp" x="1" y="2">I · СТАРШЕЕ ПОКОЛЕНИЕ', out)
+        self.assertEqual(out.count('<g class="hb">'), 1)       # только сердце с «!»; обычное не трогаем
+        self.assertIn('<g class="hb"><path class="hr"', out)
+
+    def test_lamp_falls_back_to_first_label_without_older_generation(self):
+        page = '<html><head></head><body><svg><text class="gt" x="1" y="2">I · ПОКОЛЕНИЕ</text></svg></body></html>'
+        self.assertIn('class="gt lamp"', noir.apply(page))
+
+    def test_effects_animate_only_cheap_properties(self):
+        css = noir.CSS
+        names = ("nseal", "nglitch", "nghost", "nlamp", "nthrob")
+        for name in names:
+            m = re.search(r"@keyframes %s\{(.*?)\n" % name, css)
+            self.assertIsNotNone(m, name)
+            props = set(re.findall(r"([a-z-]+):", re.sub(r"[\d.]+%|\{", " ", m.group(1))))
+            self.assertLessEqual(props, {"opacity", "transform", "translate"}, name)
+        self.assertNotIn("text-shadow", css.split("четыре «поломки архива»")[1].split("@media(max-width")[0])
+
+    def test_effects_are_stopped_by_still_button_and_reduced_motion(self):
+        css = noir.CSS
+        self.assertIn("body.still #wrap :is(.lamp,.hb,.nsi)", css)
+        self.assertIn("body.still .info.open::after", css)
+        rm = css.split("@media(prefers-reduced-motion:reduce)")[1].split("}}")[0]
+        self.assertIn("html body .info::after", rm)             # *::after не попадает под «*», нужно отдельное правило
+
+    def test_heart_pulse_is_rare_and_lamp_is_slow(self):
+        css = noir.CSS
+        self.assertRegex(css, r"nthrob (3\.[6-9]|[4-9](\.\d)?)s ease-out infinite")   # удар не чаще раза в ~3.6 с
+        self.assertRegex(css, r"nlamp (\d{2})s")                                       # цикл лампы от 10 секунд
+
+    def test_old_info_slide_is_gone_and_default_theme_has_no_effects(self):
+        self.assertNotIn("nslide", noir.CSS)
+        import tree_site.page as page
+        with mock.patch.object(page, "get_theme", return_value=0):
+            out = page.build_page("t", "<svg></svg>", "", None, {})
+        for word in ("nseal", "nglitch", "nlamp", "nthrob"):
+            self.assertNotIn(word, out)
+
+
+
 if __name__ == "__main__":
     unittest.main()
