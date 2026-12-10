@@ -4,6 +4,7 @@ import unicodedata
 import json
 import os
 import asyncio
+import math
 import random
 from pathlib import Path
 from urllib.parse import urljoin
@@ -11,8 +12,9 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from telethon import events
-from internals.members_cache import get_chat_members
-from internals.randomizer import choice as no_repeat_choice, sample as randomizer_sample
+from telethon.extensions import html as tg_html
+from telethon.tl.types import MessageEntityBlockquote
+from internals.randomizer import choice as no_repeat_choice
 from administration.bot_logging import get_logger
 
 log = get_logger("court")
@@ -193,9 +195,7 @@ INNOCENT_VERDICTS = [
     "Суд долго колебался, но решил не портить хороший вечер ещё одним приговором.",
 ]
 
-
-def get_speeches(guilty, chat_id=0):
-    cases = [
+SPEECH_PAIRS = [
         (
             "Ваша честь, прошу приобщить к делу пакет. Внутри обнаружен другой пакет. Следствие считает, что перед нами преступная организация с чёткой иерархией.",
             "Протестую. Это обычный пакет. Второй пакет — его доверенное лицо. Прошу не криминализировать семейные отношения упаковки."
@@ -360,18 +360,591 @@ def get_speeches(guilty, chat_id=0):
          'Прошу приобщить к делу уведомление о том, что уведомления не было.'),
 ]
 
-    prosecutor, lawyer = no_repeat_choice("court.speeches", cases, chat_id)
+GENERAL_PROSECUTOR = [p for p, _ in SPEECH_PAIRS]
+GENERAL_LAWYER = [l for _, l in SPEECH_PAIRS]
 
+# Реплики с подстановкой названия и номера статьи: всегда «про эту статью».
+PROSECUTOR_TEMPLATES = [
+    "Деяние подсудимого образует состав «{title}» по статье {number}. Состав, правда, ещё ищут, но он обязательно найдётся.",
+    "Статья {number} УК РФ — «{title}». Подсудимый об этой статье не слышал. Это, как известно, от ответственности не освобождает.",
+    "Обвинение настаивает: «{title}» — это не случайность, а образ жизни подсудимого.",
+    "Прошу суд обратить внимание на статью {number}. Она написана так, будто законодатель знал подсудимого лично.",
+    "Следствие установило признаки состава «{title}». Признаки были замечены в основном по лицу подсудимого.",
+    "Ваша честь, по статье {number} дело очевидное. Мне даже не пришлось готовиться, и это заметно.",
+    "Квалификация простая: «{title}». Сложнее было найти подсудимого, но он, как оказалось, сам пришёл.",
+    "Если «{title}» — не про подсудимого, то я не знаю, про кого вообще писали статью {number}.",
+]
+
+LAWYER_TEMPLATES = [
+    "Ваша честь, «{title}» требует умысла. У моего подзащитного в лучшем случае был завтрак.",
+    "Статья {number} подразумевает наличие состава. Обвинение принесло только настроение.",
+    "Мой подзащитный впервые слышит о статье {number}. Он и Конституцию-то не открывал, так что тут всё честно.",
+    "Протестую против формулировки «{title}». Она слишком серьёзно звучит для того, что произошло на самом деле.",
+    "Обвинение произносит «{title}» с такой уверенностью, будто за каждое произнесение платят. Прошу проверить.",
+    "Статья {number} не предусматривает ответственности за невыгодное выражение лица, а других улик нет.",
+    "Моему подзащитному вменяют «{title}», а доказательств — на одно «ну вы же понимаете».",
+    "Защита просит признать, что состава «{title}» нет, а есть только прокурор в приподнятом настроении.",
+]
+
+# Тематические реплики по главам УК РФ: (прокурор, адвокат).
+THEMED = {
+    "life": (
+        [
+            "Обвинение считает, что подсудимый проявил исключительную решимость, особенно там, где решимость вообще не требовалась.",
+            "Заключение экспертов занимает тридцать страниц. Подсудимый, по данным следствия, прочитал только заголовок.",
+            "Мотив был, возможность была, не было только желания подсудимого об этом разговаривать. Это и есть признание.",
+            "Следствие восстановило последовательность событий. Подсудимый установил только, что это был не он.",
+        ],
+        [
+            "Прошу суд не путать характер моего подзащитного с обстоятельствами дела. Характер непростой, но дело-то другое.",
+            "Обвинение построило версию на предположениях. Строили быстро, без проекта, поэтому и перекосило.",
+            "Мой подзащитный в тот момент находился в другом месте. Какое именно — он пока не вспомнил, но оно точно было другим.",
+            "Экспертиза провела восемь исследований и пришла к выводу, что нужна ещё одна экспертиза.",
+        ],
+    ),
+    "freedom": (
+        [
+            "Подсудимый ограничил чужую свободу ровно настолько, насколько позволяла его фантазия. Фантазия оказалась обширной.",
+            "Сказанное подсудимым вслух зафиксировано, а несказанное, но подразумеваемое — приобщено отдельным томом.",
+            "Права потерпевшего были нарушены регулярно и с душой.",
+            "Подсудимый действовал открыто, уверенно и без согласования. Это отягчает.",
+        ],
+        [
+            "Моего подзащитного обвиняют в том, что он что-то сказал. Прошу показать, где сказано, что говорить запрещено.",
+            "Свобода слова закреплена Конституцией, а прокурор только что процитировал полстатьи вслух, не заплатив.",
+            "Заведомая ложность требует знать, что правда. Мой подзащитный до сих пор уточняет.",
+            "Если каждое слово считать преступлением, чат придётся закрыть навсегда, а суд — перевести на жесты.",
+        ],
+    ),
+    "property": (
+        [
+            "Имущество потерпевшего исчезло, а подсудимый появился. Такие совпадения в природе не встречаются.",
+            "Подсудимый заявил, что просто взял подержать. Подержал, по данным следствия, до конца квартала.",
+            "Обвинение считает, что слово «одолжил» без согласия владельца понимается буквально: одолжил у судьбы.",
+            "Вещественные доказательства подтверждают: вещь была чужая, а подсудимый — рядом.",
+        ],
+        [
+            "Мой подзащитный нашёл вещь. Нашёл, взял, пользуется. Прошу не путать находку с зарплатой в натуральной форме.",
+            "Вещь лежала без присмотра. Это не соблазн, это приглашение.",
+            "Прокурор утверждает, что вещь чужая. А у самой вещи спросили?",
+            "Умысла не было. Была только очень убедительная ситуация.",
+        ],
+    ),
+    "economy": (
+        [
+            "Подсудимый вёл дела с размахом, но без документов. Размах, к сожалению, оказался подсудным.",
+            "Налоговая отчётность подсудимого напоминает роман: много героев, непонятный сюжет и открытый финал.",
+            "Банковские операции подсудимого настолько запутаны, что следствие признало их произведением искусства. Но уголовным.",
+            "Доходы подсудимого неизвестны даже ему самому. Это самое подозрительное.",
+        ],
+        [
+            "Мой подзащитный не уклонялся от налогов. Он просто искренне надеялся, что про него забыли.",
+            "Бухгалтерия — это не преступление, а образ мышления. Грустный, но законный.",
+            "Обвинение путает коммерческий риск с умыслом. Это частая ошибка тех, кто ни разу не рисковал.",
+            "Если непонимание налогового кодекса считать преступлением, судить придётся всех присутствующих, включая суд.",
+        ],
+    ),
+    "public": (
+        [
+            "Подсудимый создал угрозу общественной безопасности. Угроза, по словам свидетелей, выглядела растерянно, но настойчиво.",
+            "Общественный порядок был нарушен в самый неподходящий момент: во время общественного порядка.",
+            "Подсудимый вёл себя вызывающе. Он вызвал и обвинение, и свидетелей, и вот этот суд.",
+            "Подсудимый действовал с особой дерзостью: без плана, без причины и при свидетелях.",
+        ],
+        [
+            "Мой подзащитный не нарушал общественный порядок. Он просто находился в нём громче остальных.",
+            "Свидетели путаются в показаниях, а один вообще заявил, что пришёл за кофе.",
+            "Общественная опасность подсудимого сильно преувеличена. Он и для себя-то не опасен, судя по результатам.",
+            "Прошу не путать эмоциональный разговор с массовыми беспорядками. Это разные классы.",
+        ],
+    ),
+    "drugs": (
+        [
+            "Вещество обнаружено, подсудимый тоже. Следствие склонно считать это связанным.",
+            "Подсудимый утверждает, что это «просто такое». Экспертиза установила, что такое «просто такое» значится в списках.",
+            "Обвинение не исключает, что подсудимый принял это за обычную пряность. Такие пряности в магазинах не продаются.",
+            "Подсудимый хранил вещество с трепетом, но без разрешения. Трепет суд учтёт, разрешение — нет.",
+        ],
+        [
+            "Мой подзащитный нашёл этот пакет. Прошу учесть: он находит всё подряд, включая неприятности.",
+            "Происхождение вещества неизвестно. Мой подзащитный в этом смысле такой же загадочный.",
+            "Экспертиза установила, что вещество похоже на то, о чём говорит прокурор. Похоже, но не равно.",
+            "Прошу прекратить дело: следствие не доказало, что подсудимый вообще знает, как это называется.",
+        ],
+    ),
+    "traffic": (
+        [
+            "Подсудимый управлял транспортным средством с лёгкостью, достойной лучшего применения.",
+            "Дорожный знак стоял на видном месте. Подсудимый смотрел в другое место, более интересное.",
+            "Скорость, с которой ехал подсудимый, не предусмотрена даже мечтами автопроизводителя.",
+            "Подсудимый перестраивался так уверенно, будто ехал по взлётной полосе.",
+        ],
+        [
+            "Дорога была скользкой, знаки нечитаемыми, прокурор пешеходом. Всё против моего подзащитного.",
+            "Мой подзащитный ехал строго по навигатору. А навигатор, как известно, сам себе юрисдикция.",
+            "Знак стоял так, что заметить его можно было только заранее зная, где он стоит.",
+            "Ограничение скорости — это рекомендация. Прошу не лишать человека права рекомендаций.",
+        ],
+    ),
+    "cyber": (
+        [
+            "Подсудимый получил доступ к чужой информации, а информация, как выяснилось, к нему не просилась.",
+            "Подсудимый вводил пароли с уверенностью, которая явно ему не принадлежала.",
+            "Следствие установило: «123456» не был паролем подсудимого. Подсудимый просто догадался первым.",
+            "Программа подсудимого работала быстро и без приглашения.",
+        ],
+        [
+            "Мой подзащитный нажал на ссылку, потому что она обещала приз. Приз так и не пришёл, а суд пришёл.",
+            "Доступ был открыт. Никакого взлома: подзащитный просто вошёл, как в магазин, где забыли закрыть.",
+            "Прошу учесть, что мой подзащитный не отличает компьютер от тостера. Тостер тоже следовало бы проверить.",
+            "Обвинение не может объяснить, что такое IP-адрес, но уверено, что он принадлежит подсудимому.",
+        ],
+    ),
+    "power": (
+        [
+            "Подсудимый злоупотребил должностными полномочиями, а затем, судя по всему, и самой должностью.",
+            "Документы оформлены безупречно, чего не скажешь о намерениях подсудимого.",
+            "Подсудимый действовал в интересах, но не обязательно общественных.",
+            "Обвинение уверено: если бы не подсудимый, всё бы работало. Скорее всего.",
+        ],
+        [
+            "Мой подзащитный действовал строго в рамках должностной инструкции. Просто рамок оказалось несколько.",
+            "Любое решение чиновника можно истолковать как злоупотребление. В том числе решение ничего не решать.",
+            "Подпись на документе ставил не мой подзащитный. Он только одолжил ручку.",
+            "Если за каждую неудачную резолюцию сажать, власть опустеет, а суд переполнится.",
+        ],
+    ),
+    "justice": (
+        [
+            "Подсудимый ввёл следствие в заблуждение, и следствие до сих пор там живёт.",
+            "Показания подсудимого менялись столько раз, что следствие потеряло счёт и покой.",
+            "Ложь подсудимого была уверенной, последовательной и совершенно неубедительной.",
+            "Обвинение утверждает: подсудимый путал следствие так искренне, что в итоге запутался сам.",
+        ],
+        [
+            "Мой подзащитный не лгал, он дополнял реальность. Разница тонкая, но существенная.",
+            "Свидетель не помнит ни даты, ни места, ни лица, но уверен в виновности. Это называется вера.",
+            "Показания менялись, потому что менялись вопросы. И следователи.",
+            "Прошу не считать оговорку ложью. Мой подзащитный нервничал, а в таком состоянии он и правду выговаривает с трудом.",
+        ],
+    ),
+    "order": (
+        [
+            "Подсудимый высказал мнение о представителе власти. Мнение оказалось вслух.",
+            "Документ подсудимого выглядит убедительно. Примерно как деньги из «Монополии».",
+            "Подсудимый пересёк границу, которая этого не заметила. Теперь замечает.",
+            "Подсудимый сказал представителю власти то, о чём подумали все, но вслух решился только он.",
+        ],
+        [
+            "Мой подзащитный сказал это в сердцах, а сердце, как известно, юрисдикции суда не подлежит.",
+            "Справка была настоящая по ощущениям. Печать — по случаю, но намерения самые честные.",
+            "Прошу отнестись к словам подсудимого как к погодному явлению. Было и прошло.",
+            "Мой подзащитный был уверен, что документ действителен. Он сам его проверял, и проверка прошла.",
+        ],
+    ),
+}
+
+
+def article_group(number):
+    """Тематическая группа реплик по номеру статьи (None — только общие)."""
+    try:
+        n = math.floor(float(number))
+    except (TypeError, ValueError):
+        return None
+
+    ranges = [
+        (105, 125, "life"),
+        (126, 128, "freedom"),
+        (136, 149, "freedom"),
+        (158, 168, "property"),
+        (169, 204, "economy"),
+        (205, 227, "public"),
+        (228, 234, "drugs"),
+        (263, 271, "traffic"),
+        (272, 274, "cyber"),
+        (275, 293, "power"),
+        (294, 318, "justice"),
+        (319, 330, "order"),
+    ]
+    for low, high, name in ranges:
+        if low <= n <= high:
+            return name
+    return None
+
+
+def short_title(title, limit=140):
+    title = " ".join(str(title).split())
+    return title if len(title) <= limit else title[: limit - 1].rstrip() + "…"
+
+
+def pick_lines(number, title, chat_id=0):
+    """Две реплики прокурора и две адвоката под конкретную статью.
+
+    Первая реплика — шаблон с названием статьи, вторая — тематическая
+    (по главе УК РФ) или общая.
+    """
+    group = article_group(number)
+    themed_p, themed_l = THEMED.get(group, ([], []))
+    title = short_title(title)
+
+    def one_side(side, templates, themed, general):
+        first = no_repeat_choice(
+            f"court.templates.{side}", templates, chat_id
+        ).format(title=title, number=number)
+
+        if themed and random.random() < 0.6:
+            second = no_repeat_choice(
+                f"court.themed.{group}.{side}", themed, chat_id
+            )
+        else:
+            second = no_repeat_choice(
+                f"court.general.{side}", general, chat_id
+            )
+
+        return [first, second]
+
+    prosecutor = one_side("prosecutor", PROSECUTOR_TEMPLATES, themed_p, GENERAL_PROSECUTOR)
+    lawyer = one_side("lawyer", LAWYER_TEMPLATES, themed_l, GENERAL_LAWYER)
+    return prosecutor, lawyer
+
+
+def pick_verdict(guilty, chat_id=0):
     if guilty:
-        verdict = "🔴 <b>ВИНОВЕН.</b> " + no_repeat_choice(
-            "court.verdict.guilty", GUILTY_VERDICTS, chat_id
-        )
-    else:
-        verdict = "🟢 <b>ОПРАВДАН.</b> " + no_repeat_choice(
-            "court.verdict.innocent", INNOCENT_VERDICTS, chat_id
-        )
+        return no_repeat_choice("court.verdict.guilty", GUILTY_VERDICTS, chat_id)
+    return no_repeat_choice("court.verdict.innocent", INNOCENT_VERDICTS, chat_id)
 
-    return prosecutor, lawyer, verdict
+
+# ───────────── Наказание по санкции статьи ─────────────
+
+_NUM = {}
+
+
+def _fill_numbers():
+    groups = {
+        1: "один одного одной одну",
+        2: "два две двух",
+        3: "три трех",
+        4: "четыре четырех",
+        5: "пять пяти",
+        6: "шесть шести",
+        7: "семь семи",
+        8: "восемь восьми",
+        9: "девять девяти",
+        10: "десять десяти",
+        11: "одиннадцать одиннадцати",
+        12: "двенадцать двенадцати",
+        13: "тринадцать тринадцати",
+        14: "четырнадцать четырнадцати",
+        15: "пятнадцать пятнадцати",
+        16: "шестнадцать шестнадцати",
+        17: "семнадцать семнадцати",
+        18: "восемнадцать восемнадцати",
+        19: "девятнадцать девятнадцати",
+        20: "двадцать двадцати",
+        30: "тридцать тридцати",
+        40: "сорок сорока",
+        50: "пятьдесят пятидесяти",
+        60: "шестьдесят шестидесяти",
+        70: "семьдесят семидесяти",
+        80: "восемьдесят восьмидесяти",
+        90: "девяносто девяноста",
+        100: "сто ста",
+        200: "двести двухсот",
+        300: "триста трехсот",
+        400: "четыреста четырехсот",
+        500: "пятьсот пятисот",
+        600: "шестьсот шестисот",
+        700: "семьсот семисот",
+        800: "восемьсот восьмисот",
+        900: "девятьсот девятисот",
+    }
+    for value, words in groups.items():
+        for word in words.split():
+            _NUM[word] = value
+
+
+_fill_numbers()
+
+
+def words_to_int(text):
+    tokens = re.findall(r"\d+|[а-я]+", text.lower().replace("ё", "е"))
+    total = current = 0
+    found = False
+
+    for token in tokens:
+        if token.isdigit():
+            current += int(token)
+            found = True
+        elif token in _NUM:
+            current += _NUM[token]
+            found = True
+        elif token in ("тысяча", "тысячи", "тысяч"):
+            total += (current or 1) * 1000
+            current = 0
+            found = True
+        elif token in ("миллион", "миллиона", "миллионов"):
+            total += (current or 1) * 1_000_000
+            current = 0
+            found = True
+
+    return total + current if found else None
+
+
+def _unit_multiplier(text):
+    if re.search(r"\b(?:лет|года|год)\b", text):
+        return 12
+    if re.search(r"месяц|час|рубл", text):
+        return 1
+    return None
+
+
+def _parse_range(span):
+    span = " ".join(span.lower().replace("ё", "е").split())
+    match = re.match(r"(?:от\s+(?P<lo>.+?)\s+)?до\s+(?P<hi>.+)$", span)
+
+    if not match:
+        return None
+
+    hi_text, lo_text = match.group("hi"), match.group("lo")
+    mult = _unit_multiplier(hi_text)
+    hi = words_to_int(hi_text)
+
+    if mult is None or hi is None:
+        return None
+
+    hi *= mult
+    lo = None
+
+    if lo_text:
+        lo = words_to_int(lo_text)
+        if lo is not None:
+            lo *= _unit_multiplier(lo_text) or mult
+
+    return lo, hi
+
+
+_STOP = r"(?!\bили\b|\bлибо\b|\bи\b|\bс\b|\bсо\b)"
+_SPAN = rf"(?P<span>(?:{_STOP}[^,;])+)"
+
+_KINDS = [
+    ("fine", re.compile(rf"штраф\w*\s+в\s+размере\s+(?:(?!размер|\bили\b|\bлибо\b|\bс\b|\bсо\b)[^,;])+", re.I)),
+    ("compulsory", re.compile(rf"обязательн\w+\s+работ\w*\s+на\s+срок\s+{_SPAN}", re.I)),
+    ("corrective", re.compile(rf"исправительн\w+\s+работ\w*\s+на\s+срок\s+{_SPAN}", re.I)),
+    ("restriction", re.compile(rf"ограничени\w+\s+свободы\s+на\s+срок\s+{_SPAN}", re.I)),
+    ("forced", re.compile(rf"принудительн\w+\s+работ\w*\s+на\s+срок\s+{_SPAN}", re.I)),
+    ("arrest", re.compile(rf"арест\w*\s+на\s+срок\s+{_SPAN}", re.I)),
+    ("prison", re.compile(rf"лишени\w+\s+свободы\s+на\s+срок\s+{_SPAN}", re.I)),
+]
+
+_LIFE = re.compile(r"пожизненн\w+\s+лишени\w+\s+свободы", re.I)
+_MIN = {"fine": 5000, "compulsory": 60, "corrective": 2,
+        "restriction": 2, "forced": 2, "arrest": 1, "prison": 2}
+
+
+def extract_clauses(page_text, number):
+    """Из текста страницы берёт санкции («наказывается …») нужной статьи."""
+    text = " ".join(page_text.replace("\xa0", " ").split())
+    head = re.search(rf"Статья\s+{re.escape(str(number))}\.", text)
+    start = head.start() if head else 0
+    text = text[start:]
+    nxt = re.search(r"Статья\s+\d+(?:\.\d+)?\.\s", text[10:])
+    if nxt:
+        text = text[: nxt.start() + 10]
+
+    return [
+        m.group(1).strip()
+        for m in re.finditer(r"наказывается\s+(.*?)(?:\.(?:\s|$))", text, re.I | re.S)
+    ]
+
+
+def parse_clause(clause):
+    """Все основные виды наказания в одной части статьи."""
+    clause = clause.replace("ё", "е")
+    options = []
+
+    for kind, pattern in _KINDS:
+        for match in pattern.finditer(clause):
+            before = clause[: match.start()]
+
+            if re.search(r"(?:^|\s)со?\s+$", before):
+                continue  # дополнительное наказание («со штрафом», «с ограничением…»)
+
+            if kind == "prison" and re.search(r"пожизненн\w+\s+$", before, re.I):
+                continue
+
+            span = match.group(0)
+            if kind == "fine":
+                span = span.split("размере", 1)[1]
+                if "рубл" not in span:
+                    continue
+
+            rng = _parse_range(span if kind == "fine" else match.group("span"))
+            if not rng:
+                continue
+
+            lo, hi = rng
+            lo = min(_MIN[kind], hi) if lo is None else lo
+            if lo > hi:
+                lo, hi = hi, lo
+            options.append({"kind": kind, "lo": lo, "hi": hi})
+
+    if _LIFE.search(clause):
+        options.append({"kind": "life"})
+
+    return options
+
+
+def _plural(n, one, few, many):
+    n = abs(n) % 100
+    if 11 <= n <= 14:
+        return many
+    n %= 10
+    if n == 1:
+        return one
+    if 2 <= n <= 4:
+        return few
+    return many
+
+
+def _duration(months):
+    years, rest = divmod(months, 12)
+    parts = []
+    if years:
+        parts.append(f"{years} {_plural(years, 'год', 'года', 'лет')}")
+    if rest:
+        parts.append(f"{rest} мес.")
+    return " ".join(parts) or "1 мес."
+
+
+def roll_punishment(clauses):
+    """Случайная часть статьи → случайный вид наказания → случайная мера."""
+    parsed = [opts for opts in (parse_clause(c) for c in clauses) if opts]
+
+    if not parsed:
+        return None
+
+    option = random.choice(random.choice(parsed))
+    kind = option["kind"]
+
+    if kind == "life":
+        return "⛓ Пожизненное лишение свободы"
+
+    lo, hi = option["lo"], option["hi"]
+
+    if kind == "fine":
+        step = 1000 if hi >= 1000 else 1
+        low = max(1, math.ceil(lo / step))
+        high = max(low, hi // step)
+        value = random.randint(low, high) * step
+        return f"💰 Штраф {value:,} ₽".replace(",", " ")
+
+    if kind == "compulsory":
+        step = 10 if hi >= 10 else 1
+        low = max(1, math.ceil(lo / step))
+        high = max(low, hi // step)
+        return f"🛠 Обязательные работы — {random.randint(low, high) * step} ч."
+
+    value = random.randint(lo, hi)
+    labels = {
+        "corrective": "🛠 Исправительные работы",
+        "restriction": "🚧 Ограничение свободы",
+        "forced": "⛏ Принудительные работы",
+        "arrest": "🚔 Арест",
+        "prison": "⛓ Лишение свободы",
+    }
+    return f"{labels[kind]} — {_duration(value)}"
+
+
+def load_clauses(article):
+    """Санкции статьи из кэша; при первом обращении скачивает страницу."""
+    number = article["number"]
+    data = load_cache()
+
+    if number in data["texts"]:
+        return data["texts"][number]
+
+    soup = get_soup(article["url"])
+    clauses = extract_clauses(soup.get_text(" ", strip=True), number)
+
+    data = load_cache()
+    data["texts"][number] = clauses
+    save_cache(data)
+    return clauses
+
+
+# ───────────── Оформление и голосование ─────────────
+
+LINE = "━━━━━━━━━━━━━━━━━━━━"
+VOTE_SECONDS = 60
+GUILTY_EMOJI = "👍"
+INNOCENT_EMOJI = "👎"
+
+
+def utf16_len(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def with_collapsed_quote(head, body, tail=""):
+    """Шапка видна сразу, середина — в сворачиваемой цитате, подвал после неё."""
+    head_text, head_entities = tg_html.parse(head)
+    body_text, body_entities = tg_html.parse(body)
+    start = utf16_len(head_text + "\n")
+
+    for entity in body_entities:
+        entity.offset += start
+
+    quote = MessageEntityBlockquote(
+        offset=start, length=utf16_len(body_text), collapsed=True
+    )
+
+    text = head_text + "\n" + body_text
+    entities = head_entities + [quote] + body_entities
+
+    if tail:
+        tail_text, tail_entities = tg_html.parse(tail)
+        tail_start = utf16_len(text + "\n\n")
+        for entity in tail_entities:
+            entity.offset += tail_start
+        text += "\n\n" + tail_text
+        entities += tail_entities
+
+    entities.sort(key=lambda e: e.offset)
+    return text, entities
+
+
+async def count_votes(client, chat_id, message_id):
+    """Считает реакции 👍 (виновен) и 👎 (оправдан) под карточкой."""
+    guilty = innocent = 0
+
+    try:
+        message = await client.get_messages(chat_id, ids=message_id)
+        reactions = getattr(message, "reactions", None)
+
+        for item in getattr(reactions, "results", None) or []:
+            emoji = getattr(item.reaction, "emoticon", "") or ""
+            emoji = emoji.replace("\ufe0f", "")
+
+            if emoji == GUILTY_EMOJI:
+                guilty += item.count
+            elif emoji == INNOCENT_EMOJI:
+                innocent += item.count
+    except Exception:
+        log.warning("Не удалось посчитать голоса", exc_info=True)
+
+    return guilty, innocent
+
+
+def decide(guilty_votes, innocent_votes):
+    """(виновен?, пояснение к голосованию)"""
+    if guilty_votes + innocent_votes == 0:
+        return random.choice([True, False]), "Голосов нет — суд решил сам."
+
+    if guilty_votes == innocent_votes:
+        return random.choice([True, False]), "Голоса разделились поровну — суд решил сам."
+
+    return guilty_votes > innocent_votes, ""
+
+
 def register_court(client):
 
     @client.on(events.NewMessage(
@@ -412,29 +985,19 @@ def register_court(client):
                 await event.client.send_human_message(event.chat_id, "❌ Не удалось определить подсудимого.")
                 return
 
-            participants = await get_chat_members(client, event.chat_id)
-
-            participants = [
-                p for p in participants
-                if not p.bot
-                and not p.deleted
-                and p.id != accused.id
-            ]
-
-            if len(participants) < 2:
-                await event.client.send_human_message(event.chat_id, "⚖️ Недостаточно участников для суда.")
-                return
-
-            prosecutor_user, lawyer_user = randomizer_sample("court.participants", participants, 2, event.chat_id)
-
             def load_case():
                 data = load_catalog()
-                return random_article(data, event.chat_id)
+                article = random_article(data, event.chat_id)
 
-            article = await asyncio.to_thread(load_case)
+                try:
+                    clauses = load_clauses(article)
+                except Exception:
+                    log.warning("Санкции статьи %s не загружены", article["number"], exc_info=True)
+                    clauses = []
 
-            guilty = random.choice([True, False])
-            prosecutor, lawyer, verdict = get_speeches(guilty, event.chat_id)
+                return article, clauses
+
+            article, clauses = await asyncio.to_thread(load_case)
 
             title = re.sub(
                 r"^Статья\s+\d+(?:\.\d+)?\s*УК РФ[. ]*",
@@ -451,20 +1014,94 @@ def register_court(client):
                 flags=re.I
             )
 
-            result = (
-                "⚖️ <b>СУД ЧАТА</b>\n"
-                f"👤 {mention(accused)} · ст. {article['number']}\n"
-                f"<i>{html.escape(title)}</i>\n\n"
-                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor)}\n\n"
-                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer)}\n\n"
-                f"{verdict}"
+            number = article["number"]
+            prosecutor, lawyer = pick_lines(number, title, event.chat_id)
+
+            head = "\n".join([
+                "⚖️ <b>СУД ЧАТА</b>",
+                LINE,
+                "",
+                f"📁 <b>ДЕЛО № {random.randint(1, 9999):04d}/СУД</b>",
+                "",
+                "<b>ПОДСУДИМЫЙ</b>",
+                f"👤 {mention(accused)}",
+                "",
+                "🔴 <b>ОБВИНЕНИЕ</b>",
+                f"ст. {html.escape(number)} УК РФ — {html.escape(short_title(title))}",
+                "",
+                LINE,
+            ])
+
+            body = "\n\n".join([
+                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor[0])}",
+                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer[0])}",
+                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor[1])}",
+                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer[1])}",
+            ])
+
+            vote_tail = (
+                f"{LINE}\n"
+                "🗳 <b>ГОЛОСОВАНИЕ ЧАТА</b>\n"
+                f"{GUILTY_EMOJI} — виновен · {INNOCENT_EMOJI} — оправдан\n"
+                f"⏳ Приговор через {VOTE_SECONDS} сек."
             )
-            await event.client.send_human_message(event.chat_id,
-                result,
-                parse_mode="html",
+
+            text, entities = with_collapsed_quote(head, body, vote_tail)
+            sent = await event.client.send_human_message(
+                event.chat_id,
+                text,
+                formatting_entities=entities,
                 link_preview=False,
                 reply_to=reply_target
             )
+
+            if sent is None:
+                return
+
+            await asyncio.sleep(VOTE_SECONDS)
+
+            guilty_votes, innocent_votes = await count_votes(
+                client, event.chat_id, sent.id
+            )
+            guilty, note = decide(guilty_votes, innocent_votes)
+            phrase = html.escape(pick_verdict(guilty, event.chat_id))
+
+            lines = [LINE,
+                     f"🗳 <b>ГОЛОСА ЧАТА:</b> {GUILTY_EMOJI} {guilty_votes} · "
+                     f"{INNOCENT_EMOJI} {innocent_votes}"]
+            if note:
+                lines.append(f"<i>{note}</i>")
+
+            if guilty:
+                lines.append(f"🔴 <b>ВИНОВЕН.</b> {phrase}")
+                punishment = roll_punishment(clauses)
+                if punishment:
+                    lines.append(f"⚖️ <b>НАКАЗАНИЕ:</b> {punishment}")
+            else:
+                lines.append(f"🟢 <b>ОПРАВДАН.</b> {phrase}")
+
+            final_text, final_entities = with_collapsed_quote(
+                head, body, "\n".join(lines)
+            )
+
+            try:
+                await client.edit_message(
+                    event.chat_id,
+                    sent.id,
+                    text=final_text,
+                    formatting_entities=final_entities,
+                    link_preview=False,
+                )
+            except Exception:
+                log.warning("Не удалось отредактировать карточку, шлю приговор новым сообщением", exc_info=True)
+                verdict_text, verdict_entities = tg_html.parse("\n".join(lines[1:]))
+                await event.client.send_human_message(
+                    event.chat_id,
+                    verdict_text,
+                    formatting_entities=verdict_entities,
+                    link_preview=False,
+                    reply_to=sent.id
+                )
 
         except Exception as error:
             log.exception("Ошибка /суд")
