@@ -128,8 +128,9 @@ function badge(id,text,cat){var g=CARD[id],b=g&&g.querySelector('.rs');if(!b)ret
   fitText(b.querySelector('text'),text,+b.querySelector('rect').getAttribute('width')-8);
   var m=g.querySelector('.mta');if(m&&hasFocus)fitMeta(m,metaFor(id,'',gen(id)),ROOM[id]);}
 function nameRole(L,id,cat){return L[id]||(cat==='b'?'кровный родственник':'родня по браку');}
-function filterBar(on){var f=$('flt');f.classList.toggle('on',on);document.body.classList.toggle('flton',on);
-  if(on){var t=$('top').getBoundingClientRect();f.style.top=(t.bottom+6)+'px';}}
+function posFlt(){var f=$('flt');if(!f.classList.contains('on'))return;var t=$('top').getBoundingClientRect();f.style.top=(t.bottom+6)+'px';}
+function filterBar(on){var f=$('flt');f.classList.toggle('on',on);document.body.classList.toggle('flton',on);if(on)posFlt();}
+if(window.ResizeObserver)try{new ResizeObserver(posFlt).observe($('top'));}catch(e){}
 /* F — выбранный человек (null: вернуть всех); keep — кого не скрывать (цепочка связи) */
 function draw(F,keep){
   clearTags();tagFor=F;filterBar(!!F&&!keep);
@@ -153,6 +154,9 @@ document.querySelectorAll('#flt button').forEach(function(btn){btn.onclick=funct
 /* ── досье человека ── */
 var pan=$('info'),bn=$('bn'),linkFrom=null,lastId=null,narrow=window.matchMedia?window.matchMedia('(max-width:700px)'):{matches:false};
 function dock(){document.documentElement.style.setProperty('--ph',(pan.classList.contains('open')&&narrow.matches?pan.offsetHeight+16:0)+'px');}
+/* полностью развёрнутое досье закрывает правую панель и миникарту: на это время они плавно гаснут (стили в body.dos) */
+function dosSync(){document.body.classList.toggle('dos',pan.classList.contains('open')&&!pan.classList.contains('mini'));}
+if(window.MutationObserver)new MutationObserver(dosSync).observe(pan,{attributes:true,attributeFilter:['class']});
 function setOpen(on){pan.classList.toggle('open',on);document.body.classList.toggle('sel',on);dock();}
 function applyGender(){svg.querySelectorAll('.p').forEach(function(g){g.setAttribute('data-g',gen(g.getAttribute('data-id')));});}
 var META0={},RL0={},ROOM={};
@@ -295,7 +299,7 @@ function onSel(){
 new MutationObserver(onSel).observe(svg,{attributes:true,attributeFilter:['class'],subtree:true});
 bn.onclick=cancelLink;
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){cancelLink();}});
-if(window.addEventListener)window.addEventListener('resize',function(){dock();filterBar($('flt').classList.contains('on'));});
+if(window.addEventListener)window.addEventListener('resize',function(){dock();measure();filterBar($('flt').classList.contains('on'));});
 /* ── поиск ── */
 var qi=$('q'),res=$('res');
 function runSearch(pick){res.innerHTML='';var v=qi.value.trim().toLowerCase();if(!v)return;
@@ -303,11 +307,12 @@ function runSearch(pick){res.innerHTML='';var v=qi.value.trim().toLowerCase();if
   if(!f.length){res.appendChild(el('div','it mu','Никого не нашли'));return;}
   if(pick){res.innerHTML='';qi.value='';qi.blur();go(f[0]);return;}
   var MY=meRoles();
-  f.forEach(function(i){var d=el('div','it'+(VIC[i]?' bad':''),NM[i]);var lb=MY[i]||RL[i];if(lb){d.appendChild(el('small',null,' · '+(MY[i]?'вам: ':'')+lb));}
+  f.forEach(function(i){var d=el('div','it'+(VIC[i]?' bad':''),NM[i]);var lb=MY[i]||RL[i];if(lb){d.appendChild(el('small',null,(MY[i]?'вам: ':'')+lb));}
     d.onclick=function(){res.innerHTML='';qi.value='';go(i);};res.appendChild(d);});}
 qi.oninput=function(){runSearch(false);};
 qi.onkeydown=function(e){if(e.key==='Enter')runSearch(true);};
 document.addEventListener('click',function(e){if(!e.target.closest('#sb'))res.innerHTML='';});
+if(window.MutationObserver)new MutationObserver(function(){document.body.classList.toggle('srch',!!res.firstChild);}).observe(res,{childList:true});
 /* ── шапка, подвал, легенда ── */
 function pl(n,f){var a=n%100,b=n%10;return n+' '+(a>10&&a<20?f[2]:b===1?f[0]:b>1&&b<5?f[1]:f[2]);}
 $('brandSub').textContent=META.title||'Семейное древо';
@@ -315,11 +320,13 @@ $('foot').textContent='родословная · '+pl(META.gens,['поколен
 (function(){var lg=$('legend'),L=META.legend||[];
   [['solid','','Родство'],['heart','pink','Брак'],['dashed','dashed','Усыновление'],['broken','dot','Прежняя связь'],['warn','red','Кровосмесительный брак']].forEach(function(o){
     if(L.indexOf(o[0])<0)return;var k=el('span','key');k.appendChild(el('i','sample '+o[1]));k.appendChild(document.createTextNode(o[2]));lg.appendChild(k);});})();
+function measure(){var r=document.documentElement.style;r.setProperty('--lgh',$('legend').offsetHeight+'px');r.setProperty('--tlh',($('tlBar').offsetHeight||60)+'px');}
+if(window.ResizeObserver)try{var mro=new ResizeObserver(measure);mro.observe($('legend'));mro.observe($('tlBar'));}catch(e){}
+measure();
 /* ── режимы, масштаб, поколения ── */
 var hlp=$('help');
 function sheet(s,on){s.classList.toggle('open',on);}
-$('reset').onclick=function(){cancelLink();api.reset();};
-$('zin').onclick=function(){api.zoom(1/1.4);};$('zout').onclick=function(){api.zoom(1.4);};$('home').onclick=function(){api.reset();};
+$('zin').onclick=function(){api.zoom(1/1.4);};$('zout').onclick=function(){api.zoom(1.4);};$('home').onclick=function(){cancelLink();api.reset();};
 var home=HV.split(' ').map(Number);
 function generation(dir){var rows={};svg.querySelectorAll('.p:not(.gone)>.card').forEach(function(c){var y=Math.round(+c.getAttribute('y'));(rows[y]=rows[y]||[]).push(+c.getAttribute('x')+c.getAttribute('width')/2);});
   var v=api.box(),mid=v[1]+v[3]/2,mx=v[0]+v[2]/2,ys=Object.keys(rows).map(Number).sort(function(a,b){return a-b;});
@@ -392,7 +399,7 @@ $('fx').onclick=function(){fxOn=!fxOn;ls('ftfx',fxOn?'on':'off');if(fxOn&&!fxBui
 var MEKEY='ftme:'+(location.pathname||'').replace(/[^\/]*$/,''),ME=ls(MEKEY)||'',nt=0,FAMID='',afterPick=null;
 function notice(t){bn.textContent=t;bn.style.display='block';clearTimeout(nt);nt=setTimeout(function(){if(!linkFrom)bn.style.display='none';},3500);}
 function paintMe(){svg.querySelectorAll('.p').forEach(function(g){g.classList.toggle('me',!!ME&&g.getAttribute('data-id')===ME);});}
-function setMe(id){ME=id||'';try{if(ME)localStorage.setItem(MEKEY,ME);else localStorage.removeItem(MEKEY);}catch(e){}paintMe();}
+function setMe(id){ME=id||'';try{if(ME)localStorage.setItem(MEKEY,ME);else localStorage.removeItem(MEKEY);}catch(e){}paintMe();syncMeBtn();}
 function meRoles(){return ME&&ME in P?roles(ME).L:{};}
 function meBlock(id){
   var r=el('div','row');
@@ -520,6 +527,9 @@ $('meBtn').onclick=function(){
   if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace('index.html#me');return;}
   openPick();
 };
+/* на странице собственной династии «Моя семья» не нужна: остаются «Найти себя» и «Всё древо» */
+function syncMeBtn(){$('meBtn').style.display=(DYNPAGE&&ME&&DYN[ME]===DYNPAGE)?'none':'';}
+syncMeBtn();
 if(DYNPAGE&&/^https?:/.test(location.protocol)){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 if(location.hash==='#fam'){var ftf='';try{ftf=sessionStorage.getItem('ftfam')||'';sessionStorage.removeItem('ftfam');}catch(e){}
@@ -609,7 +619,7 @@ function mmEnd(){mmDrag=false;}
 mm.addEventListener('pointerup',mmEnd);mm.addEventListener('pointercancel',mmEnd);
 new MutationObserver(mmSoon).observe(svg,{attributes:true,attributeFilter:['viewBox','class'],subtree:true});
 paintMe();mmBuild();mmSoon();
-if(!EV.length){$('feedBtn').style.display='none';$('tlBtn').style.display='none';}
+if(!EV.length){$('feedBtn').style.display='none';$('tlBtn').style.display='none';$('zev').style.display='none';}
 /* ── запуск ── */
 if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.classList.add('still');
 draw(null);

@@ -39,9 +39,11 @@ CSS = """
 html body{background:radial-gradient(ellipse at 50% 0%,#3a1c22 0,#123022 45%,#0a1b13 100%)}
 html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,.info,.sheet .box,.ovb,#res,#tlBar){background:rgba(20,51,37,0.96);border-color:#a94650;color:var(--text)}
 html body :is(.zoom,.tools) button{color:var(--gold2)}
+html body .zg{border-bottom-color:#3f7d5a}
+html body #res{background:#143325}
 html body :is(.sigil,.introSigil){background:#8f2430;color:var(--gold2);border-color:var(--gold)}
 html body :is(.stat,.chip,.chain,.info .k1,.info .k2,#tlBar button,#pickQ){background:#1f4a36;border-color:#3f7d5a;color:var(--text)}
-html body :is(.tools .active,.flt button.active,.chip.on,.go,.sheet .cl,#enter,#bn,.badge:not(.bad,.blue,.green)){background:#8f2430;border-color:var(--gold);color:#fff1cc}
+html body :is(.tools .active,.zoom .active,.flt button.active,.chip.on,.go,.sheet .cl,#enter,#bn,.badge:not(.bad,.blue,.green)){background:#8f2430;border-color:var(--gold);color:#fff1cc}
 html body .flt button{color:#e4f2e8}
 html body .flt button.active{color:#fff}
 html body :is(.close,.search input::placeholder){color:#e7b9bd}

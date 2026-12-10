@@ -141,7 +141,7 @@ class TourWiring(unittest.TestCase):
 
     def test_every_section_has_a_step(self):
         # у каждого раздела страницы есть шаг, а его цель есть в разметке
-        for sel in ("#sb", "#info", "#flt", "#reset", "#zin", "#gUp", "#home", "#mm", "#meBtn", "#feedBtn",
+        for sel in ("#sb", "#info", "#flt", "#zin", "#gUp", "#home", "#mm", "#meBtn", "#feedBtn",
                     "#tlBtn", "#tlRange", "#tlClose", "#legend", "#fx", "#snd", "#png", "#bHelp"):
             self.assertIn("'" + sel + "'", ft.JS, sel)
             if sel not in ("#info .go",):

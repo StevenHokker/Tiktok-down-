@@ -71,10 +71,12 @@ html body .brand small{font-family:var(--ntype);letter-spacing:.14em;text-transf
 html body :is(.sigil,.introSigil){border-radius:0;background:var(--nred);color:var(--npaper);border:2px solid var(--npaper);box-shadow:3px 3px 0 #000}
 html body :is(.tools,.zoom) button,html body #tlBar button{border-radius:0;color:var(--npaper);transition:background .15s}
 html body :is(.tools,.zoom) button:hover,html body #tlBar button:hover,html body :is(.tools,.zoom) button:active{background:var(--nred);color:#fff}
-html body .tools .active{background:var(--ndeep);color:#fff;box-shadow:inset 0 -2px var(--nred)}
+html body :is(.tools,.zoom) .active{background:var(--ndeep);color:#fff;box-shadow:inset 0 -2px var(--nred)}
+html body .zg{border-bottom:1px dashed rgba(240,238,232,.32)}
 html body :is(#meBtn,#findBtn,#allBtn){text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:var(--npaper)}
 html body .search>span{color:var(--nred)}
 html body .search input::placeholder{color:#777;font-family:var(--ntype);font-size:13px}
+html body #res{background:#090909}
 html body #res .it{border-bottom:1px dashed rgba(240,238,232,.18);font-family:var(--ntype);font-size:13px}
 html body #res .it:hover,html body #res .it:active{background:var(--nred);color:#fff}
 html body #res .it:hover small{color:#ffd0d5}
@@ -242,6 +244,19 @@ html body .tuB button.tuQ{border-color:transparent;color:#8c8a87}
 html body .tuBtn{border-radius:0;background:var(--nred);border:1px solid var(--nred);color:#fff;text-transform:uppercase;letter-spacing:.14em}
 html body .tuOn{outline-color:#ff1f3a}
 #wrap .card.tuOn{stroke:#ff1f3a;stroke-width:4}
+/* пульсация обучения: жёсткая красная рамка без скруглений, расходится рваными шагами, как удар в манге; снаружи белая пунктирная «монтажная» рамка мигает */
+:root:root{--tu-conf:#ff1f3a,#c90019,#f0eee8,#ffffff,#8c8a87,#76000c;--tu-emo:✕ ✦ ◆ ‼ ▲}
+html body .tuR{border-radius:0!important}
+html body .tuR i{border:3px solid #ff1f3a;border-radius:0;box-sizing:border-box;animation:ntuRip 1.3s steps(5,end) infinite}
+html body .tuR::before{content:"";position:absolute;left:-7px;top:-7px;right:-7px;bottom:-7px;border:1px dashed rgba(240,238,232,.85);animation:ntuBlink 1.3s steps(1,end) infinite}
+@keyframes ntuRip{0%{transform:scale(.96);opacity:1}100%{transform:scale(1.22);opacity:0}}
+@keyframes ntuBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
+html body .tuH img{animation:tuPoke .6s steps(2,end) infinite alternate}
+html body .tuM{animation:tuBob 2.6s steps(5,end) infinite}
+html body .tuCf{border-radius:0}
+html body .tuCf.em{color:#ff1f3a;font-family:var(--ntype);font-weight:700}
+html body .tuB[data-kb],html body .tuB[data-cp]{border-left-width:5px}
+html body .tuOn{outline:2px dashed #ff1f3a;outline-offset:3px}
 #wrap .panel{rx:0;ry:0;stroke-dasharray:2 6}
 
 /* появление: штамп, а не плавное всплытие; только при загрузке и только если движение не выключено */
@@ -253,7 +268,7 @@ html body #intro:not(.gone) #enter{animation:nbeat 2.2s ease-in-out infinite}
 @keyframes nbeat{50%{box-shadow:6px 6px 0 #000,0 0 20px rgba(224,0,45,.8)}}
 body.still #wrap .p,body.still #wrap .p>.sh1{transition:none}
 body.still #wrap .sd,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search),body.still #enter{animation:none!important}
-body.still #wrap :is(.lamp,.hb,.nsi),body.still .info.open::after{animation:none!important}
+body.still #wrap :is(.lamp,.hb,.nsi),body.still .info.open::after,body.still .tuR::before,body.still .tuR i{animation:none!important}
 @media(prefers-reduced-motion:reduce){html body *,#wrap *,html body .info::after{animation:none!important}#nbg .nfx{display:none}}
 
 /* ── четыре «поломки архива». Анимируются только transform, translate и opacity (без теней, фильтров и размытия),
@@ -289,6 +304,7 @@ html body .info.open::after{animation:nghost .5s steps(1,end)}
 @keyframes nthrob{0%,30%,100%{transform:scale(1) rotate(0deg)}4%{transform:scale(1.32) rotate(-4deg)}8%{transform:scale(.94) rotate(3deg)}12%{transform:scale(1.2) rotate(-3deg)}17%{transform:scale(1) rotate(2deg)}23%{transform:scale(1) rotate(-1deg)}}
 
 @media(max-width:700px){
+html body :is(#meBtn,#findBtn,#allBtn){font-size:11px;letter-spacing:.03em}
 html body .brand b{font-size:12px;letter-spacing:.12em}
 html body .brand{border-left-width:4px}
 html body .info{box-shadow:0 -4px 0 var(--ndeep)}
