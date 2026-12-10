@@ -41,8 +41,21 @@ class TopRow(unittest.TestCase):
 
     def test_my_family_button_hidden_on_own_dynasty(self):
         js = scripts.PAGE_JS
-        self.assertIn("function syncMeBtn(){$('meBtn').style.display=(DYNPAGE&&ME&&DYN[ME]===DYNPAGE)?'none':'';}", js)
+        self.assertIn("function syncMeBtn(){$('meBtn').style.display=(DYNPAGE&&ME&&DYN[ME]===DYNPAGE)?'none':'';}", js)   # на чужой династии кнопка остаётся
         self.assertIn("paintMe();syncMeBtn();}", js)                   # и после выбора себя
+
+    def test_wide_steps_are_outlined_whole(self):
+        # досье, связь, семья человека и фильтр: кольцо обводит всю строку, а не маленький квадрат у пальца
+        for key in ("Досье", "Связь между людьми", "Семья человека", "Фильтр"):
+            line = [l for l in tour.JS.split("\n") if l.startswith("{k:'%s'" % key)][0]
+            self.assertIn("ring:1", line, key)
+        self.assertIn("--rex", tour.CSS)                               # кольцо у широких целей расходится на несколько пикселей
+        self.assertIn("--rex", noir.CSS if hasattr(noir, "CSS") else str(noir.apply("</style>")))
+
+    def test_page_links_carry_site_version(self):
+        js = scripts.PAGE_JS
+        self.assertIn("function pgUrl(n,h)", js)
+        self.assertNotIn("location.replace('index.html#", js)           # переходы идут с ?v=<версия>, кэш браузера не мешает
 
     def test_search_hides_filter_behind_the_list(self):
         self.assertIn("document.body.classList.toggle('srch',!!res.firstChild)", scripts.PAGE_JS)

@@ -249,7 +249,7 @@ html body .tuOn{outline-color:#ff1f3a}
 html body .tuR{border-radius:0!important}
 html body .tuR i{border:3px solid #ff1f3a;border-radius:0;box-sizing:border-box;animation:ntuRip 1.3s steps(5,end) infinite}
 html body .tuR::before{content:"";position:absolute;left:-7px;top:-7px;right:-7px;bottom:-7px;border:1px dashed rgba(240,238,232,.85);animation:ntuBlink 1.3s steps(1,end) infinite}
-@keyframes ntuRip{0%{transform:scale(.96);opacity:1}100%{transform:scale(1.22);opacity:0}}
+@keyframes ntuRip{0%{transform:scale(var(--rsx,.96),var(--rsy,.96));opacity:1}100%{transform:scale(var(--rex,1.22),var(--rey,1.22));opacity:0}}
 @keyframes ntuBlink{0%,55%{opacity:1}56%,100%{opacity:0}}
 html body .tuH img{animation:tuPoke .6s steps(2,end) infinite alternate}
 html body .tuM{animation:tuBob 2.6s steps(5,end) infinite}

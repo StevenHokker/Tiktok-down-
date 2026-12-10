@@ -511,10 +511,12 @@ function ownGender(v){
 /* ── DYNASTY_V1: «Моя семья» открывает готовую лёгкую страницу вашей династии (кровные и супруги).
    Раскладку считает бот заранее, телефон ничего не пересчитывает: только грузит маленькую страницу. ── */
 var DYN=META.dyn||{},DYNPAGE=META.dynpage||'';
+var SVER=(function(){try{var q=document.querySelectorAll('script[src]'),i,m;for(i=0;i<q.length;i++){m=/tree-([0-9a-f]{8})\.js/.exec(q[i].getAttribute('src')||'');if(m)return m[1];}}catch(e){}return '';})();
+function pgUrl(n,h){return n+'.html'+(SVER?'?v='+SVER:'')+'#'+h;}   /* адрес другой страницы сайта: новая версия сайта = новый адрес, кэш не мешает */
 function goDyn(id,h){var f=DYN[id];if(!f||f===DYNPAGE)return false;
   if(!/^https?:/.test(location.protocol))return false;   /* файл из Telegram (content://, file://): страниц рядом нет, переход плодит пустые вкладки */
   try{sessionStorage.setItem('ftin','1');}catch(e){}
-  location.replace(f+'.html#'+(h||'me'));return true;}
+  location.replace(pgUrl(f,h||'me'));return true;}
 function openMine(){if(goDyn(ME))return;if(ME&&ME in P)openFamily();else openPick();}
 /* «Показать семью этого человека»: тот же путь, что у «Моя семья» — готовая страница династии этого человека, а если она та же или её нет, семья открывается здесь */
 function openOther(id){
@@ -524,13 +526,13 @@ function openOther(id){
 $('meBtn').onclick=function(){
   if(ME&&(DYN[ME]||ME in P)){openMine();return;}
   var onIndex=/(^|\/)(index\.html)?$/.test(location.pathname);
-  if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace('index.html#me');return;}
+  if(ME&&/^https?:/.test(location.protocol)&&!onIndex){location.replace(pgUrl('index','me'));return;}
   openPick();
 };
-/* на странице собственной династии «Моя семья» не нужна: остаются «Найти себя» и «Всё древо» */
+/* на странице собственной династии «Моя семья» не нужна: остаются «Найти себя» и «Всё древо»; на чужой династии кнопка остаётся */
 function syncMeBtn(){$('meBtn').style.display=(DYNPAGE&&ME&&DYN[ME]===DYNPAGE)?'none':'';}
 syncMeBtn();
-if(DYNPAGE&&/^https?:/.test(location.protocol)){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace('index.html#all');};}
+if(DYNPAGE&&/^https?:/.test(location.protocol)){var ab=$('allBtn');ab.style.display='';ab.onclick=function(){try{sessionStorage.setItem('ftin','1');}catch(e){}location.replace(pgUrl('index','all'));};}
 if(location.hash==='#me'&&ME&&ME in P)setTimeout(openFamily,900);
 if(location.hash==='#fam'){var ftf='';try{ftf=sessionStorage.getItem('ftfam')||'';sessionStorage.removeItem('ftfam');}catch(e){}
   if(ftf&&ftf in P)setTimeout(function(){openFamily(ftf);},900);}
