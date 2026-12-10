@@ -1,0 +1,229 @@
+"""Новогоднее оформление поверх основной страницы древа (тема 1).
+
+Раскладка, карточки и кнопки остаются прежними: меняются цвета, добавляются
+гирлянды, снег и сани Санты за древом. Кнопка «✦» (body.still) выключает движение.
+"""
+
+import base64
+import hashlib
+import json
+import re
+
+MUSIC_FILE = "santa_claus.mp3"
+SLEIGH_FILE = "sleigh.mp3"      # звук по нажатию на сани
+
+
+def _url(assets, name, base=None):
+    """Адрес звука: ссылка для хостинга или data: для файла. Нет файла — пусто."""
+    try:
+        data = (assets / name).read_bytes()
+    except OSError:
+        return ""
+    if base:
+        return "%s/assets/%s?v=%s" % (str(base).rstrip("/"), name, hashlib.md5(data).hexdigest()[:8])
+    return "data:audio/mpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def music(assets, base=None):
+    """Адрес новогодней музыки. Нет файла — пусто."""
+    return _url(assets, MUSIC_FILE, base)
+
+
+def sleigh_sound(assets, base=None):
+    """Адрес звука саней Санты. Нет файла — пусто."""
+    return _url(assets, SLEIGH_FILE, base)
+
+
+CSS = """
+:root:root{--bg:#0c2118;--panel:#143325;--panel2:#1b4030;--line:#9c4a4a;--text:#fdf6ec;--muted:#b9d3c1;--gold:#e5bd68;--gold2:#ffe2a0}
+html body{background:radial-gradient(ellipse at 50% 0%,#3a1c22 0,#123022 45%,#0a1b13 100%)}
+html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,.info,.sheet .box,.ovb,#res,#tlBar){background:rgba(20,51,37,0.96);border-color:#a94650;color:var(--text)}
+html body :is(.zoom,.tools) button{color:var(--gold2)}
+html body .zg{border-bottom-color:#3f7d5a}
+html body #res{background:#143325}
+html body :is(.sigil,.introSigil){background:#8f2430;color:var(--gold2);border-color:var(--gold)}
+html body :is(.stat,.chip,.chain,.info .k1,.info .k2,#tlBar button,#pickQ){background:#1f4a36;border-color:#3f7d5a;color:var(--text)}
+html body :is(.tools .active,.zoom .active,.flt button.active,.chip.on,.go,.sheet .cl,#enter,#bn,.badge:not(.bad,.blue,.green)){background:#8f2430;border-color:var(--gold);color:#fff1cc}
+html body .flt button{color:#e4f2e8}
+html body .flt button.active{color:#fff}
+html body :is(.close,.search input::placeholder){color:#e7b9bd}
+html body #intro{background:radial-gradient(ellipse at 50% 0%,#5a1f29 0,#123022 50%,#0a1b13 100%)}
+#wrap .gen{fill:rgba(255,255,255,0.02);stroke:rgba(63,125,90,0.33)}
+#wrap .gt{fill:#e9c9a0}
+#wrap .e:where(:not(.hl,.ad)) polyline{stroke:#5b9c74}
+#wrap .p:where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#a94650;stroke-width:1.8}
+#wrap .p:nth-of-type(even):where(:not(.sel,.hl,.rb,.rm,[data-v="1"]))>.card{stroke:#438a60}
+#wrap #cardFill stop:first-child{stop-color:#214532}
+#wrap #cardFill stop:last-child{stop-color:#15301f}
+#wrap .fl{stroke:#ffe2a0}
+#wrap .m .fl{stroke:#ffb3ba}
+#wrap .m[data-i="1"] .fl{stroke:#ff5a5f}
+#wrap .e.ad .fl{stroke:#b9f0cd}
+#wrap .rs.b rect{fill:#1c4a33;stroke:#b6f5c4}
+#wrap .rs.b text{fill:#b6f5c4}
+#wrap .rs.n rect{fill:#2c4338;stroke:#fff}
+#wrap .rs.n text{fill:#fff}
+#wrap .p.rb:where(:not([data-v="1"]))>.card{stroke:#b6f5c4}
+#wrap .p.rm:where(:not([data-v="1"]))>.card{stroke:#fff}
+html body :is(.flt [data-f="b"],.chip.kb,.info span.k1){color:#b6f5c4;border-color:#b6f5c4}
+html body :is(.flt [data-f="n"],.chip.kn,.info span.k2){color:#fff;border-color:#fff}
+html body .flt button:is([data-f="b"],[data-f="n"]){border-color:transparent}
+html body .flt button.active[data-f="b"]{color:#b6f5c4}
+html body .row.fam:has(.chip.kb)>b{color:#b6f5c4}
+html body .row.fam:has(.chip.kn)>b{color:#fff}
+#wrap .xg{pointer-events:none}
+#wrap .xb{animation:xtw 4.5s steps(1,end) infinite}
+#wrap .xb1{animation-delay:-1.5s}
+#wrap .xb2{animation-delay:-3s}
+@keyframes xtw{0%{fill-opacity:1}50%{fill-opacity:.55}}
+#wrap .live .p{animation:xin .9s cubic-bezier(.2,1.4,.4,1) backwards}
+@keyframes xin{from{opacity:0;transform:translateY(-22px)}}
+html body .info.open{animation:xpop .45s ease-out}
+@keyframes xpop{from{opacity:0;scale:.92}}
+html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
+@keyframes xdown{from{opacity:0;translate:0 -18px}}
+#xsky{position:fixed;inset:0;z-index:0;contain:layout paint;pointer-events:none;overflow:hidden}
+.xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
+@keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
+.xp{position:absolute;top:-34px;opacity:.6;animation:xdrop linear infinite}
+@keyframes xdrop{25%{translate:18px 27vh;rotate:40deg}50%{translate:-12px 54vh;rotate:-35deg}75%{translate:16px 81vh;rotate:30deg}100%{translate:0 112vh;rotate:80deg}}
+#xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
+@keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
+#wrap .fl.xoff{animation-play-state:paused}
+#wrap .shn.xoff{display:none}
+body.still .xf,body.still .xp,body.still #xsl{display:none}
+body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
+@media(prefers-reduced-motion:reduce){.xf,.xp,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
+"""
+
+# олень рисуется один раз и повторяется
+_SLEIGH = (
+    '<svg id="xsl" viewBox="0 0 330 90" aria-hidden="true">'
+    '<g id="xdeer" fill="#b9814f"><ellipse cx="205" cy="52" rx="20" ry="11"/>'
+    '<path d="M216 48l9-20 13 3-2 8-9 1-3 13z"/>'
+    '<path d="M228 28l-6-14m3 7l-8-3m13 10l5-15m-3 8l8-4" stroke="#e8c170" stroke-width="2.5" fill="none"/>'
+    '<path d="M192 58l-10 18m18-15l-3 18m17-19l8 17m-2-20l15 12" stroke="#b9814f" stroke-width="3.5" fill="none"/></g>'
+    '<use href="#xdeer" x="68" y="-6"/><circle cx="306" cy="26" r="3.5" fill="#ff3b4f"/>'
+    '<path d="M95 48Q150 66 190 50L260 45" stroke="#e8c170" stroke-width="1.5" fill="none"/>'
+    '<circle cx="34" cy="38" r="16" fill="#2f8f55"/>'
+    '<path d="M54 55q0-27 14-27t15 27z" fill="#d6303f"/><circle cx="69" cy="24" r="9" fill="#f2c2a0"/>'
+    '<path d="M60 26q9 22 18 0z" fill="#fff"/><path d="M60 20q8-18 24-6l-6 7z" fill="#d6303f"/>'
+    '<circle cx="85" cy="15" r="4" fill="#fff"/>'
+    '<path d="M12 34q10 24 30 18h42l14-14q4 36-24 36H40Q8 70 12 34z" fill="#c4232f"/>'
+    '<path d="M14 82h72q18 0 18-16M32 73v9m40-9v9" stroke="#e8c170" stroke-width="4" fill="none"/></svg>'
+)
+
+
+# цвета бликов на карточках: те же три градиента основной темы (золото, голубой, розовый), но в новогодних тонах
+_SHEEN = re.compile(r'<linearGradient id="shn[ABC]".*?</linearGradient>', re.S)
+_SHEEN_COLORS = {"#f0d49a": "#ffe2a0", "#8fd0ed": "#7fe0a4", "#eaa9bf": "#ff8f9a"}
+
+
+def _sheen(match):
+    return re.sub(r"#[0-9a-fA-F]{6}", lambda c: _SHEEN_COLORS.get(c.group(0).lower(), c.group(0)), match.group(0))
+
+
+BULBS = ("#ff5a5f", "#ffc94d", "#58d68d", "#4db8ff", "#c58bff", "#ff8fc7")
+_BAND = re.compile(r'<rect class="gen" x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="[\d.]+" rx="18"/>')
+
+
+def _garland(match):
+    """Гирлянда по верхнему краю полосы поколения: внутри древа, кнопки не закрывает."""
+    x, y, w = map(float, match.groups())
+    count = max(1, int((w - 36) // 90))
+    step = (w - 36) / count
+    wire = "M%.1f %.1f" % (x + 18, y) + ("q%.1f 16 %.1f 0" % (step / 2, step)) * count
+    groups = [[], [], []]        # мигают три группы, а не каждая лампочка: так страница не тормозит
+    for i in range(count * 2):
+        left = x + 18 + step * (i // 2) + step * (0.3 if i % 2 == 0 else 0.7)
+        groups[i % 3].append('<circle cx="%.1f" cy="%.1f" r="4.5" fill="%s"/>' % (left, y + 11, BULBS[i % len(BULBS)]))
+    bulbs = "".join('<g class="xb xb%d">%s</g>' % (n, "".join(g)) for n, g in enumerate(groups))
+    return '%s<g class="xg"><path d="%s" fill="none" stroke="#3f7d5a" stroke-width="2"/>%s</g>' % (
+        match.group(0), wire, bulbs)
+
+
+def _flakes(count=20):
+    # без random: страница должна собираться одинаково, иначе сайт перезаливается зря
+    return "".join(
+        '<i class="xf" style="left:%d%%;font-size:%dpx;opacity:.%d;animation-duration:%ds;'
+        'animation-delay:-%ds">&#10053;</i>'
+        % (i * 37 % 100, 8 + i * 7 % 11, 3 + i % 5, 13 + i * 11 % 12, i * 13 % 23)
+        for i in range(count))
+
+
+GIFTS = ("#d6303f", "#2f8f55", "#4db8ff", "#c58bff", "#ffb347", "#ff8fc7")
+_ROPE = 'd="M8 21.8V9.5a4.5 4.5 0 0 1 9 0" fill="none" stroke-width="4.2"'
+_PROP_DEFS = (
+    '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
+    '<symbol id="xgift" viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="12" rx="1.5" fill="currentColor"/>'
+    '<rect x="2" y="7" width="20" height="4.5" rx="1.2" fill="currentColor"/>'
+    '<rect x="2" y="10.5" width="20" height="1" fill="#000" opacity=".18"/>'
+    '<rect x="10.5" y="7" width="3" height="15" fill="#ffe2a0"/>'
+    '<path d="M12 7C7 0 3 5 8.5 7M12 7C17 0 21 5 15.5 7" fill="none" stroke="#ffe2a0" stroke-width="1.8" stroke-linecap="round"/></symbol>'
+    '<symbol id="xcane" viewBox="0 0 24 24"><path %s stroke="#fff" stroke-linecap="round"/>'
+    '<path %s stroke="#d6303f" stroke-dasharray="3 3.1"/></symbol></defs></svg>' % (_ROPE, _ROPE)
+)
+
+
+def _props(count=12):
+    """Подарки и леденцы-трости падают медленно: по одному слою на штуку, без скриптов и без random."""
+    out = []
+    for i in range(count):
+        gift = i % 2 == 0
+        size = 18 + i * 5 % 9
+        out.append(
+            '<svg class="xp" viewBox="0 0 24 24" style="left:%d%%;width:%dpx;height:%dpx;color:%s;'
+            'animation-duration:%ds;animation-delay:-%ds"><use href="#%s"/></svg>'
+            % ((i * 29 + 7) % 94, size, size, GIFTS[i // 2 % len(GIFTS)], 17 + i * 5 % 11, i * 7 % 23,
+               "xgift" if gift else "xcane"))
+    return "".join(out)
+
+
+# блики и «сок» вне экрана не рисуются: IntersectionObserver ставит им класс xoff, пока они за краем
+_VIS_JS = (
+    "var d=document,b=d.body,io=window.IntersectionObserver&&new IntersectionObserver(function(l){"
+    "l.forEach(function(e){e.target.classList.toggle('xoff',!e.isIntersecting)})},{rootMargin:'60px'}),"
+    "ob=function(n){if(!io||n.nodeType!==1)return;if(n.matches('.fl,.shn'))io.observe(n);"
+    "n.querySelectorAll('.fl,.shn').forEach(function(x){io.observe(x)})},w=d.getElementById('wrap');"
+    "if(io&&w){ob(w);new MutationObserver(function(m){m.forEach(function(r){r.addedNodes.forEach(ob)})})"
+    ".observe(w,{childList:true,subtree:true})}"
+)
+
+
+def _script(url):
+    """Скрипт темы: остановка бликов вне экрана и (если есть звук) звук по нажатию на сани.
+
+    Сани летят за древом и сами нажатий не получают: по касанию пустого места проверяем, попало ли оно в сани.
+    """
+    sound = ""
+    if url:
+        sound = ("var s=d.getElementById('xsl'),a,x0=0,y0=0;"
+                 "d.addEventListener('pointerdown',function(e){x0=e.clientX;y0=e.clientY},true);"
+                 "d.addEventListener('pointerup',function(e){var q=e.target;"
+                 "if(!s||b.classList.contains('still')||!q.closest||!q.closest('#wrap')||q.closest('.p,.e,.m'))return;"
+                 "if(Math.abs(e.clientX-x0)>8||Math.abs(e.clientY-y0)>8)return;"
+                 "var r=s.getBoundingClientRect();"
+                 "if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;"
+                 "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}},true);"
+                 % json.dumps(url))
+    return "<script>(function(){%s%s})();</script>\n" % (_VIS_JS, sound)
+
+
+# пояснения в справке: цвета подписей родства названы по-новому
+_HELP = (("Кровные (золотые подписи)", "Кровные (светло-зелёные подписи)"),
+         ("не кровные (голубые)", "не кровные (белые)"),
+         ("золотой пунктир — кровные родственники, голубой точечный — родня по браку",
+          "светло-зелёный пунктир — кровные родственники, белый точечный — родня по браку"))
+
+
+def apply(page, sleigh_url=""):
+    """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
+    page = _BAND.sub(_garland, page)
+    page = _SHEEN.sub(_sheen, page)
+    for old, new in _HELP:
+        page = page.replace(old, new)
+    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s</div>\n' % (_flakes(), _PROP_DEFS, _props(), _SLEIGH)
+    page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
+    # слой неба (z-index:0) стоит перед #wrap в разметке и под ним в наложении: снег, подарки и сани идут за карточками
+    page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
+    return page.replace("</body>", _script(sleigh_url) + "</body>", 1)
