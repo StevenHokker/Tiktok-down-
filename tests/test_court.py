@@ -95,7 +95,7 @@ class Logic(unittest.TestCase):
             trial = self.make_trial()
             roll = court.Roll([15], 15, 0, 15, True)
             seen.add(court.make_performance(trial, "prosecutor", roll, rnd=2)[0])
-        self.assertEqual(seen, set(L.SHOUTS))
+        self.assertEqual(seen, set(L.SHOUTS) - {"Objection!"})  # без хода соперника
 
     def test_shouts_and_lines_do_not_repeat_within_a_trial(self):
         for _ in range(100):
@@ -206,6 +206,7 @@ class FakeClient:
         self.sent = []
         self.edits = []
         self.deleted = []
+        self.files = []
 
     def on(self, builder):
         def decorator(fn):
@@ -217,6 +218,13 @@ class FakeClient:
         msg = SimpleNamespace(id=1000 + len(self.sent), text=text,
                               reply_to=kwargs.get("reply_to"))
         self.sent.append(msg)
+        return msg
+
+    async def send_file(self, chat_id, file, **kwargs):
+        msg = SimpleNamespace(id=1000 + len(self.sent), text=kwargs["caption"],
+                              reply_to=kwargs.get("reply_to"))
+        self.sent.append(msg)
+        self.files.append((file.name, file.getvalue().decode("utf-8-sig")))
         return msg
 
     async def edit_message(self, chat_id, message_id, text, **kwargs):
@@ -301,6 +309,11 @@ class Session(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
         await task
 
+    def turns(self):
+        """Тексты сообщений о ходах."""
+        return "\n".join(m.text for m in self.client.sent
+                         if "· раунд " in m.text and "🎲" in m.text)
+
     def texts(self):
         return "\n".join(m.text for m in self.client.sent)
 
@@ -319,14 +332,20 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🔴", pings[0].text)
         self.assertIn("🔵", pings[1].text)
 
-        # карточка дела она же протокол: все шесть ходов в одном сообщении
-        protocol = self.client.edits[-1].text
+        # шесть ходов — шесть сообщений, в карточке протокола нет
         for rnd in (1, 2, 3):
-            self.assertEqual(protocol.count(f"<b>Р{rnd}</b>"), 2)
-        self.assertIn("ПРОТОКОЛ ЗАСЕДАНИЯ", protocol)
-        self.assertIn("Пётр", protocol)    # роли видны в карточке
-        self.assertIn("Анна", protocol)
-        self.assertEqual(self.client.edits[-1].id, self.client.sent[0].id)
+            self.assertEqual(self.turns().count(f"раунд {rnd} из 3"), 2)
+        card = self.client.edits[-1].text
+        self.assertNotIn("🎲 <b>", card)
+        self.assertIn("Пётр", card)
+        self.assertIn("Анна", card)
+
+        name, protocol = self.client.files[0]
+        self.assertEqual(name, "protocol.txt")
+        self.assertEqual(protocol.count("· раунд "), 6)
+        self.assertIn("ГОЛОСА ПРИСЯЖНЫХ", protocol)
+        self.assertNotIn("<b>", protocol)
+        self.assertLessEqual(len(court.plain(self.client.sent[-1].text)), 1024)
 
         # вердикт приходит отдельным сообщением
         verdict = self.client.sent[-1].text
@@ -334,7 +353,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertTrue("ВИНОВЕН." in verdict or "ОПРАВДАН." in verdict)
         self.assertEqual(("НАКАЗАНИЕ" in verdict), ("ВИНОВЕН." in verdict))
 
-        # от суда остаются карточка и вердикт, приглашения удалены
+        # карточка, ходы и вердикт остаются, приглашения удалены
         deleted = [i for batch in self.client.deleted for i in batch]
         self.assertNotIn(self.client.sent[0].id, deleted, "карточку дела удалять нельзя")
         self.assertNotIn(self.client.sent[-1].id, deleted, "вердикт удалять нельзя")
@@ -358,7 +377,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await task
         # к началу 2-го раунда сообщения 1-го уже удалены, а 2-й ещё нет
         self.assertTrue(seen_at_round_2)
-        round2_msg = self.client.sent[3].id
+        round2_msg = [m for m in self.client.sent if "РАУНД 2 из 3" in m.text][0].id
         self.assertNotIn(round2_msg, seen_at_round_2)
 
     async def test_cleanup_can_be_switched_off(self):
@@ -430,9 +449,8 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
         await self.play_rolls(task, {"prosecutor": self.prosecutor})
-        protocol = self.client.edits[-1].text
-        self.assertIn("Дежурный адвокат", protocol)
-        self.assertEqual(protocol.count("<b>Р"), 6)
+        self.assertIn("Дежурный адвокат", self.turns())
+        self.assertEqual(self.turns().count("· раунд "), 6)
 
     async def test_idle_player_gets_disadvantage_roll(self):
         task = await self.start_trial()
@@ -440,8 +458,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
         await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
         await task  # никто не бросает
-        protocol = self.client.edits[-1].text
-        self.assertEqual(protocol.count("время вышло"), 6)
+        self.assertEqual(self.turns().lower().count("время вышло"), 6)
         self.assertIn("ГОЛОСА ПРИСЯЖНЫХ", self.texts())
 
     async def test_nobody_comes_case_is_dismissed(self):
@@ -477,27 +494,8 @@ class Arguments(unittest.TestCase):
     def make_trial(self):
         return court.Trial(chat_id=1, number="158")
 
-    def test_shout_is_parsed_only_at_the_start_with_exclamation(self):
-        self.assertEqual(court.parse_roll_text("Objection! Свидетель путает даты"),
-                         ("Objection!", "Свидетель путает даты"))
-        self.assertEqual(court.parse_roll_text("hold it!   Подсудимый кивнул"),
-                         ("Hold it!", "Подсудимый кивнул"))
-        self.assertEqual(court.parse_roll_text("Протестую! Это домыслы"),
-                         ("Objection!", "Это домыслы"))
-        self.assertEqual(court.parse_roll_text("OBJECTION"), ("Objection!", ""))
-        # без «!» и не одним словом это обычный текст
-        shout, text = court.parse_roll_text("Тишина в зале была подозрительной")
-        self.assertIsNone(shout)
-        self.assertEqual(text, "Тишина в зале была подозрительной")
-        self.assertEqual(court.parse_roll_text(""), (None, ""))
-        self.assertEqual(court.parse_roll_text(None), (None, ""))
-
-    def test_every_parsed_shout_exists_in_lines(self):
-        for shout in court.SHOUT_KEYS.values():
-            self.assertIn(shout, L.SHOUTS)
-
     def test_text_is_cleaned_and_trimmed(self):
-        shout, text = court.parse_roll_text("a\u200bб\nв   " + "ж" * 400)
+        text = court.clean_argument("a\u200bб\nв   " + "ж" * 400)
         self.assertNotIn("\u200b", text)
         self.assertNotIn("\n", text)
         self.assertLessEqual(len(text), court.ARG_MAX_LEN)
@@ -522,22 +520,22 @@ class Arguments(unittest.TestCase):
         self.assertEqual(pick("prosecutor", crit, 2, bad), "Take that!")
         self.assertEqual(pick("lawyer", ok, 2, blunder), "Shut up!")
         self.assertEqual(pick("prosecutor", ok, 3, bad), "Eureka!")
-        self.assertEqual(pick("lawyer", bad, 1, ok), "Not so fast!")
+        self.assertEqual(pick("lawyer", bad, 1, ok), "Objection!")
         self.assertEqual(pick("prosecutor", bad, 1, None), "Hold it!")
         self.assertEqual(pick("prosecutor", ok, 2, bad), "Gotcha!")
         self.assertEqual(pick("prosecutor", bad, 2, ok), "Objection!")
         self.assertIsNone(pick("prosecutor", ok, 2, None))
 
-    def test_performance_uses_context_and_player_choices(self):
+    def test_objection_follows_every_successful_turn_only(self):
         trial = self.make_trial()
-        crit = court.Roll([20], 20, 0, 20, True)
-        self.assertEqual(court.make_performance(trial, "lawyer", crit, 2)[0], "Take that!")
-        # выкрик игрока важнее контекста, текст игрока заменяет реплику бота
-        trial = self.make_trial()
-        shout, lead, line = court.make_performance(
-            trial, "lawyer", crit, 2, forced_shout="Objection!", custom_line="Свой довод")
-        self.assertEqual((shout, line), ("Objection!", "Свой довод"))
-        self.assertTrue(lead)
+        ok = court.Roll([12], 12, 0, 12, True)
+        bad = court.Roll([5], 5, 0, 5, False)
+        for rnd in (1, 2, 3):
+            self.assertEqual(court.make_performance(
+                trial, "lawyer", ok, rnd, prev=ok)[0], "Objection!")
+        for _ in range(100):
+            self.assertNotEqual(court.make_performance(
+                trial, "prosecutor", bad, 2, prev=bad)[0], "Objection!")
 
     def test_judge_answers_only_objections(self):
         ok = court.Roll([15], 15, 0, 15, True)
@@ -561,25 +559,9 @@ class Arguments(unittest.TestCase):
         self.assertEqual(roll.mod, 4)
         self.assertEqual([m for m in trial.log[-1].mods], [("аргумент", 2), ("зал", 2)])
 
-    def test_protocol_fits_one_message_even_with_long_texts(self):
-        trial = court.Trial(chat_id=1, number="158", dc=11)
-        trial.accused = user(1, "Иван")
-        trial.case = {"title": "Заголовок " * 30, "number": "158"}
-        trial.circumstance = "Обстоятельство. " * 25
-        trial.players = {"prosecutor": user(2, "Пётр"), "lawyer": user(3, "Анна")}
-        trial.opening = ["🔔 " + random.choice(L.OPENING)]
-        for i in range(6):
-            side = "prosecutor" if i % 2 == 0 else "lawyer"
-            raw = f"Objection! довод {i} " + "очень длинный аргумент " * 30
-            court.resolve_turn(trial, side, i // 2 + 1, None, False, raw)
-        text = court.card_text(trial, recruiting=False)
-        self.assertLessEqual(len(text), 4096)
-        self.assertEqual(text.count("<b>Р"), 6)
-        self.assertEqual(text.count("<b>"), text.count("</b>"))
-
 
 class ArgumentSession(Session):
-    """Игроки пишут текст после /бросок: он попадает в протокол."""
+    """Игроки пишут текст после /бросок: он виден в сообщении хода."""
 
     async def play_with_text(self, task, players, texts):
         while not task.done():
@@ -598,7 +580,7 @@ class ArgumentSession(Session):
         await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
         await self.play_with_text(
             task, {"prosecutor": self.prosecutor, "lawyer": self.lawyer}, texts)
-        return self.client.edits[-1].text
+        return self.turns()
 
     async def test_player_arguments_land_in_protocol_with_bonus(self):
         def texts(side, rnd):
@@ -609,17 +591,6 @@ class ArgumentSession(Session):
                 self.assertIn(f"Довод номер {rnd} стороны {side} звучит", protocol)
         self.assertEqual(protocol.count("аргумент +2"), 6)
         self.assertNotIn("время вышло", protocol)
-
-    async def test_player_shout_and_judge_reaction(self):
-        def texts(side, rnd):
-            if side == "prosecutor" and rnd == 1:
-                return "Objection! Свидетель путает даты и время визита"
-            return ""
-        protocol = await self.run_with_texts(texts)
-        self.assertIn("«OBJECTION!»", protocol)
-        self.assertIn("Свидетель путает даты и время визита", protocol)
-        self.assertTrue(
-            any(x in protocol for x in court.JUDGE_OBJECTION["ok"] + court.JUDGE_OBJECTION["fail"]))
 
     async def test_short_text_is_shown_but_gives_no_bonus(self):
         protocol = await self.run_with_texts(lambda side, rnd: "Это домыслы")
@@ -635,7 +606,7 @@ class ArgumentSession(Session):
 
     async def test_bare_roll_still_works_with_bot_lines(self):
         protocol = await self.run_with_texts(lambda side, rnd: "")
-        self.assertEqual(protocol.count("<b>Р"), 6)
+        self.assertEqual(protocol.count("· раунд "), 6)
         self.assertNotIn("бонуса нет", protocol)
         self.assertNotIn("аргумент +2", protocol)
 

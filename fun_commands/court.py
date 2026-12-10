@@ -5,14 +5,14 @@
 /суд прокурор и /суд адвокат — первый написавший становится стороной.
 /бросок <аргумент> — бросок d20 в свой ход. Три раунда, первое слово у прокурора.
 
-Аргумент игрока попадает в протокол вместо случайной реплики бота. Аргумент от
-25 символов, не повторяющий уже прозвучавшие, даёт +2 к броску. Заседание
-ведётся в одном сообщении (карточка дела, она же протокол): оно правится после
-каждого броска. Короткое приглашение «ваш ход» удаляется, когда ход сыгран.
+Каждый ход — отдельное сообщение: выкрик, аргумент и бросок. Аргумент игрока
+идёт вместо реплики бота; от 25 символов и без повторов он даёт +2 к броску.
+Карточка дела хранит только дело и стороны. Короткое приглашение «ваш ход»
+удаляется, когда ход сыгран. Вердикт приходит вместе с протоколом в .txt.
 
-Игрок может начать с выкрика: «/бросок Objection! Свидетель путает даты».
-Иначе выкрик подбирается по ситуации (см. contextual_shout). На Objection!
-судья отвечает «Протест принят/отклонён» по исходу броска.
+Выкрик выбирает бот (см. contextual_shout). Если соперник только что провёл
+удачный ход, ответ на него — всегда Objection!, и судья принимает или отклоняет
+протест по исходу броска.
 
 Больше удачных бросков — выигрывает сторона; присяжные (бот) голосуют, а при
 обвинительном вердикте бот выбирает меру наказания по санкции статьи.
@@ -22,6 +22,7 @@ internals.randomizer суду не нужны.
 """
 import asyncio
 import html
+import io
 import json
 import math
 import random
@@ -49,9 +50,9 @@ DC_RANGE = (10, 13)       # сложность дела (СЛ) выбирает�
 NPC_NAMES = {"prosecutor": "Дежурный прокурор", "lawyer": "Дежурный адвокат"}
 
 ARG_MIN_LEN = 25          # короче — аргумент не даёт бонуса
-ARG_MAX_LEN = 250         # длиннее — обрезается, чтобы протокол влез в сообщение
+ARG_MAX_LEN = 250         # длиннее — обрезается, чтобы сообщение хода оставалось читаемым
 ARG_BONUS = 2             # бонус к броску за настоящий аргумент
-MESSAGE_LIMIT = 3900      # у Telegram лимит 4096, оставляем запас
+PROTOCOL_NAME = "protocol.txt"
 
 SIDES = {
     "prosecutor": {"icon": "🔴", "title": "ПРОКУРОР", "role": "прокурора", "party": "обвинению"},
@@ -73,25 +74,6 @@ JUDGE_OBJECTION = {
         "Протест отклонён. Секретарь, не записывайте это.",
     ],
 }
-
-# Выкрики, которые игрок может написать сам. С «!» после слова или одним словом.
-SHOUT_KEYS = {
-    "objection": "Objection!", "протестую": "Objection!", "возражаю": "Objection!",
-    "hold it": "Hold it!", "стойте": "Hold it!",
-    "take that": "Take that!", "получай": "Take that!",
-    "gotcha": "Gotcha!", "попался": "Gotcha!",
-    "silence": "Silence!", "тишина": "Silence!",
-    "eureka": "Eureka!", "эврика": "Eureka!",
-    "overruled": "Overruled!", "отклоняется": "Overruled!",
-    "not so fast": "Not so fast!", "не так быстро": "Not so fast!",
-    "shut up": "Shut up!", "замолчите": "Shut up!",
-}
-_SHOUT_RE = re.compile(
-    r"^(" + "|".join(sorted(map(re.escape, SHOUT_KEYS), key=len, reverse=True)) + r")"
-    r"(?:\s*!+\s*(?P<rest>.*)|\s*$)",
-    re.IGNORECASE | re.DOTALL,
-)
-
 
 # ───────────── База дел ─────────────
 
@@ -351,19 +333,6 @@ def clean_argument(raw):
     return cut(" ".join(text.split()), ARG_MAX_LEN)
 
 
-def parse_roll_text(raw):
-    """(выкрик или None, аргумент). Выкрик распознаётся только в начале и
-    только вместе с «!» («Objection! ...») или если это единственное слово."""
-    text = clean_argument(raw)
-    match = _SHOUT_RE.match(text)
-    if not match:
-        return None, text
-    shout = SHOUT_KEYS[match.group(1).lower()]
-    if shout not in L.SHOUTS:
-        return None, text
-    return shout, (match.group("rest") or "").strip()
-
-
 def _norm(text):
     return "".join(ch for ch in text.lower() if ch.isalnum())
 
@@ -394,37 +363,35 @@ def contextual_shout(side, roll, rnd, prev):
     """Выкрик по ситуации, если он есть. None — выберем случайный."""
     if roll.kind == "crit_ok":
         return "Take that!"
+    if prev is not None and prev.success:
+        return "Objection!"
     if prev is not None and prev.natural == 1 and roll.success:
         return "Shut up!"
     if rnd == ROUNDS and roll.success:
         return "Eureka!"
-    if side == "lawyer" and prev is not None and prev.success:
-        return "Not so fast!"
     if side == "prosecutor" and rnd == 1:
         return "Hold it!"
-    if prev is not None and roll.success and not prev.success:
+    if prev is not None and roll.success:
         return "Gotcha!"
-    if prev is not None:
-        return "Objection!"
     return None
 
 
 def make_performance(trial, side, roll, rnd=2, rng=random,
-                     prev=None, forced_shout=None, custom_line=None):
+                     prev=None, custom_line=None):
     """(выкрик, вступление, реплика) под исход броска и номер раунда.
-    forced_shout — выкрик игрока, custom_line — его аргумент вместо реплики бота."""
+    custom_line — аргумент игрока вместо реплики бота."""
     outcome = "ok" if roll.success else "fail"
-    usable = [s for s in L.SHOUTS if eligible_lines(s, side, outcome, rnd)]
+    # Протестовать можно только против удачного хода соперника.
+    usable = [s for s in L.SHOUTS
+              if s != "Objection!" and eligible_lines(s, side, outcome, rnd)]
+    wanted = contextual_shout(side, roll, rnd, prev)
 
-    if forced_shout and (custom_line or forced_shout in usable):
-        shout = forced_shout
+    # Objection! — правило, а не украшение: повторяется сколько угодно раз.
+    if wanted == "Objection!" or (wanted in usable and wanted not in trial.used_shouts[side]):
+        shout = wanted
     else:
-        wanted = contextual_shout(side, roll, rnd, prev)
-        if wanted in usable and wanted not in trial.used_shouts[side]:
-            shout = wanted
-        else:
-            fresh = [s for s in usable if s not in trial.used_shouts[side]] or usable
-            shout = rng.choice(fresh)
+        fresh = [s for s in usable if s not in trial.used_shouts[side]] or usable
+        shout = rng.choice(fresh)
     trial.used_shouts[side].add(shout)
 
     if custom_line:
@@ -482,24 +449,25 @@ def turn_math(turn, dc):
     return f"🎲 <b>{shown}</b>{mod}{total} против {dc} · {roll_mark(roll)}{tail}"
 
 
-def turn_text(trial, turn, level=0):
-    """Запись о ходе. level 0 — полная, 1 — без вступления, 2 — коротко."""
-    icon = SIDES[turn.side]["icon"]
-    head = f"<b>Р{turn.rnd}</b> {icon} {turn.who}"
+def turn_text(trial, turn):
+    """Сообщение о ходе: кто говорит, аргумент, бросок."""
+    meta = SIDES[turn.side]
+    lines = [
+        f"{meta['icon']} <b>{meta['title']}</b> {turn.who} · раунд {turn.rnd} из {ROUNDS}"
+    ]
     if turn.timed_out:
-        head += " · <i>время вышло, кубик бросил секретарь, с помехой</i>"
-    lines = [head]
-    if level == 0:
-        lines.append(f"<i>{esc(turn.lead)}</i>")
-    line = turn.line if level < 2 else cut(turn.line, 80)
-    lines.append(f"<b>«{esc(turn.shout.upper())}»</b> {esc(line)}")
+        lines.append("<i>Время вышло: кубик бросил секретарь, с помехой.</i>")
+    lines += [
+        f"<i>{esc(turn.lead)}</i>",
+        "",
+        f"<b>«{esc(turn.shout.upper())}»</b> {esc(turn.line)}",
+    ]
     if turn.judge:
         lines.append(f"🧑‍⚖️ <i>{esc(turn.judge)}</i>")
-    lines.append(turn_math(turn, trial.dc))
+    lines += ["", turn_math(turn, trial.dc)]
     header, text = turn.jury
-    crit = turn.roll.kind in ("crit_ok", "crit_fail")
     jury = f"🪑 <b>{esc(header)}</b>"
-    if crit and level < 2:
+    if turn.roll.kind in ("crit_ok", "crit_fail"):
         jury += f" {esc(text)}"
     lines.append(jury)
     return "\n".join(lines)
@@ -526,8 +494,8 @@ class Trial:
     used_args: set = field(default_factory=set)
     used_shouts: dict = field(default_factory=lambda: {"prosecutor": set(), "lawyer": set()})
     rolls: dict = field(default_factory=lambda: {"prosecutor": [], "lawyer": []})
-    log: list = field(default_factory=list)       # записи протокола (Turn)
-    opening: list = field(default_factory=list)   # вступительные строки протокола
+    log: list = field(default_factory=list)       # ходы (Turn) для протокола
+    opening: list = field(default_factory=list)   # вступительные строки заседания
     card_id: int = None
     round: int = 1
     tracked: dict = field(default_factory=dict)   # раунд -> [id сообщений бота]
@@ -544,7 +512,7 @@ def track(trial, rnd, message_id):
 
 async def purge(client, trial, below):
     """Удаляет служебные сообщения бота из раундов раньше below. Карточка дела,
-    итоговое сообщение и команды участников (в том числе /бросок) не трогаются."""
+    ходы, вердикт и команды участников (в том числе /бросок) не трогаются."""
     if not CLEANUP:
         return
 
@@ -574,7 +542,8 @@ def role_line(trial, side):
     return f"{meta['icon']} <b>{meta['title'].capitalize()}:</b> {who}"
 
 
-def _card(trial, recruiting, level):
+def card_text(trial, recruiting=True):
+    """Карточка дела: статья, обстоятельства, стороны. Правится без новых сообщений."""
     head = [
         "⚖️ <b>СУД ЧАТА</b>",
         "",
@@ -597,22 +566,37 @@ def _card(trial, recruiting, level):
     else:
         head.append("🔒 Стороны определены")
 
-    if trial.opening or trial.log:
-        head += ["", "📋 <b>ПРОТОКОЛ ЗАСЕДАНИЯ</b>"]
+    if trial.opening:
+        head.append("")
         head += [f"<i>{esc(x)}</i>" for x in trial.opening]
-        for turn in trial.log:
-            head += ["", turn_text(trial, turn, level)]
     return "\n".join(head)
 
 
-def card_text(trial, recruiting=True):
-    """Карточка дела, она же протокол. Роли и ходы дописываются правкой
-    сообщения, без новых. Если не влезает в сообщение, протокол ужимается."""
-    for level in (0, 1, 2):
-        text = _card(trial, recruiting, level)
-        if len(text) <= MESSAGE_LIMIT:
-            break
-    return text
+def plain(text):
+    """HTML-разметка сообщения → обычный текст для файла."""
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+def protocol_text(trial, verdict):
+    """Протокол заседания целиком: дело, все ходы и вердикт."""
+    parts = ["ПРОТОКОЛ ЗАСЕДАНИЯ", plain(card_text(trial, recruiting=False))]
+    parts += [plain(turn_text(trial, turn)) for turn in trial.log]
+    parts.append("ВЕРДИКТ\n" + plain(verdict).strip())
+    return ("\n\n" + "─" * 30 + "\n\n").join(parts) + "\n"
+
+
+async def send_verdict(client, trial, verdict, reply_to):
+    """Вердикт с протоколом в .txt. Файл не ушёл — вердикт идёт обычным сообщением."""
+    document = io.BytesIO(protocol_text(trial, verdict).encode("utf-8-sig"))
+    document.name = PROTOCOL_NAME
+    try:
+        await client.send_file(
+            trial.chat_id, document, caption=verdict, parse_mode="html",
+            force_document=True, reply_to=reply_to,
+        )
+    except Exception:
+        log.warning("Не удалось отправить протокол файлом", exc_info=True)
+        await say(client, trial.chat_id, verdict, reply_to=reply_to)
 
 
 async def update_card(client, trial, recruiting=True):
@@ -678,7 +662,6 @@ def floor_text(trial, side, rnd):
         "",
         f"{meta['icon']} {mention(player)}, ваш ход: <code>/бросок ваш аргумент</code>",
         f"Аргумент от {ARG_MIN_LEN} символов даёт +{ARG_BONUS} к броску. "
-        f"Можно начать с выкрика: <code>/бросок Objection! ...</code> "
         f"(у вас {TURN_SECONDS} сек.)",
     ])
 
@@ -707,8 +690,7 @@ def resolve_turn(trial, side, rnd, prev_roll, timed_out, raw_text=None):
     player = trial.players[side]
     who = NPC_NAMES[side] if player is None else mention(player)
 
-    forced_shout, text = ("", "") if timed_out else parse_roll_text(raw_text)
-    forced_shout = forced_shout or None
+    text = "" if timed_out else clean_argument(raw_text)
 
     mods, note = [], ""
     bonus, refused = argument_bonus(trial, text)
@@ -725,7 +707,7 @@ def resolve_turn(trial, side, rnd, prev_roll, timed_out, raw_text=None):
 
     shout, lead, line = make_performance(
         trial, side, roll, rnd, prev=prev_roll,
-        forced_shout=forced_shout, custom_line=text or None,
+        custom_line=text or None,
     )
     trial.log.append(Turn(
         rnd=rnd, side=side, who=who, roll=roll, shout=shout, lead=lead, line=line,
@@ -785,18 +767,22 @@ async def run_trial(client, trial, reply_target):
         roll_event, timed_out = await wait_for_roll(trial, side)
         raw_text = trial.roll_text if roll_event is not None else None
         prev = resolve_turn(trial, side, rnd, prev, timed_out, raw_text)
-        if roll_event is not None:
-            reply_to = roll_event.id
+        message = await say(
+            client, chat_id, turn_text(trial, trial.log[-1]),
+            reply_to=roll_event.id if roll_event is not None else reply_to,
+        )
+        if message is None:
+            return
+        reply_to = message.id
 
         await purge(client, trial, below=rnd + 1)
-        await update_card(client, trial, recruiting=False)
 
-    verdict = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
-    await say(
-        client, chat_id,
-        "🏛 <b>Присяжные удаляются для вынесения вердикта…</b>\n" + final_text(trial, verdict),
-        reply_to=reply_to,
+    result = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
+    verdict = (
+        f"🏛 <b>ВЕРДИКТ</b> по делу {mention(trial.accused)}"
+        + "\n" + final_text(trial, result)
     )
+    await send_verdict(client, trial, verdict, reply_to)
 
 
 # ───────────── Telegram ─────────────
