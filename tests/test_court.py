@@ -204,6 +204,8 @@ class FakeClient:
     def __init__(self):
         self.handlers = []
         self.sent = []
+        self.edits = []
+        self.deleted = []
 
     def on(self, builder):
         def decorator(fn):
@@ -216,6 +218,12 @@ class FakeClient:
                               reply_to=kwargs.get("reply_to"))
         self.sent.append(msg)
         return msg
+
+    async def edit_message(self, chat_id, message_id, text, **kwargs):
+        self.edits.append(SimpleNamespace(id=message_id, text=text))
+
+    async def delete_messages(self, chat_id, ids):
+        self.deleted.append(list(ids))
 
     async def get_entity(self, username):
         return USERS[username]
@@ -312,9 +320,59 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(("НАКАЗАНИЕ" in text), ("ВИНОВЕН." in text))
         # прокурор всегда говорит первым в каждом раунде
         order = [m.text for m in self.client.sent if "бросает кубик ·" in m.text]
+        self.assertLessEqual(len(self.client.sent), 8, "заседание засоряет чат")
+        card_id = self.client.sent[0].id
+        deleted = [i for batch in self.client.deleted for i in batch]
+        self.assertNotIn(card_id, deleted, "карточку дела удалять нельзя")
+        final_id = self.client.sent[-1].id
+        self.assertNotIn(final_id, deleted, "вердикт удалять нельзя")
+        middle = [m.id for m in self.client.sent[1:-1]]
+        self.assertEqual(sorted(deleted), sorted(middle), "сообщения раундов должны быть удалены")
+        self.assertIn("Пётр", self.client.edits[-1].text)   # роли видны в карточке
+        self.assertIn("Анна", self.client.edits[-1].text)
         self.assertIn("ПРОКУРОР", order[0])
         self.assertIn("АДВОКАТ", order[1])
         self.assertEqual(len(court.TRIALS), 0)
+
+    async def test_round_messages_are_deleted_when_next_round_starts(self):
+        task = await self.start_trial()
+        await asyncio.sleep(0.05)
+        await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
+        await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
+        seen_at_round_2 = None
+        while not task.done():
+            trial = court.TRIALS.get(CHAT)
+            if trial and trial.waiting:
+                if trial.round == 2 and trial.waiting == "prosecutor" and seen_at_round_2 is None:
+                    seen_at_round_2 = [i for b in self.client.deleted for i in b]
+                who = self.prosecutor if trial.waiting == "prosecutor" else self.lawyer
+                await self.dispatch(FakeEvent("/бросок", who))
+            await asyncio.sleep(0.01)
+        await task
+        # к началу 2-го раунда сообщения 1-го уже удалены, а 2-й ещё нет
+        self.assertTrue(seen_at_round_2)
+        round2_msg = self.client.sent[3].id
+        self.assertNotIn(round2_msg, seen_at_round_2)
+
+    async def test_cleanup_can_be_switched_off(self):
+        with mock.patch.object(court, "CLEANUP", False):
+            task = await self.start_trial()
+            await asyncio.sleep(0.05)
+            await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
+            await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
+            await self.play_rolls(task, {"prosecutor": self.prosecutor, "lawyer": self.lawyer})
+        self.assertEqual(self.client.deleted, [])
+
+    async def test_player_commands_are_never_deleted(self):
+        task = await self.start_trial()
+        await asyncio.sleep(0.05)
+        commands = [FakeEvent("/суд прокурор", self.prosecutor),
+                    FakeEvent("/суд адвокат", self.lawyer)]
+        for command in commands:
+            await self.dispatch(command)
+        await self.play_rolls(task, {"prosecutor": self.prosecutor, "lawyer": self.lawyer})
+        deleted = [i for batch in self.client.deleted for i in batch]
+        self.assertTrue(all(i >= 1000 for i in deleted), "удалены не только сообщения бота")
 
     async def test_first_to_claim_gets_the_role(self):
         task = await self.start_trial()
@@ -331,17 +389,19 @@ class Session(unittest.IsolatedAsyncioTestCase):
             phrase in self.texts() for phrase in L.ROLE_TAKEN
         ), "опоздавшему не сообщили, что роль занята")
 
-    async def test_accused_cannot_prosecute_and_nobody_holds_both_roles(self):
+    async def test_accused_cannot_take_any_role_and_nobody_holds_both(self):
         task = await self.start_trial()
         await asyncio.sleep(0.05)
         await self.dispatch(FakeEvent("/суд прокурор", self.accused))
-        self.assertIsNone(court.TRIALS[CHAT].players["prosecutor"])
+        await self.dispatch(FakeEvent("/суд адвокат", self.accused))
+        trial = court.TRIALS[CHAT]
+        self.assertIsNone(trial.players["prosecutor"])
+        self.assertIsNone(trial.players["lawyer"])
         await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
         await self.dispatch(FakeEvent("/суд адвокат", self.prosecutor))
-        self.assertIsNone(court.TRIALS[CHAT].players["lawyer"])
-        await self.dispatch(FakeEvent("/суд адвокат", self.accused))  # сам себе адвокат можно
-        self.assertEqual(court.TRIALS[CHAT].players["lawyer"].id, 1)
-        await self.play_rolls(task, {"prosecutor": self.prosecutor, "lawyer": self.accused})
+        self.assertIsNone(trial.players["lawyer"])
+        await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
+        await self.play_rolls(task, {"prosecutor": self.prosecutor, "lawyer": self.lawyer})
 
     async def test_wrong_player_cannot_roll(self):
         task = await self.start_trial()

@@ -33,9 +33,10 @@ ROUNDS = 3
 RECRUIT_SECONDS = 90      # сколько ждём желающих на роли
 TURN_SECONDS = 90         # сколько ждём /бросок в свой ход
 JURY_SIZE = 12
+CLEANUP = True            # с началом нового раунда удалять сообщения прошлого
+CLEAN_LAST_ROUND = True   # и сообщения последнего раунда, когда выходит вердикт
 DC_RANGE = (10, 13)       # сложность дела (СЛ) выбирается на всё заседание
 NPC_NAMES = {"prosecutor": "Дежурный прокурор", "lawyer": "Дежурный адвокат"}
-LINE = "━━━━━━━━━━━━━━━━━━━━"
 
 SIDES = {
     "prosecutor": {"icon": "🔴", "title": "ПРОКУРОР", "role": "прокурора", "party": "обвинению"},
@@ -322,7 +323,7 @@ def build_turn_text(trial, side, who, rnd, roll, shout, lead, line, jury, timed_
     out.append(roll_math(roll, trial.dc))
     if mod_reason:
         out.append(f"<i>Модификатор: {esc(mod_reason)}</i>")
-    out += [roll_verdict_label(roll, side), "", f"<i>{esc(lead)}</i>",
+    out += [roll_verdict_label(roll, side), "",
             f"<b>«{esc(shout.upper())}»</b> {esc(line)}", "",
             f"🪑 <b>{esc(jury[0])}</b> {esc(jury[1])}"]
     return "\n".join(out)
@@ -356,9 +357,35 @@ class Trial:
     used_lines: set = field(default_factory=set)
     used_shouts: dict = field(default_factory=lambda: {"prosecutor": set(), "lawyer": set()})
     rolls: dict = field(default_factory=lambda: {"prosecutor": [], "lawyer": []})
+    card_id: int = None
+    round: int = 1
+    tracked: dict = field(default_factory=dict)   # раунд -> [id сообщений бота]
 
 
 TRIALS = {}
+
+
+def track(trial, rnd, message_id):
+    """Запоминает сообщение бота в раунде, чтобы удалить его после раунда."""
+    if message_id is not None:
+        trial.tracked.setdefault(rnd, []).append(message_id)
+
+
+async def purge(client, trial, below):
+    """Удаляет сообщения бота из раундов раньше below. Карточка дела и
+    команды участников (в том числе /бросок) не трогаются."""
+    if not CLEANUP:
+        return
+
+    ids = []
+    for rnd in sorted(r for r in trial.tracked if r < below):
+        ids += trial.tracked.pop(rnd)
+
+    if ids:
+        try:
+            await client.delete_messages(trial.chat_id, ids)
+        except Exception:
+            log.warning("Не удалось удалить сообщения суда", exc_info=True)
 
 
 async def say(client, chat_id, text, reply_to=None):
@@ -368,12 +395,18 @@ async def say(client, chat_id, text, reply_to=None):
     )
 
 
-def opening_text(trial):
+def role_line(trial, side):
+    meta = SIDES[side]
+    player = trial.players[side]
+    cmd = "прокурор" if side == "prosecutor" else "адвокат"
+    who = mention(player) if player is not None else f"свободно — <code>/суд {cmd}</code>"
+    return f"{meta['icon']} <b>{meta['title'].capitalize()}:</b> {who}"
+
+
+def card_text(trial, recruiting=True):
+    """Карточка дела. Роли в ней обновляются правкой сообщения, без новых."""
     head = [
         "⚖️ <b>СУД ЧАТА</b>",
-        LINE,
-        "",
-        f"📁 <b>ДЕЛО № {random.randint(1, 9999):04d}/СУД</b>",
         "",
         "<b>ПОДСУДИМЫЙ</b>",
         f"👤 {mention(trial.accused)}",
@@ -385,19 +418,34 @@ def opening_text(trial):
         f"<i>{esc(trial.circumstance)}</i>",
         "",
         f"🎲 Сложность дела: <b>{trial.dc}</b>",
-        LINE,
-        "🧑‍⚖️ <b>Нужны стороны. Кто первый напишет, тот и займёт роль:</b>",
-        "🔴 <code>/суд прокурор</code>",
-        "🔵 <code>/суд адвокат</code>",
-        f"⏳ Ждём {RECRUIT_SECONDS} сек.",
+        "",
+        role_line(trial, "prosecutor"),
+        role_line(trial, "lawyer"),
     ]
+    if recruiting:
+        head.append(f"⏳ Кто первый напишет, тот и займёт роль. Ждём {RECRUIT_SECONDS} сек.")
+    else:
+        head.append("🔒 Стороны определены")
     return "\n".join(head)
+
+
+async def update_card(client, trial, recruiting=True):
+    """Правит карточку; если не вышло, молча продолжаем (роли всё равно записаны)."""
+    if trial.card_id is None:
+        return
+    try:
+        await client.edit_message(
+            trial.chat_id, trial.card_id, card_text(trial, recruiting),
+            parse_mode="html", link_preview=False,
+        )
+    except Exception:
+        log.warning("Не удалось обновить карточку дела", exc_info=True)
 
 
 def final_text(trial, result):
     p_rolls, l_rolls = trial.rolls["prosecutor"], trial.rolls["lawyer"]
     lines = [
-        LINE,
+        "",
         "📊 <b>ХОД ЗАСЕДАНИЯ</b>",
         scoreboard(p_rolls, l_rolls),
         f"Удачных бросков: 🔴 <b>{result['prosecutor_wins']}</b> · 🔵 <b>{result['lawyer_wins']}</b>",
@@ -435,49 +483,49 @@ def final_text(trial, result):
 
 # ───────────── Ход заседания ─────────────
 
-async def play_turn(client, trial, side, rnd, prev_roll):
-    """Один бросок стороны. None — сообщение не отправилось (чат закрыт)."""
+def floor_text(trial, side, rnd):
+    """Объявление очереди. Уходит в одном сообщении с результатом прошлого броска."""
     meta = SIDES[side]
     player = trial.players[side]
-    npc = player is None
-    who = NPC_NAMES[side] if npc else mention(player)
-
+    who = NPC_NAMES[side] if player is None else mention(player)
     pool = L.FLOOR_PROSECUTOR if side == "prosecutor" else L.FLOOR_LAWYER
-    floor_lines = [
-        f"{LINE}",
+    lines = [
         f"⚖️ <b>РАУНД {rnd} из {ROUNDS}</b> · слово {meta['party']}",
         f"<i>{esc(random.choice(pool))}</i>",
         "",
     ]
-    if npc:
-        floor_lines.append(f"{meta['icon']} {who} бросает кубик сам.")
+    if player is None:
+        lines.append(f"{meta['icon']} {who} бросает кубик сам.")
     else:
-        floor_lines.append(
+        lines.append(
             f"{meta['icon']} {who}, бросайте кубик: <code>/бросок</code> "
             f"(у вас {TURN_SECONDS} сек.)"
         )
+    return "\n".join(lines)
 
-    floor = await say(client, trial.chat_id, "\n".join(floor_lines))
-    if floor is None:
-        return None
 
-    roll_event = None
-    timed_out = False
-
-    if npc:
+async def wait_for_roll(trial, side):
+    """(событие /бросок или None, время вышло?)"""
+    if trial.players[side] is None:
         await asyncio.sleep(random.uniform(0.5, 1.5))
-    else:
-        trial.signal = asyncio.Event()
-        trial.roll_event = None
-        trial.waiting = side
-        try:
-            await asyncio.wait_for(trial.signal.wait(), TURN_SECONDS)
-            roll_event = trial.roll_event
-        except asyncio.TimeoutError:
-            timed_out = True
-        finally:
-            trial.waiting = None
+        return None, False
 
+    trial.signal = asyncio.Event()
+    trial.roll_event = None
+    trial.waiting = side
+    try:
+        await asyncio.wait_for(trial.signal.wait(), TURN_SECONDS)
+        return trial.roll_event, False
+    except asyncio.TimeoutError:
+        return None, True
+    finally:
+        trial.waiting = None
+
+
+def resolve_turn(trial, side, rnd, prev_roll, timed_out):
+    """Бросок и текст результата. (Roll, текст)"""
+    player = trial.players[side]
+    who = NPC_NAMES[side] if player is None else mention(player)
     mod, mod_reason = momentum(prev_roll)
     roll = roll_d20(trial.dc, mod, disadvantage=timed_out)
     trial.rolls[side].append(roll)
@@ -487,18 +535,16 @@ async def play_turn(client, trial, side, rnd, prev_roll):
     text = build_turn_text(
         trial, side, who, rnd, roll, shout, lead, line, jury, timed_out, mod_reason
     )
-
-    reply_to = roll_event.id if roll_event is not None else floor.id
-    sent = await say(client, trial.chat_id, text, reply_to=reply_to)
-    return roll if sent is not None else None
+    return roll, text
 
 
 async def run_trial(client, trial, reply_target):
     chat_id = trial.chat_id
 
-    sent = await say(client, chat_id, opening_text(trial), reply_to=reply_target)
-    if sent is None:
+    card = await say(client, chat_id, card_text(trial), reply_to=reply_target)
+    if card is None:
         return
+    trial.card_id = card.id
 
     trial.ready = asyncio.Event()
     trial.phase = "recruit"
@@ -512,30 +558,54 @@ async def run_trial(client, trial, reply_target):
     missing = [s for s in ("prosecutor", "lawyer") if trial.players[s] is None]
 
     if len(missing) == 2:
-        await say(client, chat_id, f"🚪 {random.choice(L.NO_SHOW)}")
+        await update_card(client, trial, recruiting=False)
+        await say(client, chat_id, f"🚪 {random.choice(L.NO_SHOW)}", reply_to=card.id)
         return
 
+    await update_card(client, trial, recruiting=False)
+
+    intro = [f"🔔 {random.choice(L.OPENING)}"]
     if missing:
-        side = missing[0]
-        await say(
-            client, chat_id,
-            f"🧑‍⚖️ На роль {SIDES[side]['role']} никто не вызвался. "
-            f"Суд назначает дежурного, кубик за него бросит секретарь.",
+        intro.append(
+            f"🧑‍⚖️ На роль {SIDES[missing[0]]['role']} никто не вызвался. "
+            f"Суд назначает дежурного, кубик за него бросит секретарь."
         )
 
-    await say(client, chat_id, f"🔔 {random.choice(L.OPENING)}")
+    turns = [(rnd, side) for rnd in range(1, ROUNDS + 1)
+             for side in ("prosecutor", "lawyer")]
 
+    # Каждое сообщение: результат прошлого броска + объявление следующей очереди.
+    pending = "\n".join(intro) + "\n\n" + floor_text(trial, turns[0][1], turns[0][0])
+    reply_to = card.id
     prev = None
-    for rnd in range(1, ROUNDS + 1):
-        for side in ("prosecutor", "lawyer"):
-            roll = await play_turn(client, trial, side, rnd, prev)
-            if roll is None:
-                return
-            prev = roll
 
-    await say(client, chat_id, "🏛 <b>Присяжные удаляются для вынесения вердикта…</b>")
-    result = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
-    await say(client, chat_id, final_text(trial, result))
+    for index, (rnd, side) in enumerate(turns):
+        trial.round = rnd
+        if side == "prosecutor" and rnd > 1:
+            await purge(client, trial, below=rnd)
+
+        sent = await say(client, chat_id, pending, reply_to=reply_to)
+        if sent is None:
+            return
+        track(trial, rnd, sent.id)
+
+        roll_event, timed_out = await wait_for_roll(trial, side)
+        roll, result = resolve_turn(trial, side, rnd, prev, timed_out)
+        prev = roll
+        reply_to = roll_event.id if roll_event is not None else sent.id
+
+        if index + 1 < len(turns):
+            next_rnd, next_side = turns[index + 1]
+            pending = result + "\n\n" + floor_text(trial, next_side, next_rnd)
+        else:
+            verdict = tally(trial.rolls["prosecutor"], trial.rolls["lawyer"])
+            pending = (
+                result + "\n\n🏛 <b>Присяжные удаляются для вынесения вердикта…</b>\n"
+                + final_text(trial, verdict)
+            )
+
+    await purge(client, trial, below=ROUNDS + 1 if CLEAN_LAST_ROUND else ROUNDS)
+    await say(client, chat_id, pending, reply_to=reply_to)
 
 
 # ───────────── Telegram ─────────────
@@ -628,38 +698,34 @@ def register_court(client):
             return
 
         if trial.players[side] is not None:
-            await say(client, event.chat_id, f"🙅 {random.choice(L.ROLE_TAKEN)}",
-                      reply_to=event.id)
+            reply = await say(client, event.chat_id, f"🙅 {random.choice(L.ROLE_TAKEN)}",
+                              reply_to=event.id)
+            if reply is not None:
+                track(trial, 1, reply.id)
             return
 
-        if side == "prosecutor" and user.id == trial.accused.id:
-            await say(client, event.chat_id, f"🙅 {random.choice(L.PROSECUTOR_IS_ACCUSED)}",
-                      reply_to=event.id)
+        if user.id == trial.accused.id:
+            pool = L.PROSECUTOR_IS_ACCUSED if side == "prosecutor" else L.LAWYER_IS_ACCUSED
+            reply = await say(client, event.chat_id, f"🙅 {random.choice(pool)}",
+                              reply_to=event.id)
+            if reply is not None:
+                track(trial, 1, reply.id)
             return
 
         other = "lawyer" if side == "prosecutor" else "prosecutor"
         if trial.players[other] is not None and trial.players[other].id == user.id:
-            await say(client, event.chat_id, f"🙅 {random.choice(L.BOTH_ROLES)}",
-                      reply_to=event.id)
+            reply = await say(client, event.chat_id, f"🙅 {random.choice(L.BOTH_ROLES)}",
+                              reply_to=event.id)
+            if reply is not None:
+                track(trial, 1, reply.id)
             return
 
         trial.players[side] = user
-        meta = SIDES[side]
-        lines = [f"{meta['icon']} {mention(user)} выступит в роли <b>{meta['role']}</b>."]
-
-        if side == "lawyer" and user.id == trial.accused.id:
-            lines.append(f"<i>{esc(random.choice(L.SELF_DEFENCE))}</i>")
-
-        if trial.players[other] is None:
-            free = SIDES[other]
-            lines.append(
-                f"Свободна роль {free['role']}: <code>/суд "
-                f"{'прокурор' if other == 'prosecutor' else 'адвокат'}</code>"
-            )
-        else:
+        other = "lawyer" if side == "prosecutor" else "prosecutor"
+        if trial.players[other] is not None:
             trial.ready.set()
 
-        await say(client, event.chat_id, "\n".join(lines), reply_to=event.id)
+        await update_card(client, trial, recruiting=True)
 
     @client.on(events.NewMessage(pattern=r"(?i)^/бросок(?:@\w+)?\s*$"))
     async def court_roll_handler(event):
@@ -682,9 +748,11 @@ def register_court(client):
         player = trial.players[trial.waiting]
         if player is None or sender_id != player.id:
             if sender_id in player_ids:
-                await say(client, event.chat_id,
-                          "🎲 Сейчас не ваша очередь. Судья делает вид, что ничего не заметил.",
-                          reply_to=event.id)
+                reply = await say(client, event.chat_id,
+                                  "🎲 Сейчас не ваша очередь. Судья делает вид, что ничего не заметил.",
+                                  reply_to=event.id)
+                if reply is not None:
+                    track(trial, trial.round, reply.id)
             return
 
         trial.roll_event = event
