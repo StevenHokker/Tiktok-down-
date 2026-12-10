@@ -251,7 +251,7 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .p[data-v="1"]>.gl{stroke:#ff1f3a;stroke-width:7;opacity:.55}
 .p.p[data-v="1"]>.card{stroke:#ff3b4f;stroke-width:2.4}
 /* живые эффекты: «сок» по ветвям, рост линий, листья распускаются, блик на карточках */
-.fl{fill:none;stroke:#f0d49a;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;opacity:.9;animation:sap 6s linear infinite}
+.fl{fill:none;stroke:#f0d49a;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;opacity:.9;animation:sap 6s linear infinite;animation-fill-mode:backwards}
 .m .fl{stroke:#ffd9e5}
 .m[data-i="1"] .fl{stroke:#ff9aa3;stroke-width:3.2}
 .e.ad .fl{stroke:#c4eafa}

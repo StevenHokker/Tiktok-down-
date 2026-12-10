@@ -388,7 +388,9 @@ function buildFx(){
   });
   svg.querySelectorAll('.p').forEach(function(g,i){
     var c=g.querySelector('.card'),y=c?+c.getAttribute('y'):0;
-    g.style.animationDelay=(Math.max(0,Math.min(1,(y-vb[1])/H))*0.7+(i%4)*0.05)+'s';});
+    g.style.animationDelay=(Math.max(0,Math.min(1,(y-vb[1])/H))*0.7+(i%4)*0.05)+'s';
+    /* появление карточки играет один раз: иначе при каждом показе из .gone (фильтр, время) оно запускалось бы заново */
+    g.addEventListener('animationend',function(e){if(e.target===g){g.style.animation='none';g.style.animationDelay='';}});});
 }
 function fxApply(){
   document.body.classList.toggle('still',!fxOn||!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches));
