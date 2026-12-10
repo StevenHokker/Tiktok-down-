@@ -366,7 +366,8 @@ function lines(){return Array.prototype.slice.call(svg.querySelectorAll('.e poly
 function plen(p){try{return p.getTotalLength();}catch(e){return 0;}}
 function buildFx(){
   if(fxBuilt)return;fxBuilt=true;
-  var vb=HV.split(' ').map(Number),H=vb[3]||1,n=0;
+  var vb=HV.split(' ').map(Number),H=vb[3]||1,n=0,
+    io=window.IntersectionObserver&&new IntersectionObserver(function(l){l.forEach(function(e){e.target.classList.toggle('xoff',!e.isIntersecting);});},{rootMargin:'60px'});
   lines().forEach(function(pl){
     var L=plen(pl);if(!(L>12))return;n++;
     var g=pl.parentNode,dashed=pl.getAttribute('stroke-dasharray')&&g.classList.contains('far')||g.classList.contains('ad')||g.getAttribute('data-k')==='x';
@@ -383,7 +384,7 @@ function buildFx(){
     f.style.strokeDasharray=pulse+' '+(L+pulse);
     f.style.animationDuration=Math.max(3.6,Math.min(12,L/70/0.6))+'s';
     f.style.animationDelay=(1.6+delay+(n*0.53)%4)+'s';
-    g.appendChild(f);
+    g.appendChild(f);if(io)io.observe(f);
   });
   svg.querySelectorAll('.p').forEach(function(g,i){
     var c=g.querySelector('.card'),y=c?+c.getAttribute('y'):0;

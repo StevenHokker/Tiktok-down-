@@ -261,6 +261,8 @@ svg{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-high
 .live .p{animation:leaf .6s ease-out backwards}
 @keyframes leaf{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
 .live .p{transform-box:fill-box;transform-origin:center}
+/* вне экрана «сок» стоит на паузе */
+.fl.xoff{animation-play-state:paused}
 body.still .fl,body.still .shn{display:none}
 body.still .live .p,body.still .gr{animation:none}
 @media (prefers-reduced-motion:reduce){.fl,.shn{display:none}.live .p,.gr{animation:none}}
