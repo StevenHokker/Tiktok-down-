@@ -102,6 +102,14 @@ RESTRICTED_COMMANDS = {
     "/warcrime",
 }
 
+# Подкоманды ограниченных команд, которыми пользуются все участники:
+# владелец открывает суд, а роли прокурора и адвоката занимают сами участники.
+PUBLIC_SUBCOMMANDS = {"/суд": {"прокурор", "адвокат"}}
+
+
+def is_public_subcommand(command, parts):
+    return len(parts) > 1 and parts[1].lower() in PUBLIC_SUBCOMMANDS.get(command, ())
+
 # COMMAND_RIGHTS_SYSTEM_V1
 
 # Команды, ответы которых идут без реплая на сообщение вызвавшего.
@@ -124,6 +132,7 @@ COMMAND_RIGHTS_DB = Path(__file__).with_name("command_rights.db")
 KNOWN_COMMANDS = {
     "/pidor",
     "/суд",
+    "/бросок",
     "/судьба",
     "/апокалипсис",
     "/проклятие",
@@ -469,6 +478,7 @@ async def _whitelist_dispatch(callback, event):
 
     restricted = (
         (command.startswith("/") or is_reputation_vote)
+        and not is_public_subcommand(command, parts)
         and command_is_denied(event.chat_id, command)
     )
 
