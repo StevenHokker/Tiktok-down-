@@ -41,11 +41,11 @@ def utf16_len(text):
     return len(text.encode("utf-16-le")) // 2
 
 
-def with_collapsed_quote(head, body):
-    """Шапка видна сразу, подробности — в сворачиваемой цитате."""
+def with_collapsed_quote(head, body, tail=""):
+    """Шапка видна сразу, подробности — в сворачиваемой цитате, подвал после неё."""
     head_text, head_entities = tg_html.parse(head)
     body_text, body_entities = tg_html.parse(body)
-    start = utf16_len(head_text + "\n\n")
+    start = utf16_len(head_text + "\n")
 
     for entity in body_entities:
         entity.offset += start
@@ -53,10 +53,29 @@ def with_collapsed_quote(head, body):
     quote = MessageEntityBlockquote(
         offset=start, length=utf16_len(body_text), collapsed=True
     )
-    return (
-        head_text + "\n\n" + body_text,
-        head_entities + [quote] + body_entities,
-    )
+
+    text = head_text + "\n" + body_text
+    entities = head_entities + [quote] + body_entities
+
+    if tail:
+        tail_text, tail_entities = tg_html.parse(tail)
+        tail_start = utf16_len(text + "\n\n")
+        for entity in tail_entities:
+            entity.offset += tail_start
+        text += "\n\n" + tail_text
+        entities += tail_entities
+
+    entities.sort(key=lambda e: e.offset)
+    return text, entities
+
+
+def bullets(value):
+    if isinstance(value, (list, tuple)):
+        items = [str(v).strip() for v in value]
+    else:
+        items = [x.strip() for x in str(value or "—").splitlines()]
+    items = [x for x in items if x] or ["—"]
+    return "\n".join(f"▪️ {html.escape(x)}" for x in items)
 
 
 def register_warcrime(client):
@@ -112,28 +131,41 @@ def register_warcrime(client):
 
             esc = lambda key: html.escape(str(case.get(key) or "—"))
 
+            line = "━━━━━━━━━━━━━━━━━━━━"
+
             head = "\n".join([
                 "⚖️ <b>МЕЖДУНАРОДНЫЙ ТРИБУНАЛ</b>",
-                "━━━━━━━━━━━━━━━━━━",
-                f"<b>ДЕЛО № {random.randint(1, 9999):04d}/ICT</b>",
+                line,
                 "",
-                f"<b>ОБВИНЯЕМЫЙ:</b> {mention}",
-                f"📜 <b>{esc('title')}</b>",
-                f"📅 {esc('date')}",
-                f"📍 {esc('place')}",
+                f"📁 <b>ДОСЬЕ № {random.randint(1, 9999):04d}/ICT</b>",
                 "",
-                f"⚔️ <b>Конфликт:</b> {esc('war')}",
-                f"🎖 <b>Исполнители в реальном деле:</b> {esc('perpetrator')}",
-                f"📊 <b>Число жертв:</b> {esc('scale')}",
-                f"🩸 <b>Пострадавшие:</b> {esc('victims')}",
+                "<b>ОБВИНЯЕМЫЙ</b>",
+                f"👤 {mention}",
+                "",
+                "🔴 <b>ПРЕДМЕТ ОБВИНЕНИЯ</b>",
+                esc('title'),
+                "",
+                f"📅 <b>Период:</b> {esc('date')}",
+                f"📍 <b>Территория:</b> {esc('place')}",
+                "",
+                line,
             ])
             body = "\n\n".join([
-                f"⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>\n{esc('details')}",
-                f"⚖️ <b>КВАЛИФИКАЦИЯ</b>\n{esc('qualification')}",
-                f"🏛 <b>РЕШЕНИЕ ПО РЕАЛЬНОМУ ДЕЛУ</b>\n{esc('verdict')}",
+                f"<b>I. ИСТОРИЧЕСКИЕ ОБСТОЯТЕЛЬСТВА</b>\n{esc('details')}",
+                (
+                    "<b>II. МАСШТАБ ПРЕСТУПЛЕНИЙ</b>\n"
+                    f"📊 <b>Число жертв:</b> {esc('scale')}\n"
+                    f"🩸 <b>Пострадавшие:</b> {esc('victims')}"
+                ),
+                f"<b>III. ЮРИДИЧЕСКАЯ КВАЛИФИКАЦИЯ</b>\n{bullets(case.get('qualification'))}",
+                f"<b>IV. РЕШЕНИЕ СУДА</b>\n🏛 {esc('verdict')}",
             ])
+            tail = (
+                f"{line}\n"
+                "📜 <b>ДОСЬЕ СОСТАВЛЕНО НА ОСНОВЕ ИСТОРИЧЕСКИХ СОБЫТИЙ.</b>"
+            )
 
-            text, entities = with_collapsed_quote(head, body)
+            text, entities = with_collapsed_quote(head, body, tail)
             await event.client.send_human_message(
                 event.chat_id,
                 text,
