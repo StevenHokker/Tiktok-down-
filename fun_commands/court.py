@@ -11,9 +11,9 @@ from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
-from telethon import events
+from telethon import events, functions, utils
 from telethon.extensions import html as tg_html
-from telethon.tl.types import MessageEntityBlockquote
+from telethon.tl.types import MessageEntityBlockquote, UpdateMessageReactions
 from internals.randomizer import choice as no_repeat_choice
 from administration.bot_logging import get_logger
 
@@ -573,39 +573,38 @@ def article_group(number):
 
 
 def short_title(title, limit=140):
-    title = " ".join(str(title).split())
+    title = " ".join(str(title).split()).rstrip(" .")
     return title if len(title) <= limit else title[: limit - 1].rstrip() + "…"
 
 
 def pick_lines(number, title, chat_id=0):
-    """Две реплики прокурора и две адвоката под конкретную статью.
+    """По одной реплике прокурора и адвоката под конкретную статью.
 
-    Первая реплика — шаблон с названием статьи, вторая — тематическая
-    (по главе УК РФ) или общая.
+    Шаблон с названием статьи, реплика по теме главы УК РФ или общая.
     """
     group = article_group(number)
     themed_p, themed_l = THEMED.get(group, ([], []))
     title = short_title(title)
 
     def one_side(side, templates, themed, general):
-        first = no_repeat_choice(
-            f"court.templates.{side}", templates, chat_id
-        ).format(title=title, number=number)
+        roll = random.random()
 
-        if themed and random.random() < 0.6:
-            second = no_repeat_choice(
+        if roll < 0.4:
+            return no_repeat_choice(
+                f"court.templates.{side}", templates, chat_id
+            ).format(title=title, number=number)
+
+        if themed and roll < 0.8:
+            return no_repeat_choice(
                 f"court.themed.{group}.{side}", themed, chat_id
             )
-        else:
-            second = no_repeat_choice(
-                f"court.general.{side}", general, chat_id
-            )
 
-        return [first, second]
+        return no_repeat_choice(f"court.general.{side}", general, chat_id)
 
-    prosecutor = one_side("prosecutor", PROSECUTOR_TEMPLATES, themed_p, GENERAL_PROSECUTOR)
-    lawyer = one_side("lawyer", LAWYER_TEMPLATES, themed_l, GENERAL_LAWYER)
-    return prosecutor, lawyer
+    return (
+        one_side("prosecutor", PROSECUTOR_TEMPLATES, themed_p, GENERAL_PROSECUTOR),
+        one_side("lawyer", LAWYER_TEMPLATES, themed_l, GENERAL_LAWYER),
+    )
 
 
 def pick_verdict(guilty, chat_id=0):
@@ -912,26 +911,82 @@ def with_collapsed_quote(head, body, tail=""):
     return text, entities
 
 
+def _emoji_of(reaction):
+    return (getattr(reaction, "emoticon", "") or "").replace("\ufe0f", "")
+
+
+# Карточки, под которыми сейчас идёт голосование:
+# (chat_id, message_id) -> {"seen": {user_id: "g"/"i"}, "lock": Lock}
+ACTIVE_VOTES = {}
+
+
+async def fetch_voters(client, chat_id, message_id):
+    """Кто и как проголосовал под сообщением: ({user_id: 'g'|'i'}, {user_id: user}).
+    Поставил обе реакции — голос не засчитывается."""
+    peer = await client.get_input_entity(chat_id)
+    guilty, innocent, users = set(), set(), {}
+    offset = None
+
+    while True:
+        result = await client(functions.messages.GetMessageReactionsListRequest(
+            peer=peer, id=message_id, limit=100, offset=offset
+        ))
+        users.update({u.id: u for u in result.users})
+
+        for item in result.reactions:
+            user_id = getattr(item.peer_id, "user_id", None)
+            emoji = _emoji_of(item.reaction)
+
+            if user_id is None:
+                continue
+            if emoji == GUILTY_EMOJI:
+                guilty.add(user_id)
+            elif emoji == INNOCENT_EMOJI:
+                innocent.add(user_id)
+
+        offset = getattr(result, "next_offset", None)
+        if not offset or not result.reactions:
+            break
+
+    both = guilty & innocent
+    votes = {uid: "g" for uid in guilty - both}
+    votes.update({uid: "i" for uid in innocent - both})
+    return votes, users
+
+
 async def count_votes(client, chat_id, message_id):
-    """Считает реакции 👍 (виновен) и 👎 (оправдан) под карточкой."""
-    guilty = innocent = 0
+    """Итог голосования: списки проголосовавших и счётчики. Если Telegram не
+    отдаёт список голосовавших, остаются только счётчики реакций."""
+    try:
+        votes, users = await fetch_voters(client, chat_id, message_id)
+        guilty = [users[u] for u, v in votes.items() if v == "g" and u in users]
+        innocent = [users[u] for u, v in votes.items() if v == "i" and u in users]
+        return (
+            guilty,
+            innocent,
+            sum(1 for v in votes.values() if v == "g"),
+            sum(1 for v in votes.values() if v == "i"),
+        )
+    except Exception:
+        log.warning("Список голосовавших недоступен, считаю по счётчикам", exc_info=True)
+
+    guilty_count = innocent_count = 0
 
     try:
         message = await client.get_messages(chat_id, ids=message_id)
         reactions = getattr(message, "reactions", None)
 
         for item in getattr(reactions, "results", None) or []:
-            emoji = getattr(item.reaction, "emoticon", "") or ""
-            emoji = emoji.replace("\ufe0f", "")
+            emoji = _emoji_of(item.reaction)
 
             if emoji == GUILTY_EMOJI:
-                guilty += item.count
+                guilty_count += item.count
             elif emoji == INNOCENT_EMOJI:
-                innocent += item.count
+                innocent_count += item.count
     except Exception:
         log.warning("Не удалось посчитать голоса", exc_info=True)
 
-    return guilty, innocent
+    return [], [], guilty_count, innocent_count
 
 
 def decide(guilty_votes, innocent_votes):
@@ -946,6 +1001,56 @@ def decide(guilty_votes, innocent_votes):
 
 
 def register_court(client):
+
+    async def on_reaction(update):
+        """Отдельное сообщение бота, когда кто-то ставит или снимает реакцию."""
+        try:
+            chat_id = utils.get_peer_id(update.peer)
+            state = ACTIVE_VOTES.get((chat_id, update.msg_id))
+
+            if state is None:
+                return
+
+            async with state["lock"]:
+                votes, users = await fetch_voters(client, chat_id, update.msg_id)
+                seen = state["seen"]
+                lines = []
+
+                for user_id, vote in votes.items():
+                    if seen.get(user_id) == vote or user_id not in users:
+                        continue
+
+                    who = mention(users[user_id])
+                    if vote == "g":
+                        lines.append(f"🗳 {who} проголосовал: {GUILTY_EMOJI} <b>виновен</b>")
+                    else:
+                        lines.append(f"🗳 {who} проголосовал: {INNOCENT_EMOJI} <b>оправдан</b>")
+
+                for user_id in set(seen) - set(votes):
+                    user = users.get(user_id)
+                    if user is not None:
+                        lines.append(f"↩️ {mention(user)} снял голос")
+
+                state["seen"] = dict(votes)
+
+                if lines:
+                    await client.send_message(
+                        chat_id,
+                        "\n".join(lines),
+                        parse_mode="html",
+                        link_preview=False,
+                        reply_to=update.msg_id,
+                    )
+        except Exception:
+            log.warning("Не удалось обработать реакцию под судом", exc_info=True)
+
+    # Регистрируем мимо общего обёрточного add_event_handler из main.py:
+    # он рассчитан на сообщения-команды, а здесь сырое обновление Telegram.
+    # Сообщения шлются только про карточки из ACTIVE_VOTES (то есть из
+    # разрешённых чатов).
+    type(client).add_event_handler(
+        client, on_reaction, events.Raw(types=UpdateMessageReactions)
+    )
 
     @client.on(events.NewMessage(
         outgoing=True,
@@ -1033,10 +1138,8 @@ def register_court(client):
             ])
 
             body = "\n\n".join([
-                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor[0])}",
-                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer[0])}",
-                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor[1])}",
-                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer[1])}",
+                f"🔴 <b>ПРОКУРОР</b>\n{html.escape(prosecutor)}",
+                f"🔵 <b>АДВОКАТ</b>\n{html.escape(lawyer)}",
             ])
 
             vote_tail = (
@@ -1058,10 +1161,20 @@ def register_court(client):
             if sent is None:
                 return
 
-            await asyncio.sleep(VOTE_SECONDS)
+            vote_key = (event.chat_id, sent.id)
+            ACTIVE_VOTES[vote_key] = {"seen": {}, "lock": asyncio.Lock()}
 
-            guilty_votes, innocent_votes = await count_votes(
-                client, event.chat_id, sent.id
+            try:
+                await asyncio.sleep(VOTE_SECONDS)
+            finally:
+                # даём успеть последним уведомлениям и снимаем карточку с наблюдения
+                state = ACTIVE_VOTES.get(vote_key)
+                if state:
+                    async with state["lock"]:
+                        ACTIVE_VOTES.pop(vote_key, None)
+
+            guilty_users, innocent_users, guilty_votes, innocent_votes = (
+                await count_votes(client, event.chat_id, sent.id)
             )
             guilty, note = decide(guilty_votes, innocent_votes)
             phrase = html.escape(pick_verdict(guilty, event.chat_id))
@@ -1069,6 +1182,17 @@ def register_court(client):
             lines = [LINE,
                      f"🗳 <b>ГОЛОСА ЧАТА:</b> {GUILTY_EMOJI} {guilty_votes} · "
                      f"{INNOCENT_EMOJI} {innocent_votes}"]
+
+            if guilty_users:
+                lines.append(
+                    f"{GUILTY_EMOJI} <b>Виновен:</b> "
+                    + ", ".join(mention(u) for u in guilty_users)
+                )
+            if innocent_users:
+                lines.append(
+                    f"{INNOCENT_EMOJI} <b>Оправдан:</b> "
+                    + ", ".join(mention(u) for u in innocent_users)
+                )
             if note:
                 lines.append(f"<i>{note}</i>")
 
