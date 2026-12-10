@@ -141,6 +141,60 @@ class NoirEffects(unittest.TestCase):
             self.assertNotIn(word, out)
 
 
+class NoirBackground(unittest.TestCase):
+    """Растр-полутон и частицы (8 пепла и 4 искры): один контейнер за схемой, лёгкие анимации, «✦» всё останавливает."""
+
+    PAGE = '<html><head></head><body><div id="wrap"><svg></svg></div></body></html>'
+
+    def test_container_is_one_layer_before_the_scheme(self):
+        out = noir.apply(self.PAGE)
+        self.assertEqual(out.count('id="nbg"'), 1)
+        self.assertLess(out.index('id="nbg"'), out.index('<div id="wrap">'))      # ниже схемы: карточки читаются
+        self.assertIn("z-index:0", noir.CSS.split("#nbg{")[1].split("}")[0])
+
+    def test_particle_budget_is_twelve_and_ash_and_sparks_split(self):
+        out = noir.apply(self.PAGE)
+        self.assertEqual(len(re.findall(r'<i class="na[ "]', out)), 8)
+        self.assertEqual(len(re.findall(r'<i class="ns"', out)), 4)
+        self.assertLessEqual(len(re.findall(r"<i class=", out)), 14)
+
+    def test_raster_is_taken_from_the_demo(self):
+        css = noir.CSS
+        self.assertIn("radial-gradient(circle,rgba(240,238,232,.16) 1.2px,transparent 1.6px) 0 0/9px 9px", css)
+        self.assertIn("radial-gradient(circle,rgba(201,0,25,.22) 1.6px,transparent 2.1px) 4px 4px/18px 18px", css)
+        self.assertIn("ndrift 80s linear infinite alternate", css)
+
+    def test_background_animates_only_transform_and_opacity(self):
+        css = noir.CSS
+        for name in ("ndrift", "nashA", "nashB", "nspark"):
+            m = re.search(r"@keyframes %s\{(.*?)\n" % name, css)
+            self.assertIsNotNone(m, name)
+            props = set(re.findall(r"([a-z-]+):", re.sub(r"[\d.]+%|\{", " ", m.group(1))))
+            self.assertLessEqual(props, {"opacity", "transform"}, name)
+        bg = css.split("===== фон:")[1].split("/* панели:")[0]
+        for bad in ("box-shadow", "filter", "blur(", "url("):                       # без теней, размытия и картинок
+            self.assertNotIn(bad, bg)
+
+    def test_background_stops_on_still_reduced_motion_and_hidden_tab(self):
+        css = noir.CSS
+        self.assertIn("body.still #nbg .nbgr{animation:none}", css)
+        self.assertIn("body.still #nbg .nfx{display:none}", css)
+        self.assertIn("body.nhid #nbg", css)
+        rm = css.split("@media(prefers-reduced-motion:reduce)")[1].split("}}")[0]
+        self.assertIn("#nbg .nfx{display:none", rm)
+        out = noir.apply(self.PAGE)
+        self.assertIn("visibilitychange", out)
+
+    def test_old_fixed_backdrop_is_replaced_and_default_theme_untouched(self):
+        self.assertNotIn("html body::before", noir.CSS)
+        import tree_site.page as page
+        with mock.patch.object(page, "get_theme", return_value=0):
+            out = page.build_page("t", "<svg></svg>", "", None, {})
+        self.assertNotIn('id="nbg"', out)
+        with mock.patch.object(page, "get_theme", return_value=2):
+            out = page.build_page("t", "<svg></svg>", "", None, {})
+        self.assertIn('id="nbg"', out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,10 @@
 остаются прежними. Меняются цвета, рамки, шрифты и добавляется пара тихих эффектов.
 Внешних шрифтов и картинок нет (страница должна открываться без сети): гарнитуры берутся из системных,
 «шум» бумаги — крошечная data:-плитка, которая рисуется один раз. Кнопка «✦» (body.still) гасит движение.
+
+Фон: растр-полутон (точки и красный муар, как в печатной манге) и 12 частиц: 8 хлопьев пепла и 4 красные искры.
+Всё лежит в одном контейнере #nbg между фоном и схемой, частицы нарисованы градиентами и двигаются только
+через transform и opacity. «✦», prefers-reduced-motion и скрытая вкладка останавливают движение.
 """
 import re
 
@@ -33,13 +37,31 @@ CSS = r"""
 --shadow:5px 5px 0 #4a0008;--nred:#c90019;--ndeep:#76000c;--npaper:#f0eee8;--nink:#101010;
 --ndisp:__DISP__;--ntype:__TYPE__}
 html body{background:#111;font-family:var(--ndisp);font-size:15px;letter-spacing:.02em}
-html body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:
-radial-gradient(ellipse at 15% 18%,rgba(90,0,11,.55),transparent 38%),
-radial-gradient(ellipse at 88% 85%,rgba(60,60,60,.7),transparent 44%),
-repeating-linear-gradient(130deg,rgba(255,255,255,.025) 0 1px,transparent 1px 5px)}
 html body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:2;opacity:.07;background:url("__NOISE__")}
 html body :is(button,input,select){font-family:var(--ndisp)}
 html body :is(button,input){border-radius:0}
+
+/* ===== фон: растр-полутон + пепел и красные искры; один контейнер между фоном и схемой ===== */
+#nbg{position:fixed;inset:0;z-index:0;contain:layout paint;pointer-events:none;overflow:hidden;background:#111}
+#nbg .nbgr{position:absolute;inset:-12%;pointer-events:none;will-change:transform;
+background:radial-gradient(circle,rgba(240,238,232,.16) 1.2px,transparent 1.6px) 0 0/9px 9px,
+radial-gradient(circle,rgba(201,0,25,.22) 1.6px,transparent 2.1px) 4px 4px/18px 18px;
+animation:ndrift 80s linear infinite alternate}
+@keyframes ndrift{to{transform:translate3d(26px,18px,0)}}
+/* статичная виньетка вместо тяжёлых масок: не анимируется */
+#nbg .nvig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(17,17,17,0) 30%,rgba(17,17,17,.55) 70%,rgba(17,17,17,.92) 100%),radial-gradient(ellipse at 14% 16%,rgba(90,0,11,.45),transparent 38%)}
+#nbg .nfx{position:absolute;inset:0;pointer-events:none}
+#nbg .nfx i{position:absolute;display:block;opacity:0;border-radius:50%}
+#nbg .na{top:0;background:radial-gradient(ellipse at 40% 40%,#f0eee8 0,rgba(169,167,164,.65) 50%,rgba(169,167,164,0) 74%);animation:nashA linear infinite}
+#nbg .na.g{background:radial-gradient(ellipse at 40% 40%,#a9a7a4 0,rgba(120,118,115,.6) 50%,rgba(120,118,115,0) 74%)}
+#nbg .na.b{animation-name:nashB}
+@keyframes nashA{0%{opacity:0;transform:translate3d(0,-5vh,0) rotate(0deg)}8%{opacity:var(--o)}25%{transform:translate3d(16px,24vh,0) rotate(30deg)}50%{transform:translate3d(-12px,50vh,0) rotate(-24deg)}75%{transform:translate3d(14px,78vh,0) rotate(26deg)}92%{opacity:var(--o)}100%{opacity:0;transform:translate3d(0,108vh,0) rotate(0deg)}}
+@keyframes nashB{0%{opacity:0;transform:translate3d(0,-5vh,0) rotate(0deg)}8%{opacity:var(--o)}25%{transform:translate3d(-16px,24vh,0) rotate(-30deg)}50%{transform:translate3d(12px,50vh,0) rotate(24deg)}75%{transform:translate3d(-14px,78vh,0) rotate(-26deg)}92%{opacity:var(--o)}100%{opacity:0;transform:translate3d(0,108vh,0) rotate(0deg)}}
+#nbg .ns{top:100%;background:radial-gradient(circle,#ff4a5c 0,#c90019 42%,rgba(201,0,25,0) 74%);animation:nspark linear infinite}
+@keyframes nspark{0%{opacity:0;transform:translate3d(0,0,0)}10%{opacity:var(--o)}30%{opacity:.25;transform:translate3d(10px,-22vh,0)}44%{opacity:var(--o)}62%{opacity:.3;transform:translate3d(-8px,-46vh,0)}100%{opacity:0;transform:translate3d(6px,-78vh,0)}}
+body.still #nbg .nbgr{animation:none}
+body.still #nbg .nfx{display:none}
+body.nhid #nbg :is(.nbgr,.nfx i){animation-play-state:paused}
 
 /* панели: чёрные, резкие, без скруглений */
 html body :is(.brand,.tools,.search,.zoom,.mm,.flt,.legend,#res,#tlBar){background:rgba(9,9,9,.94);border:1px solid rgba(240,238,232,.28);border-radius:0;box-shadow:4px 4px 0 rgba(0,0,0,.6)}
@@ -232,7 +254,7 @@ html body #intro:not(.gone) #enter{animation:nbeat 2.2s ease-in-out infinite}
 body.still #wrap .p,body.still #wrap .p>.sh1{transition:none}
 body.still #wrap .sd,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search),body.still #enter{animation:none!important}
 body.still #wrap :is(.lamp,.hb,.nsi),body.still .info.open::after{animation:none!important}
-@media(prefers-reduced-motion:reduce){html body *,#wrap *,html body .info::after{animation:none!important}}
+@media(prefers-reduced-motion:reduce){html body *,#wrap *,html body .info::after{animation:none!important}#nbg .nfx{display:none}}
 
 /* ── четыре «поломки архива». Анимируются только transform, translate и opacity (без теней, фильтров и размытия),
    каждая короткая и редкая; кнопка «✦» и prefers-reduced-motion их выключают. ── */
@@ -300,6 +322,43 @@ _INTRO_TAG = ('<button id="enter" type="button">',
               '<div class="ntag">В каждой семье есть <span>тёмная сторона.</span></div><button id="enter" type="button">')
 
 
+def _ash(count=8):
+    """Пепел: серые и белые хлопья падают медленно и покачиваются. Без random: страница собирается одинаково."""
+    lefts = (6, 19, 31, 44, 57, 69, 82, 93)
+    out = []
+    for i in range(count):
+        w = 4 + i * 5 % 4                       # 4..7 px
+        out.append(
+            '<i class="na%s%s" style="left:%d%%;width:%dpx;height:%dpx;--o:.%d;animation-duration:%ds;animation-delay:-%ds"></i>'
+            % (" g" if i % 3 == 1 else "", " b" if i % 2 else "", lefts[i % len(lefts)], w, w + 1 + i % 2,
+               4 + i * 3 % 4, 28 + i * 7 % 17, i * 5 % 31))
+    return "".join(out)
+
+
+def _sparks(count=4):
+    """Красные искры: тлеют, поднимаются снизу и гаснут; единственный цветной акцент фона."""
+    lefts = (14, 38, 63, 87)
+    out = []
+    for i in range(count):
+        w = 4 + i % 2                           # 4..5 px
+        out.append(
+            '<i class="ns" style="left:%d%%;width:%dpx;height:%dpx;--o:.%d;animation-duration:%ds;animation-delay:-%ds"></i>'
+            % (lefts[i % len(lefts)], w, w, 7 + i % 3, 10 + i * 3 % 7, i * 4 % 13))
+    return "".join(out)
+
+
+def _bg():
+    """Один контейнер: растр, виньетка и 12 частиц (8 пепла и 4 искры). Стоит перед #wrap, поэтому ниже схемы."""
+    return '<div id="nbg" aria-hidden="true"><div class="nbgr"></div><div class="nvig"></div><div class="nfx">%s%s</div></div>\n' % (
+        _ash(), _sparks())
+
+
+# в скрытой вкладке частицы и растр ставятся на паузу (класс nhid), как и по кнопке «✦» (body.still)
+_BG_JS = ("<script>(function(){var b=document.body,d=document;"
+          "function f(){b.classList.toggle('nhid',!!d.hidden)}"
+          "d.addEventListener('visibilitychange',f);f();})();</script>\n")
+
+
 def _stamp(cls, word, cx, cy, angle):
     """Печать на карточке: рамка в рамке и слово. Скрыта, пока карточку не выбрали (CSS показывает по .sel)."""
     w = 14 + 10.4 * len(word)
@@ -333,4 +392,7 @@ def apply(page):
     page = _HEARTS.sub(r'<g class="hb">\1</g>', page)                # сердце с «!» в группе: его можно пульсировать
     page = page.replace(*_INTRO, 1).replace(*_INTRO_TAG, 1)
     page = page.replace('content="#11151b"', 'content="#111111"', 1)
-    return page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
+    page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
+    # слой фона стоит перед #wrap в разметке (z-index:0): растр и частицы идут за схемой, карточки остаются читаемыми
+    page = page.replace('<div id="wrap">', _bg() + '<div id="wrap">', 1)
+    return page.replace("</body>", _BG_JS + "</body>", 1)
