@@ -11,7 +11,9 @@
         "verdict": "Международный трибунал признал массовые убийства геноцидом. Ответственность конкретных лиц устанавливалась в индивидуальных судебных процессах. Ратко Младич был осуждён ICTY за геноцид и другие преступления и приговорён к пожизненному заключению.",
         "reference": "ICTY, Prosecutor v. Krstić; последующая практика ICTY и ICJ. | ICTY, Prosecutor v. Ratko Mladić; IRMCT.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "foca_1992",
@@ -25,7 +27,9 @@
         "verdict": "В деле Фоча международный трибунал вынес обвинительные приговоры за изнасилование и сексуальное порабощение.",
         "reference": "ICTY, Prosecutor v. Kunarac, Kovač and Vuković.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "omarska_1992",
@@ -39,7 +43,9 @@
         "verdict": "Преступления в районе Приедора рассматривались международным трибуналом в ряде судебных процессов.",
         "reference": "ICTY, дела по преступлениям в Приедоре.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "keraterm_1992",
@@ -53,7 +59,9 @@
         "verdict": "Преступления в Кератерме стали предметом разбирательств Международного трибунала по бывшей Югославии.",
         "reference": "ICTY, Prosecutor v. Brđanin и дела по району Приедора.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "vukovar_ovcara_1991",
@@ -67,7 +75,9 @@
         "verdict": "Международный трибунал рассматривал казни на Овчаре как тяжкие нарушения международного гуманитарного права.",
         "reference": "ICTY, Prosecutor v. Mrkšić et al.",
         "country": "jna_yugoslav_peoples_army",
-        "conflict": "croatian_war"
+        "conflict": "croatian_war",
+        "perpetrator": "Югославская народная армия и союзные силы",
+        "war": "Война в Хорватии"
     },
     {
         "id": "ahmici_1993",
@@ -81,7 +91,9 @@
         "verdict": "В деле Kordić and Čerkez международный трибунал установил обстоятельства нападения и индивидуальную ответственность обвиняемых.",
         "reference": "ICTY, Kordić and Čerkez; Kupreškić et al.",
         "country": "bosnian_croat_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских хорватов",
+        "war": "Боснийская война"
     },
     {
         "id": "visegrad_lukic_1992",
@@ -95,7 +107,9 @@
         "verdict": "Милан Лукич был приговорён к пожизненному заключению, Средое Лукич — к 30 годам лишения свободы.",
         "reference": "ICTY, Prosecutor v. Milan Lukić and Sredoje Lukić.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "celebici_1992",
@@ -109,7 +123,9 @@
         "verdict": "В деле Mucić et al. международный трибунал вынес обвинительные приговоры нескольким участникам преступлений в лагере.",
         "reference": "ICTY, Prosecutor v. Mucić et al. (Čelebići).",
         "country": "bosniak_croat_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Боснийско-мусульманские и хорватские силы",
+        "war": "Боснийская война"
     },
     {
         "id": "sarajevo_siege_1992_1995",
@@ -123,7 +139,9 @@
         "verdict": "Станислав Галич был приговорён Апелляционной палатой к пожизненному заключению.",
         "reference": "ICTY, Prosecutor v. Stanislav Galić.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "stupni_do_1993",
@@ -137,7 +155,9 @@
         "verdict": "Ивица Раич признал вину по ряду обвинений и был приговорён к 12 годам заключения.",
         "reference": "ICTY, Ivica Rajić.",
         "country": "bosnian_croat_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских хорватов",
+        "war": "Боснийская война"
     },
     {
         "id": "brcko_luka_1992",
@@ -151,7 +171,9 @@
         "verdict": "Горан Елисич был приговорён к 40 годам лишения свободы. По обвинению в геноциде он был оправдан.",
         "reference": "ICTY, Prosecutor v. Goran Jelisić.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "drina_visegrad_1992",
@@ -165,7 +187,9 @@
         "verdict": "Митар Васильевич был осуждён и получил 15 лет лишения свободы после апелляционного пересмотра.",
         "reference": "ICTY, Prosecutor v. Mitar Vasiljević.",
         "country": "bosnian_serb_forces",
-        "conflict": "bosnian_war"
+        "conflict": "bosnian_war",
+        "perpetrator": "Силы боснийских сербов",
+        "war": "Боснийская война"
     },
     {
         "id": "dubrovnik_1991",
@@ -179,7 +203,9 @@
         "verdict": "Павле Стругар был осуждён Международным трибуналом за преступления, связанные с обстрелом Дубровника.",
         "reference": "ICTY, Prosecutor v. Pavle Strugar.",
         "country": "jna_yugoslav_peoples_army",
-        "conflict": "croatian_war"
+        "conflict": "croatian_war",
+        "perpetrator": "Югославская народная армия и союзные силы",
+        "war": "Война в Хорватии"
     },
     {
         "id": "rwanda_taba_1994",
@@ -193,7 +219,9 @@
         "verdict": "2 сентября 1998 года ICTR признал Жан-Поля Акаесу виновным по девяти пунктам обвинения.",
         "reference": "ICTR, Prosecutor v. Jean-Paul Akayesu, ICTR-96-4.",
         "country": "rwandan_hutu_extremist_forces",
-        "conflict": "rwandan_genocide"
+        "conflict": "rwandan_genocide",
+        "perpetrator": "Экстремисты хуту",
+        "war": "Геноцид в Руанде"
     },
     {
         "id": "cambodia_s21_1976",
@@ -207,7 +235,9 @@
         "verdict": "Кан Кек Иеу, известный как Дуч, был осуждён и приговорён к пожизненному заключению.",
         "reference": "ECCC, Case 001, Kaing Guek Eav (Duch).",
         "country": "khmer_rouge",
-        "conflict": "cambodian_genocide"
+        "conflict": "cambodian_genocide",
+        "perpetrator": "Красные кхмеры",
+        "war": "Геноцид в Камбодже"
     },
     {
         "id": "drc_bogoro_2003",
@@ -221,7 +251,9 @@
         "verdict": "Жермен Катанга был признан виновным в качестве пособника по ряду преступлений и приговорён к 12 годам заключения.",
         "reference": "ICC, Prosecutor v. Germain Katanga, ICC-01/04-01/07.",
         "country": "union_congolese_patriots",
-        "conflict": "Ituri_conflict"
+        "conflict": "Ituri_conflict",
+        "perpetrator": "Союз конголезских патриотов",
+        "war": "Конфликт в Итури"
     },
     {
         "id": "drc_child_soldiers_2002",
@@ -235,7 +267,9 @@
         "verdict": "Томас Лубанга был признан виновным Международным уголовным судом и приговорён к 14 годам лишения свободы.",
         "reference": "ICC, Prosecutor v. Thomas Lubanga Dyilo, ICC-01/04-01/06.",
         "country": "union_congolese_patriots",
-        "conflict": "ituri_conflict"
+        "conflict": "ituri_conflict",
+        "perpetrator": "Союз конголезских патриотов",
+        "war": "Конфликт в Итури"
     },
     {
         "id": "mali_timbuktu_2012",
@@ -249,7 +283,9 @@
         "verdict": "Ахмад аль-Факи аль-Махди признал вину в Международном уголовном суде и был приговорён к девяти годам лишения свободы.",
         "reference": "ICC, Prosecutor v. Ahmad Al Faqi Al Mahdi, ICC-01/12-01/15.",
         "country": "ansar_dine",
-        "conflict": "mali_conflict"
+        "conflict": "mali_conflict",
+        "perpetrator": "«Ансар ад-Дин»",
+        "war": "Конфликт в Мали"
     },
     {
         "id": "sierra_leone_taylor_1991",
@@ -263,7 +299,9 @@
         "verdict": "Специальный суд по Сьерра-Леоне признал Чарльза Тейлора виновным по 11 пунктам обвинения и приговорил к 50 годам лишения свободы.",
         "reference": "SCSL, Prosecutor v. Charles Ghankay Taylor, SCSL-03-01.",
         "country": "revolutionary_united_front",
-        "conflict": "sierra_leone_civil_war"
+        "conflict": "sierra_leone_civil_war",
+        "perpetrator": "Объединённый революционный фронт",
+        "war": "Гражданская война в Сьерра-Леоне"
     },
     {
         "id": "japan_nanjing_1937",
@@ -277,7 +315,9 @@
         "verdict": "Командующий армией в Центральном Китае Иване Мацуи был осуждён Токийским трибуналом и казнён.",
         "reference": "International Military Tribunal for the Far East, Tokyo Judgment.",
         "country": "imperial_japanese_army",
-        "conflict": "second_sino_japanese_war"
+        "conflict": "second_sino_japanese_war",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японо-китайская война"
     },
     {
         "id": "japan_bataan_1942",
@@ -291,7 +331,9 @@
         "verdict": "Генерал Масахару Хомма был осуждён американским военным трибуналом за преступления, связанные с обращением с пленными на Филиппинах.",
         "reference": "United States v. Homma, 1946.",
         "country": "imperial_japanese_army",
-        "conflict": "pacific_war"
+        "conflict": "pacific_war",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Война на Тихом океане"
     },
     {
         "id": "japan_manila_1945",
@@ -305,7 +347,9 @@
         "verdict": "Генерал Томоюки Ямасита был осуждён американским военным трибуналом по делу о преступлениях японских войск на Филиппинах.",
         "reference": "United States v. Yamashita, 1945.",
         "country": "imperial_japanese_army",
-        "conflict": "pacific_war"
+        "conflict": "pacific_war",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Война на Тихом океане"
     },
     {
         "id": "germany_babyn_yar_1941",
@@ -319,7 +363,9 @@
         "verdict": "Преступления айнзацгрупп рассматривались в последующих Нюрнбергских процессах; в процессе Einsatzgruppen все 22 подсудимых были признаны виновными хотя бы по одному пункту.",
         "reference": "Nuremberg Subsequent Proceedings, Einsatzgruppen Case; USHMM.",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "iraq_anfal_1988",
@@ -333,7 +379,9 @@
         "verdict": "Али Хасан аль-Маджид и другие представители режима были привлечены к ответственности в иракском Высшем уголовном трибунале.",
         "reference": "Human Rights Watch, Iraq's Crime of Genocide; Iraqi High Tribunal, Anfal case.",
         "country": "baathist_iraq",
-        "conflict": "iran_iraq_war"
+        "conflict": "iran_iraq_war",
+        "perpetrator": "Баасистский режим Ирака",
+        "war": "Ирано-иракская война"
     },
     {
         "id": "usa_my_lai_1968",
@@ -347,7 +395,9 @@
         "verdict": "Лейтенант Уильям Келли был признан виновным военным судом. Он стал единственным военнослужащим, осуждённым за убийства в Милай.",
         "reference": "US Army JAG Corps historical records; My Lai court-martial.",
         "country": "us_military",
-        "conflict": "vietnam_war"
+        "conflict": "vietnam_war",
+        "perpetrator": "Армия США",
+        "war": "Вьетнамская война"
     },
     {
         "id": "iraq_halabja_1988",
@@ -360,7 +410,9 @@
         "qualification": "Применение химического оружия против гражданского населения; массовое убийство. Событие рассматривается в контексте кампании Анфаль.",
         "verdict": "Химическая атака является установленным историческим фактом. Международного уголовного трибунала, вынесшего приговор непосредственно за атаку на Халабджу, не было.",
         "country": "baathist_iraq",
-        "conflict": "iran_iraq_war"
+        "conflict": "iran_iraq_war",
+        "perpetrator": "Баасистский режим Ирака",
+        "war": "Ирано-иракская война"
     },
     {
         "id": "bangladesh_dhaka_1971",
@@ -373,7 +425,9 @@
         "qualification": "Массовые убийства, преследование гражданского населения и другие тяжкие нарушения международного гуманитарного права. Квалификация отдельных эпизодов как геноцида остаётся предметом дискуссий.",
         "verdict": "В Бангладеш позднее проходили национальные судебные процессы по преступлениям 1971 года. Единого международного судебного решения по всей операции нет.",
         "country": "pakistani_armed_forces",
-        "conflict": "bangladesh_liberation_war"
+        "conflict": "bangladesh_liberation_war",
+        "perpetrator": "Армия Пакистана",
+        "war": "Война за независимость Бангладеш"
     },
     {
         "id": "italy_ethiopia_chemical_1936",
@@ -386,7 +440,9 @@
         "qualification": "Применение запрещённых химических средств ведения войны; неизбирательное поражение людей и территорий.",
         "verdict": "Применение химического оружия документировано историками и международными расследованиями того времени. Международного уголовного приговора итальянскому командованию за эти атаки не последовало.",
         "country": "kingdom_of_italy",
-        "conflict": "second_italo_ethiopian_war"
+        "conflict": "second_italo_ethiopian_war",
+        "perpetrator": "Фашистская Италия",
+        "war": "Вторая итало-эфиопская война"
     },
     {
         "id": "indonesia_santa_cruz_1991",
@@ -399,7 +455,9 @@
         "qualification": "Убийства гражданских лиц и применение чрезмерной силы; событие рассматривается в контексте систематического насилия в период оккупации Восточного Тимора.",
         "verdict": "Расстрел широко документирован. Международного уголовного приговора, непосредственно охватывающего это событие, не было.",
         "country": "indonesian_armed_forces",
-        "conflict": "east_timor_occupation"
+        "conflict": "east_timor_occupation",
+        "perpetrator": "Армия Индонезии",
+        "war": "Оккупация Восточного Тимора"
     },
     {
         "id": "kenya_maumau_detention",
@@ -412,7 +470,9 @@
         "qualification": "Пытки, бесчеловечное обращение и незаконное обращение с задержанными.",
         "verdict": "В 2013 году правительство Великобритании признало применение пыток и жестокого обращения и согласилось выплатить компенсации части пострадавших. Это не было уголовным приговором всем ответственным лицам.",
         "country": "british_colonial_administration",
-        "conflict": "mau_mau_uprising"
+        "conflict": "mau_mau_uprising",
+        "perpetrator": "Британская колониальная администрация",
+        "war": "Восстание мау-мау"
     },
     {
         "id": "ussr_katyn_1940",
@@ -425,7 +485,9 @@
         "qualification": "Массовые внесудебные казни военнопленных и гражданских лиц.",
         "verdict": "Ответственность НКВД и советского руководства признана исторически установленной. Полного международного уголовного процесса по этому преступлению не проводилось.",
         "country": "soviet_nkvd",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "НКВД СССР",
+        "war": "Вторая мировая война"
     },
     {
         "id": "indonesia_mass_killings_1965",
@@ -438,7 +500,9 @@
         "qualification": "Массовые убийства, политические преследования и другие тяжкие нарушения прав человека.",
         "verdict": "Международный народный трибунал по событиям 1965 года в 2016 году квалифицировал ряд преступлений как преступления против человечности. Это не государственный уголовный суд.",
         "country": "indonesian_military",
-        "conflict": "indonesian_mass_violence_1965"
+        "conflict": "indonesian_mass_violence_1965",
+        "perpetrator": "Армия Индонезии и союзные ополчения",
+        "war": "Массовое насилие в Индонезии"
     },
     {
         "id": "el_mozote_1981",
@@ -451,7 +515,9 @@
         "qualification": "Массовые убийства гражданских лиц, пытки и преступления против человечности.",
         "verdict": "Межамериканский суд по правам человека установил ответственность государства Сальвадор за нарушения прав человека, связанные с этой резнёй.",
         "country": "salvadoran_armed_forces",
-        "conflict": "salvadoran_civil_war"
+        "conflict": "salvadoran_civil_war",
+        "perpetrator": "Армия Сальвадора",
+        "war": "Гражданская война в Сальвадоре"
     },
     {
         "id": "herero_nama_genocide",
@@ -464,7 +530,9 @@
         "qualification": "Геноцид и массовое колониальное насилие.",
         "verdict": "Германия официально признала совершённый геноцид в 2021 году. Современного международного уголовного процесса по этим событиям не было.",
         "country": "german_colonial_forces",
-        "conflict": "herero_nama_wars"
+        "conflict": "herero_nama_wars",
+        "perpetrator": "Колониальные войска Германии",
+        "war": "Войны против гереро и нама"
     },
     {
         "id": "sabra_shatila_1982",
@@ -477,7 +545,9 @@
         "qualification": "Массовые убийства гражданских лиц; вопрос ответственности за организацию, непосредственное исполнение и содействие требует разграничения.",
         "verdict": "Израильская комиссия Кахана признала израильское руководство косвенно ответственным за отсутствие предотвращения резни и установила личную ответственность Ариэля Шарона в рамках своих выводов. Международного уголовного приговора исполнителям не было.",
         "country": "lebanese_phalangist_militias",
-        "conflict": "lebanese_civil_war"
+        "conflict": "lebanese_civil_war",
+        "perpetrator": "Ливанские фалангисты",
+        "war": "Гражданская война в Ливане"
     },
     {
         "id": "chile_caravan_death_1973",
@@ -490,7 +560,9 @@
         "qualification": "Внесудебные казни, убийства и преступления государственного террора.",
         "verdict": "Чилийские суды вынесли обвинительные приговоры ряду военных, включая участников операции и высокопоставленных должностных лиц.",
         "country": "chilean_military_junta",
-        "conflict": "chilean_military_dictatorship"
+        "conflict": "chilean_military_dictatorship",
+        "perpetrator": "Военная хунта Чили",
+        "war": "Военная диктатура в Чили"
     },
     {
         "id": "guatemala_dos_erres_1982",
@@ -503,7 +575,9 @@
         "qualification": "Массовые убийства гражданского населения и преступления против человечности.",
         "verdict": "Гватемальские суды вынесли обвинительные приговоры бывшим военнослужащим, участвовавшим в резне.",
         "country": "guatemalan_special_forces",
-        "conflict": "guatemalan_civil_war"
+        "conflict": "guatemalan_civil_war",
+        "perpetrator": "Спецназ Гватемалы",
+        "war": "Гражданская война в Гватемале"
     },
     {
         "id": "guatemala_ixil_genocide",
@@ -516,7 +590,9 @@
         "qualification": "Геноцид, массовые убийства и преступления против человечности.",
         "verdict": "В 2013 году бывший президент Эфраин Риос Монтт был признан виновным в геноциде и преступлениях против человечности. Приговор впоследствии был отменён по процессуальным основаниям.",
         "country": "guatemalan_armed_forces",
-        "conflict": "guatemalan_civil_war"
+        "conflict": "guatemalan_civil_war",
+        "perpetrator": "Армия Гватемалы",
+        "war": "Гражданская война в Гватемале"
     },
     {
         "id": "zimbabwe_gukurahundi",
@@ -529,7 +605,9 @@
         "qualification": "Массовые убийства, политические преследования и преступления против человечности.",
         "verdict": "Полноценного уголовного судебного процесса, установившего ответственность всех причастных, не состоялось.",
         "country": "zimbabwe_fifth_brigade",
-        "conflict": "gukurahundi"
+        "conflict": "gukurahundi",
+        "perpetrator": "Пятая бригада армии Зимбабве",
+        "war": "Гукурахунди"
     },
     {
         "id": "syria_hama_1982",
@@ -542,7 +620,9 @@
         "qualification": "Массовые убийства гражданского населения и тяжкие нарушения международного гуманитарного права.",
         "verdict": "Международного уголовного приговора за события в Хаме не было. Ответственность сирийских государственных сил широко описана в исторических исследованиях.",
         "country": "syrian_government_forces",
-        "conflict": "hama_uprising_1982"
+        "conflict": "hama_uprising_1982",
+        "perpetrator": "Правительственные силы Сирии",
+        "war": "Восстание в Хаме"
     },
     {
         "id": "japan_unit731",
@@ -555,7 +635,9 @@
         "qualification": "Убийства заключённых, пытки и бесчеловечное обращение; нарушения законов и обычаев войны.",
         "verdict": "Часть участников избежала наказания в обмен на передачу результатов исследований. Отдельные связанные процессы проходили в СССР после войны.",
         "country": "imperial_japanese_army",
-        "conflict": "second_sino_japanese_war"
+        "conflict": "second_sino_japanese_war",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японо-китайская война"
     },
     {
         "id": "korea_jeju_1948",
@@ -568,7 +650,9 @@
         "qualification": "Массовые убийства гражданского населения и государственное насилие.",
         "verdict": "Южнокорейская комиссия по установлению истины признала масштабные нарушения прав человека и ответственность государственных структур.",
         "country": "south_korean_security_forces",
-        "conflict": "jeju_uprising"
+        "conflict": "jeju_uprising",
+        "perpetrator": "Силовые структуры Южной Кореи",
+        "war": "Восстание на Чеджу"
     },
     {
         "id": "korea_no_gun_ri_1950",
@@ -581,7 +665,9 @@
         "qualification": "Убийство гражданских лиц и нарушение правил ведения вооружённого конфликта.",
         "verdict": "Армия США провела расследование и признала гибель корейских гражданских лиц, однако уголовных приговоров военнослужащим не последовало.",
         "country": "us_military",
-        "conflict": "korean_war"
+        "conflict": "korean_war",
+        "perpetrator": "Армия США",
+        "war": "Корейская война"
     },
     {
         "id": "korea_bodo_league_1950",
@@ -594,7 +680,9 @@
         "qualification": "Внесудебные казни и массовые убийства гражданского населения.",
         "verdict": "Комиссия по установлению истины Южной Кореи подтвердила многочисленные случаи массовых казней и ответственность государственных органов.",
         "country": "south_korean_security_forces",
-        "conflict": "korean_war"
+        "conflict": "korean_war",
+        "perpetrator": "Силовые структуры Южной Кореи",
+        "war": "Корейская война"
     },
     {
         "id": "korea_gwangju_1980",
@@ -607,7 +695,9 @@
         "qualification": "Незаконное применение силы, убийства и пытки гражданских лиц.",
         "verdict": "В Южной Корее были проведены расследования и судебные процессы в отношении бывших руководителей военного режима.",
         "country": "south_korean_military",
-        "conflict": "gwangju_uprising"
+        "conflict": "gwangju_uprising",
+        "perpetrator": "Армия Южной Кореи",
+        "war": "Восстание в Кванджу"
     },
     {
         "id": "afghanistan_dasht_leili_2001",
@@ -620,7 +710,9 @@
         "qualification": "Жестокое обращение с военнопленными и возможные внесудебные убийства.",
         "verdict": "Полноценного публичного судебного разбирательства, установившего ответственность всех причастных, не состоялось.",
         "country": "afghan_northern_alliance",
-        "conflict": "afghan_war_2001"
+        "conflict": "afghan_war_2001",
+        "perpetrator": "Афганский Северный альянс",
+        "war": "Война в Афганистане"
     },
     {
         "id": "afghanistan_mazar_1997",
@@ -633,7 +725,9 @@
         "qualification": "Массовые убийства, преследование по этническому и религиозному признаку.",
         "verdict": "Международного уголовного приговора по массовым убийствам в Мазари-Шарифе не было.",
         "country": "taliban",
-        "conflict": "afghan_civil_war"
+        "conflict": "afghan_civil_war",
+        "perpetrator": "Талибан",
+        "war": "Гражданская война в Афганистане"
     },
     {
         "id": "cambodia_choeung_ek",
@@ -646,7 +740,9 @@
         "qualification": "Убийства, пытки и преступления против человечности в рамках политики красных кхмеров.",
         "verdict": "Судебные процессы Чрезвычайных палат судов Камбоджи установили преступления режима красных кхмеров.",
         "country": "khmer_rouge",
-        "conflict": "cambodian_genocide"
+        "conflict": "cambodian_genocide",
+        "perpetrator": "Красные кхмеры",
+        "war": "Геноцид в Камбодже"
     },
     {
         "id": "rwanda_bisesero_1994",
@@ -659,7 +755,9 @@
         "qualification": "Геноцид и преступления против человечности.",
         "verdict": "Международный трибунал по Руанде рассматривал преступления геноцида и ответственность организаторов и исполнителей.",
         "country": "rwandan_hutu_extremist_forces",
-        "conflict": "rwandan_genocide"
+        "conflict": "rwandan_genocide",
+        "perpetrator": "Экстремисты хуту",
+        "war": "Геноцид в Руанде"
     },
     {
         "id": "drc_kisangani_2000",
@@ -672,7 +770,9 @@
         "qualification": "Нарушения международного гуманитарного права и неизбирательное применение силы.",
         "verdict": "Международный суд ООН рассматривал ответственность Уганды за нарушения международного права в Конго; отдельного уголовного приговора за все эпизоды боёв в Кисангани не было.",
         "country": "rwandan_and_ugandan_forces",
-        "conflict": "second_congo_war"
+        "conflict": "second_congo_war",
+        "perpetrator": "Армии Руанды и Уганды",
+        "war": "Вторая конголезская война"
     },
     {
         "id": "iraq_mahallabiyah_2014",
@@ -685,7 +785,9 @@
         "qualification": "Геноцид, преступления против человечности и военные преступления.",
         "verdict": "Комиссия ООН признала действия ИГИЛ в отношении езидов геноцидом. Национальные суды ряда стран выносили приговоры участникам преступлений.",
         "country": "isis",
-        "conflict": "iraq_war_2014"
+        "conflict": "iraq_war_2014",
+        "perpetrator": "ИГИЛ",
+        "war": "Война с ИГИЛ"
     },
     {
         "id": "syria_ghouta_2013",
@@ -698,7 +800,9 @@
         "qualification": "Применение химического оружия и неизбирательное нападение на населённые районы.",
         "verdict": "Миссия ООН подтвердила применение зарина. Международного уголовного приговора за эту атаку не было.",
         "country": "syrian_government_forces",
-        "conflict": "syrian_civil_war"
+        "conflict": "syrian_civil_war",
+        "perpetrator": "Правительственные силы Сирии",
+        "war": "Гражданская война в Сирии"
     },
     {
         "id": "syria_al_houla_2012",
@@ -711,7 +815,9 @@
         "qualification": "Убийства гражданских лиц и нарушения международного гуманитарного права.",
         "verdict": "Международная миссия ООН расследовала обстоятельства убийств, однако единого международного уголовного приговора по событию не было.",
         "country": "syrian_pro_government_forces",
-        "conflict": "syrian_civil_war"
+        "conflict": "syrian_civil_war",
+        "perpetrator": "Проправительственные силы Сирии",
+        "war": "Гражданская война в Сирии"
     },
     {
         "id": "myanmar_rohingya_2017",
@@ -724,7 +830,9 @@
         "qualification": "Преступления против человечности и предполагаемый геноцид.",
         "verdict": "Международный суд ООН рассматривает дело о применении Конвенции о геноциде в отношении рохинджа. Уголовное разбирательство продолжается.",
         "country": "myanmar_military",
-        "conflict": "rohingya_persecution"
+        "conflict": "rohingya_persecution",
+        "perpetrator": "Армия Мьянмы",
+        "war": "Преследование рохинджа"
     },
     {
         "id": "philippines_maguindanao_2009",
@@ -737,7 +845,9 @@
         "qualification": "Убийства, похищение людей и насилие против гражданского населения.",
         "verdict": "Филиппинский суд в 2019 году вынес обвинительные приговоры нескольким членам клана Ампатуан и их сообщникам.",
         "country": "ampatuan_private_militia",
-        "conflict": "maguindanao_massacre"
+        "conflict": "maguindanao_massacre",
+        "perpetrator": "Частная армия клана Ампатуан",
+        "war": "Политическое насилие на Филиппинах"
     },
     {
         "id": "timor_leste_liquica_1999",
@@ -750,7 +860,9 @@
         "qualification": "Убийства гражданских лиц и преследование населения.",
         "verdict": "Специальные панели по тяжким преступлениям в Восточном Тиморе рассматривали связанные преступления, но ответственность отдельных лиц за этот эпизод устанавливалась не полностью.",
         "country": "pro_indonesian_militias",
-        "conflict": "east_timor_occupation"
+        "conflict": "east_timor_occupation",
+        "perpetrator": "Проиндонезийские ополчения",
+        "war": "Оккупация Восточного Тимора"
     },
     {
         "id": "algeria_setif_1945",
@@ -763,7 +875,9 @@
         "qualification": "Массовые убийства гражданского населения и колониальное насилие.",
         "verdict": "Французские власти признали ответственность за жестокое подавление выступлений; международного уголовного приговора по событиям не было.",
         "country": "french_colonial_forces",
-        "conflict": "algerian_anticolonial_uprising"
+        "conflict": "algerian_anticolonial_uprising",
+        "perpetrator": "Французские колониальные войска",
+        "war": "Антиколониальное восстание в Алжире"
     },
     {
         "id": "nigeria_biafra_1968",
@@ -776,7 +890,9 @@
         "qualification": "Гуманитарная катастрофа в условиях войны; правовая оценка отдельных действий сторон остаётся предметом исторических и юридических дискуссий.",
         "verdict": "Международного уголовного суда по событиям войны в Биафре не было.",
         "country": "nigerian_federal_forces",
-        "conflict": "nigerian_civil_war"
+        "conflict": "nigerian_civil_war",
+        "perpetrator": "Федеральные силы Нигерии",
+        "war": "Гражданская война в Нигерии"
     },
     {
         "id": "mozambique_wiriamu_1972",
@@ -789,7 +905,9 @@
         "qualification": "Массовое убийство гражданского населения и нарушения законов войны.",
         "verdict": "Португальские власти впоследствии признали факт резни; уголовного процесса, установившего ответственность всех участников, не состоялось.",
         "country": "portuguese_colonial_forces",
-        "conflict": "mozambican_war_of_independence"
+        "conflict": "mozambican_war_of_independence",
+        "perpetrator": "Португальские колониальные войска",
+        "war": "Война за независимость Мозамбика"
     },
     {
         "id": "bangladesh_jathibhanga_1971",
@@ -802,7 +920,9 @@
         "qualification": "Массовые убийства и тяжкие нарушения международного гуманитарного права.",
         "verdict": "Бангладешские национальные судебные процессы рассматривали преступления периода войны 1971 года; отдельного международного приговора по этому эпизоду не было.",
         "country": "pakistani_armed_forces",
-        "conflict": "bangladesh_liberation_war"
+        "conflict": "bangladesh_liberation_war",
+        "perpetrator": "Армия Пакистана",
+        "war": "Война за независимость Бангладеш"
     },
     {
         "id": "ukraine_koriukivka_1943",
@@ -815,7 +935,9 @@
         "qualification": "Массовое убийство гражданского населения и преступление оккупационных сил.",
         "verdict": "Преступление документировано историческими исследованиями и материалами расследований преступлений нацистской оккупации.",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "armenian_genocide_1915",
@@ -829,7 +951,9 @@
         "verdict": "Османские трибуналы 1919–1920 годов заочно приговорили Талаата, Энвера и Джемаля к смерти. Турция отрицает геноцид.",
         "reference": "Османские военные трибуналы 1919–1920",
         "country": "ottoman_empire",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Власти Османской империи",
+        "war": "Первая мировая война"
     },
     {
         "id": "sayfo_1915",
@@ -843,7 +967,9 @@
         "verdict": "Международного суда не было.",
         "reference": "Исторические исследования Сайфо",
         "country": "ottoman_empire",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Власти Османской империи",
+        "war": "Первая мировая война"
     },
     {
         "id": "greeks_ottoman_1914",
@@ -857,7 +983,9 @@
         "verdict": "Международного суда не было; квалификация как геноцида оспаривается.",
         "reference": "Исторические исследования",
         "country": "ottoman_empire",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Власти Османской империи",
+        "war": "Первая мировая война"
     },
     {
         "id": "dinant_1914",
@@ -871,7 +999,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Horne & Kramer, German Atrocities 1914",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "louvain_1914",
@@ -885,7 +1015,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Horne & Kramer, German Atrocities 1914",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "tamines_1914",
@@ -899,7 +1031,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Horne & Kramer, German Atrocities 1914",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "ypres_gas_1915",
@@ -913,7 +1047,9 @@
         "verdict": "Отдельного приговора суда по этому эпизоду нет.",
         "reference": "История Первой мировой войны",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "lusitania_1915",
@@ -927,7 +1063,9 @@
         "verdict": "Отдельного приговора суда по этому эпизоду нет.",
         "reference": "Морская история Первой мировой",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "llandovery_1918",
@@ -941,7 +1079,9 @@
         "verdict": "Лейпцигский суд приговорил двух офицеров к 4 годам; оба вскоре бежали.",
         "reference": "Leipzig War Crimes Trials, 1921",
         "country": "imperial_germany",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Германская империя",
+        "war": "Первая мировая война"
     },
     {
         "id": "macva_1914",
@@ -955,7 +1095,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Отчёты Р. А. Рейса",
         "country": "austria_hungary",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Армия и власти Австро-Венгрии",
+        "war": "Первая мировая война"
     },
     {
         "id": "thalerhof_1914",
@@ -969,7 +1111,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования Талергофа",
         "country": "austria_hungary",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Армия и власти Австро-Венгрии",
+        "war": "Первая мировая война"
     },
     {
         "id": "jews_deport_1915",
@@ -983,7 +1127,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "E. Lohr, Nationalizing the Russian Empire",
         "country": "russian_empire",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Военное командование Российской империи",
+        "war": "Первая мировая война"
     },
     {
         "id": "baralong_1915",
@@ -997,7 +1143,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Морская история Первой мировой",
         "country": "british_navy",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "ВМС Великобритании",
+        "war": "Первая мировая война"
     },
     {
         "id": "surdulica_1915",
@@ -1011,7 +1159,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Отчёты межсоюзной комиссии",
         "country": "bulgaria",
-        "conflict": "first_world_war"
+        "conflict": "first_world_war",
+        "perpetrator": "Власти и войска Болгарии",
+        "war": "Первая мировая война"
     },
     {
         "id": "hitler_regime",
@@ -1025,7 +1175,9 @@
         "verdict": "Гитлер покончил с собой 30 апреля 1945 года и не был судим. Соратников судили в Нюрнберге.",
         "reference": "Нюрнбергский трибунал, 1945–1946",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "holocaust",
@@ -1039,7 +1191,9 @@
         "verdict": "Нюрнбергский и последующие процессы осудили ряд организаторов.",
         "reference": "USHMM; IMT Nuremberg",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "auschwitz",
@@ -1053,7 +1207,9 @@
         "verdict": "Рудольф Хёсс казнён в 1947 году; были и другие процессы.",
         "reference": "USHMM; Освенцимские процессы",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "treblinka",
@@ -1067,7 +1223,9 @@
         "verdict": "Часть персонала осуждена в ФРГ.",
         "reference": "USHMM; Дюссельдорфские процессы",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "aktion_t4",
@@ -1081,7 +1239,9 @@
         "verdict": "Часть врачей осуждена на процессе врачей и других процессах.",
         "reference": "USHMM; Doctors Trial",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "soviet_pows",
@@ -1095,7 +1255,9 @@
         "verdict": "Преступления рассматривались в Нюрнберге.",
         "reference": "IMT; USHMM",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "leningrad_siege",
@@ -1109,7 +1271,9 @@
         "verdict": "Санкт-Петербургский суд в 2022 году признал блокаду геноцидом; Нюрнберг отдельного приговора не вынес.",
         "reference": "IMT; Санкт-Петербургский городской суд",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "roma_genocide",
@@ -1123,7 +1287,9 @@
         "verdict": "Признан геноцидом позднее; многие виновные не наказаны.",
         "reference": "USHMM",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "khatyn_1943",
@@ -1137,7 +1303,9 @@
         "verdict": "Отдельные участники, включая Григория Васюру, осуждены в СССР.",
         "reference": "Дело Г. Васюры, 1986",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "lidice_1942",
@@ -1151,7 +1319,9 @@
         "verdict": "Упоминалась в Нюрнберге; ряд участников судили в Чехословакии.",
         "reference": "IMT; Мемориал Лидице",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "oradour_1944",
@@ -1165,7 +1335,9 @@
         "verdict": "Бордоский процесс 1953 года; многие виновные избежали наказания.",
         "reference": "Бордоский трибунал, 1953",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "wola_1944",
@@ -1179,7 +1351,9 @@
         "verdict": "Гейнц Рейнефарт не был осуждён.",
         "reference": "Институт национальной памяти Польши",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "kragujevac_1941",
@@ -1193,7 +1367,9 @@
         "verdict": "Рассматривалось на нюрнбергском процессе о заложниках.",
         "reference": "Hostage Case",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "distomo_1944",
@@ -1207,7 +1383,9 @@
         "verdict": "Греческие суды присудили компенсации; уголовное наказание виновных не состоялось.",
         "reference": "Areios Pagos, 2000",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "marzabotto_1944",
@@ -1221,7 +1399,9 @@
         "verdict": "Вальтер Редер осуждён в 1951 году; позднее были заочные приговоры.",
         "reference": "Военный трибунал Специи, 2007",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "ardeatine_1944",
@@ -1235,7 +1415,9 @@
         "verdict": "Капплер и позднее Прибке приговорены к пожизненному заключению.",
         "reference": "Итальянские военные суды",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "malmedy_1944",
@@ -1249,7 +1431,9 @@
         "verdict": "Американский трибунал в Дахау вынес приговоры; позднее их смягчили.",
         "reference": "Malmedy Massacre Trial",
         "country": "nazi_germany",
-        "conflict": "second_world_war"
+        "conflict": "second_world_war",
+        "perpetrator": "Нацистская Германия",
+        "war": "Вторая мировая война"
     },
     {
         "id": "mussolini_regime",
@@ -1263,7 +1447,9 @@
         "verdict": "Муссолини расстрелян партизанами 28 апреля 1945 года без обычного судебного процесса.",
         "reference": "Исторические исследования итальянского фашизма",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "libya_camps_1930",
@@ -1277,7 +1463,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования колониальной Ливии",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "yekatit_1937",
@@ -1291,7 +1479,9 @@
         "verdict": "Грациани за это преступление не судили.",
         "reference": "I. Campbell, The Addis Ababa Massacre",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "debre_libanos_1937",
@@ -1305,7 +1495,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "I. Campbell, The Massacre of Debre Libanos",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "rab_camp_1942",
@@ -1319,7 +1511,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования лагеря Раб",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "domenikon_1943",
@@ -1333,7 +1527,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Греческие и итальянские исторические исследования",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "guernica_1937",
@@ -1347,7 +1543,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования Герники",
         "country": "kingdom_of_italy",
-        "conflict": "italian_fascist_aggression"
+        "conflict": "italian_fascist_aggression",
+        "perpetrator": "Фашистская Италия",
+        "war": "Войны фашистской Италии"
     },
     {
         "id": "sook_ching_1942",
@@ -1361,7 +1559,9 @@
         "verdict": "Британский суд 1947 года приговорил двух офицеров к смерти, других — к заключению.",
         "reference": "Singapore Chinese Massacre Trial",
         "country": "imperial_japanese_army",
-        "conflict": "japanese_war_crimes"
+        "conflict": "japanese_war_crimes",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японская экспансия в Азии"
     },
     {
         "id": "burma_railway",
@@ -1375,7 +1575,9 @@
         "verdict": "Часть японских и корейских сотрудников осуждена после войны.",
         "reference": "IMTFE",
         "country": "imperial_japanese_army",
-        "conflict": "japanese_war_crimes"
+        "conflict": "japanese_war_crimes",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японская экспансия в Азии"
     },
     {
         "id": "comfort_women",
@@ -1389,7 +1591,9 @@
         "verdict": "Отдельные эпизоды судили после войны; полной ответственности не наступило.",
         "reference": "Доклады ООН",
         "country": "imperial_japanese_army",
-        "conflict": "japanese_war_crimes"
+        "conflict": "japanese_war_crimes",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японская экспансия в Азии"
     },
     {
         "id": "three_alls",
@@ -1403,7 +1607,9 @@
         "verdict": "Системного суда за всю кампанию не было.",
         "reference": "Исторические исследования",
         "country": "imperial_japanese_army",
-        "conflict": "japanese_war_crimes"
+        "conflict": "japanese_war_crimes",
+        "perpetrator": "Императорская армия Японии",
+        "war": "Японская экспансия в Азии"
     },
     {
         "id": "chechens_1944",
@@ -1417,7 +1623,9 @@
         "verdict": "Организаторы за депортацию не судимы; в СССР в 1989 году депортации признаны преступными.",
         "reference": "Декларация ВС СССР, 1989",
         "country": "soviet_union",
-        "conflict": "soviet_repressions_wartime"
+        "conflict": "soviet_repressions_wartime",
+        "perpetrator": "Власти СССР",
+        "war": "Репрессии военного времени в СССР"
     },
     {
         "id": "crimean_tatars_1944",
@@ -1431,7 +1639,9 @@
         "verdict": "Организаторы не судимы; в 1989 году депортация признана преступной.",
         "reference": "Декларация ВС СССР, 1989",
         "country": "soviet_union",
-        "conflict": "soviet_repressions_wartime"
+        "conflict": "soviet_repressions_wartime",
+        "perpetrator": "Власти СССР",
+        "war": "Репрессии военного времени в СССР"
     },
     {
         "id": "odessa_1941",
@@ -1445,7 +1655,9 @@
         "verdict": "Часть ответственных, включая Антонеску, осуждена в Румынии.",
         "reference": "Комиссия Визеля",
         "country": "romania",
-        "conflict": "holocaust_eastern_europe"
+        "conflict": "holocaust_eastern_europe",
+        "perpetrator": "Власти и армия Румынии",
+        "war": "Холокост в Восточной Европе"
     },
     {
         "id": "jasenovac",
@@ -1459,7 +1671,9 @@
         "verdict": "Некоторые руководители осуждены; Павелич избежал суда.",
         "reference": "USHMM",
         "country": "ustasha_croatia",
-        "conflict": "yugoslav_war_ww2"
+        "conflict": "yugoslav_war_ww2",
+        "perpetrator": "Усташи (Хорватия)",
+        "war": "Вторая мировая война в Югославии"
     },
     {
         "id": "novi_sad_1942",
@@ -1473,7 +1687,9 @@
         "verdict": "Часть виновных осуждена после войны.",
         "reference": "Народные суды Венгрии и Югославии",
         "country": "hungary",
-        "conflict": "yugoslav_war_ww2"
+        "conflict": "yugoslav_war_ww2",
+        "perpetrator": "Войска и жандармерия Венгрии",
+        "war": "Вторая мировая война в Югославии"
     },
     {
         "id": "ponary",
@@ -1487,7 +1703,9 @@
         "verdict": "Осуждены лишь некоторые участники.",
         "reference": "USHMM; Яд ва-Шем",
         "country": "lithuanian_collaborators",
-        "conflict": "holocaust_eastern_europe"
+        "conflict": "holocaust_eastern_europe",
+        "perpetrator": "Немецкая полиция и литовские пособники",
+        "war": "Холокост в Восточной Европе"
     },
     {
         "id": "jedwabne_1941",
@@ -1501,7 +1719,9 @@
         "verdict": "Часть участников осуждена в 1949 году.",
         "reference": "Расследование ИНП Польши",
         "country": "polish_local_perpetrators",
-        "conflict": "holocaust_eastern_europe"
+        "conflict": "holocaust_eastern_europe",
+        "perpetrator": "Местные жители при немецкой оккупации",
+        "war": "Холокост в Восточной Европе"
     },
     {
         "id": "volhynia_1943",
@@ -1515,7 +1735,9 @@
         "verdict": "Квалификация остаётся предметом споров; общего суда не было.",
         "reference": "ИНП Польши",
         "country": "upa",
-        "conflict": "volhynia"
+        "conflict": "volhynia",
+        "perpetrator": "УПА",
+        "war": "Волынский конфликт"
     },
     {
         "id": "thrace_jews_1943",
@@ -1529,7 +1751,9 @@
         "verdict": "Народный суд Болгарии рассматривал часть дел.",
         "reference": "USHMM",
         "country": "bulgaria",
-        "conflict": "holocaust_eastern_europe"
+        "conflict": "holocaust_eastern_europe",
+        "perpetrator": "Власти и войска Болгарии",
+        "war": "Холокост в Восточной Европе"
     },
     {
         "id": "vel_dhiv_1942",
@@ -1543,7 +1767,9 @@
         "verdict": "Франция официально признала ответственность государства в 1995 году.",
         "reference": "Мемориал Шоа",
         "country": "vichy_france",
-        "conflict": "holocaust_western_europe"
+        "conflict": "holocaust_western_europe",
+        "perpetrator": "Режим Виши",
+        "war": "Холокост в Западной Европе"
     },
     {
         "id": "biscari_1943",
@@ -1557,7 +1783,9 @@
         "verdict": "Сержант Уэст осуждён военным судом; капитан Комптон оправдан.",
         "reference": "Военные суды США",
         "country": "us_military",
-        "conflict": "second_world_war_allied"
+        "conflict": "second_world_war_allied",
+        "perpetrator": "Армия США",
+        "war": "Вторая мировая война"
     },
     {
         "id": "hiroshima_nagasaki",
@@ -1571,7 +1799,9 @@
         "verdict": "Дело Симоды (1963): токийский суд счёл удары незаконными; уголовных приговоров нет.",
         "reference": "Shimoda v. State",
         "country": "us_military",
-        "conflict": "second_world_war_allied"
+        "conflict": "second_world_war_allied",
+        "perpetrator": "Армия США",
+        "war": "Вторая мировая война"
     },
     {
         "id": "dresden_1945",
@@ -1585,7 +1815,9 @@
         "verdict": "Суда не было; это спорный эпизод, а не доказанное судом преступление.",
         "reference": "Комиссия историков Дрездена",
         "country": "allied_air_forces",
-        "conflict": "second_world_war_allied"
+        "conflict": "second_world_war_allied",
+        "perpetrator": "Авиация союзников",
+        "war": "Вторая мировая война"
     },
     {
         "id": "thiaroye_1944",
@@ -1599,7 +1831,9 @@
         "verdict": "Франция в 2024 году признала расстрел массовым убийством; виновные не судимы.",
         "reference": "Заявления властей Франции, 2024",
         "country": "french_colonial_forces",
-        "conflict": "french_colonial_violence"
+        "conflict": "french_colonial_violence",
+        "perpetrator": "Французские колониальные войска",
+        "war": "Французский колониализм"
     },
     {
         "id": "dersim_1938",
@@ -1613,7 +1847,9 @@
         "verdict": "Суда не было; в 2011 году Эрдоган принёс извинения.",
         "reference": "Турецкие архивные данные",
         "country": "turkish_armed_forces",
-        "conflict": "dersim"
+        "conflict": "dersim",
+        "perpetrator": "Армия Турции",
+        "war": "Восстание в Дерсиме"
     },
     {
         "id": "kuwait_1990",
@@ -1627,7 +1863,9 @@
         "verdict": "Отдельного международного трибунала не было; ООН обязала Ирак платить компенсации.",
         "reference": "Компенсационная комиссия ООН",
         "country": "baathist_iraq",
-        "conflict": "gulf_war"
+        "conflict": "gulf_war",
+        "perpetrator": "Баасистский режим Ирака",
+        "war": "Война в Персидском заливе"
     },
     {
         "id": "iran_prisons_1988",
@@ -1641,7 +1879,9 @@
         "verdict": "Шведский суд приговорил Хамида Нури к пожизненному; в 2024 году его обменяли.",
         "reference": "Stockholm District Court; Svea Court of Appeal",
         "country": "iran_government",
-        "conflict": "iran_1988"
+        "conflict": "iran_1988",
+        "perpetrator": "Власти Ирана",
+        "war": "Репрессии в Иране 1988 года"
     },
     {
         "id": "koblenz_branch251",
@@ -1655,7 +1895,9 @@
         "verdict": "Анвар Раслан приговорён в Кобленце к пожизненному заключению в 2022 году.",
         "reference": "OLG Koblenz",
         "country": "syrian_government_forces",
-        "conflict": "syrian_civil_war"
+        "conflict": "syrian_civil_war",
+        "perpetrator": "Правительственные силы Сирии",
+        "war": "Гражданская война в Сирии"
     },
     {
         "id": "khan_shaykhun_2017",
@@ -1669,7 +1911,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "OPCW-UN Joint Investigative Mechanism",
         "country": "syrian_government_forces",
-        "conflict": "syrian_civil_war"
+        "conflict": "syrian_civil_war",
+        "perpetrator": "Правительственные силы Сирии",
+        "war": "Гражданская война в Сирии"
     },
     {
         "id": "kushayb_darfur",
@@ -1683,7 +1927,9 @@
         "verdict": "МУС приговорил Али Кушайба к 20 годам (декабрь 2025); поданы апелляции.",
         "reference": "ICC, Prosecutor v. Abd-Al-Rahman",
         "country": "janjaweed",
-        "conflict": "darfur"
+        "conflict": "darfur",
+        "perpetrator": "Ополчение «Джанджавид»",
+        "war": "Конфликт в Дарфуре"
     },
     {
         "id": "geneina_2023",
@@ -1697,7 +1943,9 @@
         "verdict": "Окончательных судебных приговоров нет; преступления расследуются.",
         "reference": "Эксперты ООН по Судану",
         "country": "rapid_support_forces",
-        "conflict": "sudan_war_2023"
+        "conflict": "sudan_war_2023",
+        "perpetrator": "Силы быстрого реагирования Судана",
+        "war": "Война в Судане"
     },
     {
         "id": "isaaq_1988",
@@ -1711,7 +1959,9 @@
         "verdict": "Международного трибунала не было.",
         "reference": "Доклады Africa Watch",
         "country": "somali_government_barre",
-        "conflict": "somali_civil_war"
+        "conflict": "somali_civil_war",
+        "perpetrator": "Режим Сиада Барре",
+        "war": "Гражданская война в Сомали"
     },
     {
         "id": "tarhuna",
@@ -1725,7 +1975,9 @@
         "verdict": "Расследуется ливийскими властями и МУС.",
         "reference": "ICC; миссия ООН по Ливии",
         "country": "libyan_kaniyat_militia",
-        "conflict": "libyan_civil_war"
+        "conflict": "libyan_civil_war",
+        "perpetrator": "Ополчение Каниятов",
+        "war": "Гражданская война в Ливии"
     },
     {
         "id": "dahyan_2018",
@@ -1739,7 +1991,9 @@
         "verdict": "Коалиция признала ошибки; приговоров нет.",
         "reference": "Группа экспертов ООН по Йемену",
         "country": "saudi_led_coalition",
-        "conflict": "yemen_war"
+        "conflict": "yemen_war",
+        "perpetrator": "Коалиция во главе с Саудовской Аравией",
+        "war": "Война в Йемене"
     },
     {
         "id": "taiz_shelling",
@@ -1753,7 +2007,9 @@
         "verdict": "Отдельного приговора суда по этому эпизоду нет.",
         "reference": "Группа экспертов ООН по Йемену",
         "country": "houthi_forces",
-        "conflict": "yemen_war"
+        "conflict": "yemen_war",
+        "perpetrator": "Хуситы",
+        "war": "Война в Йемене"
     },
     {
         "id": "maraga_1992",
@@ -1767,7 +2023,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Human Rights Watch",
         "country": "azerbaijani_armed_forces",
-        "conflict": "karabakh"
+        "conflict": "karabakh",
+        "perpetrator": "Азербайджанские вооружённые формирования",
+        "war": "Карабахский конфликт"
     },
     {
         "id": "khojaly_1992",
@@ -1781,7 +2039,9 @@
         "verdict": "Международного приговора нет; ЕСПЧ рассматривал связанные обстоятельства.",
         "reference": "ECtHR, Fatullayev v. Azerbaijan; HRW",
         "country": "armenian_armed_forces",
-        "conflict": "karabakh"
+        "conflict": "karabakh",
+        "perpetrator": "Армянские вооружённые формирования",
+        "war": "Карабахский конфликт"
     },
     {
         "id": "speicher_2014",
@@ -1795,7 +2055,9 @@
         "verdict": "Иракские суды приговорили ряд участников.",
         "reference": "UNITAD",
         "country": "isis",
-        "conflict": "iraq_war_2014"
+        "conflict": "iraq_war_2014",
+        "perpetrator": "ИГИЛ",
+        "war": "Война с ИГИЛ"
     },
     {
         "id": "yazidi_taha",
@@ -1809,7 +2071,9 @@
         "verdict": "Таха аль-Дж. приговорён во Франкфурте к пожизненному; приговор подтверждён.",
         "reference": "OLG Frankfurt; BGH",
         "country": "isis",
-        "conflict": "iraq_war_2014"
+        "conflict": "iraq_war_2014",
+        "perpetrator": "ИГИЛ",
+        "war": "Война с ИГИЛ"
     },
     {
         "id": "baga_2015",
@@ -1823,7 +2087,9 @@
         "verdict": "Отдельного приговора суда по этому эпизоду нет.",
         "reference": "Amnesty International",
         "country": "boko_haram",
-        "conflict": "boko_haram_insurgency"
+        "conflict": "boko_haram_insurgency",
+        "perpetrator": "«Боко Харам»",
+        "war": "Мятеж «Боко Харам»"
     },
     {
         "id": "sept11",
@@ -1837,7 +2103,9 @@
         "verdict": "Закариас Муссауи осуждён; дело Халида Шейха Мохаммеда долго не завершалось.",
         "reference": "9/11 Commission",
         "country": "al_qaeda",
-        "conflict": "september_11"
+        "conflict": "september_11",
+        "perpetrator": "«Аль-Каида»",
+        "war": "Теракты 11 сентября"
     },
     {
         "id": "oct7_2023",
@@ -1851,7 +2119,9 @@
         "verdict": "МУС выдал ордер на Мохаммеда Дейфа; отменён после подтверждения его гибели.",
         "reference": "ICC; ООН",
         "country": "hamas",
-        "conflict": "israel_hamas_war"
+        "conflict": "israel_hamas_war",
+        "perpetrator": "ХАМАС и союзные группы",
+        "war": "Война Израиля и ХАМАС"
     },
     {
         "id": "gaza_icc",
@@ -1865,7 +2135,9 @@
         "verdict": "Ордера на Нетаньяху и Галанта (ноябрь 2024). Приговора нет; Израиль отвергает обвинения.",
         "reference": "ICC, Pre-Trial Chamber I",
         "country": "israel_defense_forces",
-        "conflict": "israel_hamas_war"
+        "conflict": "israel_hamas_war",
+        "perpetrator": "Власти и армия Израиля",
+        "war": "Война Израиля и ХАМАС"
     },
     {
         "id": "deir_yassin",
@@ -1879,7 +2151,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования",
         "country": "zionist_paramilitaries",
-        "conflict": "war_1948"
+        "conflict": "war_1948",
+        "perpetrator": "«Иргун» и «Лехи»",
+        "war": "Арабо-израильская война"
     },
     {
         "id": "beslan_2004",
@@ -1893,7 +2167,9 @@
         "verdict": "Нурпаши Кулаев приговорён к пожизненному; ЕСПЧ указал на нарушения властей России.",
         "reference": "ECtHR, Tagayeva v. Russia",
         "country": "chechen_militants",
-        "conflict": "north_caucasus"
+        "conflict": "north_caucasus",
+        "perpetrator": "Чеченские боевики-террористы",
+        "war": "Конфликт на Северном Кавказе"
     },
     {
         "id": "garissa_2015",
@@ -1907,7 +2183,9 @@
         "verdict": "Кенийский суд в 2019 году осудил троих пособников.",
         "reference": "Приговор суда Найроби",
         "country": "al_shabaab",
-        "conflict": "somali_insurgency"
+        "conflict": "somali_insurgency",
+        "perpetrator": "«Аш-Шабаб»",
+        "war": "Мятеж «Аш-Шабаб»"
     },
     {
         "id": "ongwen",
@@ -1921,7 +2199,9 @@
         "verdict": "МУС приговорил Доминика Онгвена к 25 годам.",
         "reference": "ICC, Prosecutor v. Ongwen",
         "country": "lords_resistance_army",
-        "conflict": "uganda_insurgency"
+        "conflict": "uganda_insurgency",
+        "perpetrator": "«Армия сопротивления Господа»",
+        "war": "Мятеж в Уганде"
     },
     {
         "id": "bentalha_1997",
@@ -1935,7 +2215,9 @@
         "verdict": "Полного независимого расследования не было.",
         "reference": "Доклады правозащитников",
         "country": "armed_islamic_group",
-        "conflict": "algerian_civil_war"
+        "conflict": "algerian_civil_war",
+        "perpetrator": "Вооружённая исламская группа (ГИА)",
+        "war": "Гражданская война в Алжире"
     },
     {
         "id": "bucha_2022",
@@ -1949,7 +2231,9 @@
         "verdict": "Расследуется; Россия отрицает ответственность.",
         "reference": "УВКПЧ; Комиссия ООН по Украине",
         "country": "russian_armed_forces",
-        "conflict": "russo_ukrainian_war"
+        "conflict": "russo_ukrainian_war",
+        "perpetrator": "Власти и армия России",
+        "war": "Российско-украинская война"
     },
     {
         "id": "icc_children",
@@ -1963,7 +2247,9 @@
         "verdict": "Ордера МУС на Путина и Львову-Белову (2023). Приговора нет; Россия их отвергает.",
         "reference": "ICC",
         "country": "russian_armed_forces",
-        "conflict": "russo_ukrainian_war"
+        "conflict": "russo_ukrainian_war",
+        "perpetrator": "Власти и армия России",
+        "war": "Российско-украинская война"
     },
     {
         "id": "mariupol_theatre",
@@ -1977,7 +2263,9 @@
         "verdict": "Приговора нет; Россия отрицает удар.",
         "reference": "Amnesty International",
         "country": "russian_armed_forces",
-        "conflict": "russo_ukrainian_war"
+        "conflict": "russo_ukrainian_war",
+        "perpetrator": "Власти и армия России",
+        "war": "Российско-украинская война"
     },
     {
         "id": "samashki_1995",
@@ -1991,7 +2279,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "«Мемориал»",
         "country": "russian_armed_forces",
-        "conflict": "russo_ukrainian_war"
+        "conflict": "russo_ukrainian_war",
+        "perpetrator": "Власти и армия России",
+        "war": "Российско-украинская война"
     },
     {
         "id": "haditha_2005",
@@ -2005,7 +2295,9 @@
         "verdict": "Тюремных сроков никто не получил.",
         "reference": "Военные суды США",
         "country": "us_military",
-        "conflict": "iraq_afghanistan"
+        "conflict": "iraq_afghanistan",
+        "perpetrator": "Армия США",
+        "war": "Войны в Ираке и Афганистане"
     },
     {
         "id": "abu_ghraib",
@@ -2019,7 +2311,9 @@
         "verdict": "Несколько военнослужащих осуждены.",
         "reference": "Военные суды США",
         "country": "us_military",
-        "conflict": "iraq_afghanistan"
+        "conflict": "iraq_afghanistan",
+        "perpetrator": "Армия США",
+        "war": "Войны в Ираке и Афганистане"
     },
     {
         "id": "kunduz_msf",
@@ -2033,7 +2327,9 @@
         "verdict": "Административные взыскания; уголовных обвинений не было.",
         "reference": "MSF; расследование Минобороны США",
         "country": "us_military",
-        "conflict": "iraq_afghanistan"
+        "conflict": "iraq_afghanistan",
+        "perpetrator": "Армия США",
+        "war": "Войны в Ираке и Афганистане"
     },
     {
         "id": "brereton",
@@ -2047,7 +2343,9 @@
         "verdict": "Расследования и уголовные дела продолжаются.",
         "reference": "Brereton Report, 2020",
         "country": "australian_forces",
-        "conflict": "afghan_war_2001"
+        "conflict": "afghan_war_2001",
+        "perpetrator": "Спецназ Австралии",
+        "war": "Война в Афганистане"
     },
     {
         "id": "batang_kali",
@@ -2061,7 +2359,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "UK Supreme Court, Keyu (2015)",
         "country": "british_forces",
-        "conflict": "malayan_emergency"
+        "conflict": "malayan_emergency",
+        "perpetrator": "Британская армия",
+        "war": "Чрезвычайное положение в Малайе"
     },
     {
         "id": "rawagede",
@@ -2075,7 +2375,9 @@
         "verdict": "Суд Гааги в 2011 году признал ответственность государства.",
         "reference": "District Court of The Hague",
         "country": "dutch_forces",
-        "conflict": "indonesian_independence"
+        "conflict": "indonesian_independence",
+        "perpetrator": "Армия Нидерландов",
+        "war": "Война за независимость Индонезии"
     },
     {
         "id": "hue_1968",
@@ -2089,7 +2391,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования",
         "country": "north_vietnamese_forces",
-        "conflict": "vietnam_war"
+        "conflict": "vietnam_war",
+        "perpetrator": "Силы Северного Вьетнама и Вьетконга",
+        "war": "Вьетнамская война"
     },
     {
         "id": "phong_nhi",
@@ -2103,7 +2407,9 @@
         "verdict": "Суды Южной Кореи признали гражданскую ответственность государства.",
         "reference": "Seoul Central District Court, 2023",
         "country": "south_korean_military",
-        "conflict": "vietnam_war"
+        "conflict": "vietnam_war",
+        "perpetrator": "Армия Южной Кореи",
+        "war": "Вьетнамская война"
     },
     {
         "id": "accomarca",
@@ -2117,7 +2423,9 @@
         "verdict": "Перуанский суд вынес приговоры в 2016 году.",
         "reference": "Sala Penal Nacional",
         "country": "peruvian_army",
-        "conflict": "peru_conflict"
+        "conflict": "peru_conflict",
+        "perpetrator": "Армия Перу",
+        "war": "Внутренний конфликт в Перу"
     },
     {
         "id": "mapiripan",
@@ -2131,7 +2439,9 @@
         "verdict": "Межамериканский суд признал ответственность государства.",
         "reference": "IACtHR",
         "country": "colombian_paramilitaries",
-        "conflict": "colombian_conflict"
+        "conflict": "colombian_conflict",
+        "perpetrator": "Колумбийские парамилитарес",
+        "war": "Вооружённый конфликт в Колумбии"
     },
     {
         "id": "false_positives",
@@ -2145,7 +2455,9 @@
         "verdict": "Специальная юрисдикция мира (JEP) рассматривает дела и вынесла первые решения.",
         "reference": "JEP Colombia",
         "country": "colombian_army",
-        "conflict": "colombian_conflict"
+        "conflict": "colombian_conflict",
+        "perpetrator": "Армия Колумбии",
+        "war": "Вооружённый конфликт в Колумбии"
     },
     {
         "id": "esma",
@@ -2159,7 +2471,9 @@
         "verdict": "Многие офицеры осуждены на процессах «мегадела ЭСМА».",
         "reference": "Аргентинские федеральные суды",
         "country": "argentine_junta",
-        "conflict": "dirty_war"
+        "conflict": "dirty_war",
+        "perpetrator": "Военная хунта Аргентины",
+        "war": "«Грязная война» в Аргентине"
     },
     {
         "id": "taskent_1974",
@@ -2173,7 +2487,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Комитет по пропавшим без вести на Кипре",
         "country": "eoka_b",
-        "conflict": "cyprus_1974"
+        "conflict": "cyprus_1974",
+        "perpetrator": "ЭОКА-Б",
+        "war": "Кипрский конфликт 1974 года"
     },
     {
         "id": "burundi_1972",
@@ -2187,7 +2503,9 @@
         "verdict": "Виновные не были осуждены.",
         "reference": "Исторические исследования; комиссия правды Бурунди",
         "country": "burundi_government_forces",
-        "conflict": "burundi_1972"
+        "conflict": "burundi_1972",
+        "perpetrator": "Армия и власти Бурунди",
+        "war": "Кризис в Бурунди 1972 года"
     },
     {
         "id": "lutheran_church_1990",
@@ -2201,7 +2519,9 @@
         "verdict": "Американский суд в 2022 году признал гражданскую ответственность Мозеса Томаса.",
         "reference": "Jane W. v. Thomas",
         "country": "liberian_armed_forces",
-        "conflict": "liberian_civil_war"
+        "conflict": "liberian_civil_war",
+        "perpetrator": "Армия Либерии",
+        "war": "Гражданская война в Либерии"
     },
     {
         "id": "axum_2020",
@@ -2215,7 +2535,9 @@
         "verdict": "Отдельного приговора суда по этому эпизоду нет.",
         "reference": "Amnesty International; Human Rights Watch",
         "country": "eritrean_forces",
-        "conflict": "tigray_war"
+        "conflict": "tigray_war",
+        "perpetrator": "Армия Эритреи",
+        "war": "Война в Тыграе"
     },
     {
         "id": "mullivaikkal_2009",
@@ -2229,7 +2551,9 @@
         "verdict": "Полноценного суда не было.",
         "reference": "Панель экспертов Генсека ООН, 2011",
         "country": "sri_lankan_forces",
-        "conflict": "sri_lankan_civil_war"
+        "conflict": "sri_lankan_civil_war",
+        "perpetrator": "Армия Шри-Ланки (нарушения были и у ТОТИ)",
+        "war": "Гражданская война в Шри-Ланке"
     },
     {
         "id": "rts_1999",
@@ -2243,7 +2567,9 @@
         "verdict": "Прокурор МТБЮ не стал начинать расследование.",
         "reference": "Final Report to the ICTY Prosecutor, 2000",
         "country": "nato_forces",
-        "conflict": "kosovo_war"
+        "conflict": "kosovo_war",
+        "perpetrator": "Авиация НАТО",
+        "war": "Косовская война"
     },
     {
         "id": "suva_reka_1999",
@@ -2257,6 +2583,8 @@
         "verdict": "Белградский суд осудил нескольких полицейских.",
         "reference": "War Crimes Chamber, Belgrade",
         "country": "serbian_forces",
-        "conflict": "kosovo_war"
+        "conflict": "kosovo_war",
+        "perpetrator": "Сербская полиция и войска",
+        "war": "Косовская война"
     }
 ]

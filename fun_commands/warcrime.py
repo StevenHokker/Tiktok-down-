@@ -121,11 +121,14 @@ def register_warcrime(client):
                 f"📜 <b>{esc('title')}</b>",
                 f"📅 {esc('date')}",
                 f"📍 {esc('place')}",
+                "",
+                f"⚔️ <b>Конфликт:</b> {esc('war')}",
+                f"🎖 <b>Исполнители в реальном деле:</b> {esc('perpetrator')}",
+                f"📊 <b>Число жертв:</b> {esc('scale')}",
+                f"🩸 <b>Пострадавшие:</b> {esc('victims')}",
             ])
             body = "\n\n".join([
                 f"⚖️ <b>СУТЬ ОБВИНЕНИЯ</b>\n{esc('details')}",
-                f"🩸 <b>ПОСТРАДАВШИЕ</b>\n{esc('victims')}",
-                f"📊 <b>МАСШТАБ</b>\n{esc('scale')}",
                 f"⚖️ <b>КВАЛИФИКАЦИЯ</b>\n{esc('qualification')}",
                 f"🏛 <b>РЕШЕНИЕ ПО РЕАЛЬНОМУ ДЕЛУ</b>\n{esc('verdict')}",
             ])
