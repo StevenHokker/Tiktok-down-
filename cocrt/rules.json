@@ -1,5 +1,0 @@
-{"rules":{"rooms":{"$r":{
- "feed":{".read":true},
- "inbox":{"$i":{".write":"!data.exists() && newData.hasChildren(['s','v'])",
-   "a":{".validate":"newData.isString() && newData.val().length <= 400"}}}
-}}}}
