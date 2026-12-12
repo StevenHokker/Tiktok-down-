@@ -5,8 +5,8 @@
 Гоняет движок fun_commands/court_engine.py: условные игроки шлют команды, а
 время идёт виртуальное, поэтому тысяча заседаний считается за секунды. Печатает
 долю вердиктов по сценариям (активные и пассивные стороны, боты-лидеры или
-живые лидеры) и проверяет правила подачи: длину сообщений, чистоту protocol.txt
-и дословность текстов игроков. Нужен, чтобы подкрутить court_data.py и
+живые лидеры) и проверяет правила подачи: длину сообщений (в лимит Telegram, без ограничения
+по строкам), чистоту protocol.txt и дословность реплик и текстов игроков. Нужен, чтобы подкрутить court_data.py и
 убедиться: ни один сценарий не даёт гарантированного исхода.
 """
 import random
@@ -33,6 +33,7 @@ LEADERS = {"obv": {"id": 31, "name": "ЛидерО"}, "def": {"id": 32, "name": 
 EVIDENCE_TEXT = "Отпечатки на ручке двери <b>совпали</b>\nи камера снимала тот же угол."
 EXPERT_TEXT = "Сравнение почерка в записке: «я тут был» & «я тут не был»"
 CONTRA_TEXT = "В 21:00 подсудимый был «в кино», а в 21:10 — «на кухне»."
+SPEECH_TEXT = "Ваша честь, <i>это</i> не я,\nэто всё пельмени & обстоятельства!"
 
 
 @dataclass
@@ -107,10 +108,15 @@ def play_trial(rng, profile, stats=None):
             for camp in ("obv", "def"):
                 if trial.leaders.get(camp) and trial.actions_left[camp] > 0:
                     verb = rng.choice(["убедить", "сомнение", "объединить", "порядок", "противоречие"])
-                    arg = str(rng.randint(1, D.BOT_JURORS)) if verb in ("убедить", "сомнение") else (
-                        CONTRA_TEXT if verb == "противоречие" else "")
-                    if verb == "противоречие":
+                    if verb in ("убедить", "сомнение"):
+                        arg = f"{rng.randint(1, D.BOT_JURORS)} {SPEECH_TEXT}"
+                        given.append(SPEECH_TEXT)
+                    elif verb == "противоречие":
+                        arg = CONTRA_TEXT
                         given.append(CONTRA_TEXT)
+                    else:
+                        arg = SPEECH_TEXT
+                        given.append(SPEECH_TEXT)
                     say_cmd(LEADERS[camp], verb, arg)
             now += 40
             now = _tick(trial, rng, now, drain)
@@ -168,7 +174,7 @@ def _play_trial_step(trial, profile, rng, say_cmd, given):
             given.append(CONTRA_TEXT)
     if trial.cur is not step:
         return None
-    cmds = [c.split()[1] for c, _ in E.step_commands(trial, step)]
+    cmds = [c.split()[0].lstrip("/") for c, _ in E.step_commands(trial, step)]
     verb = cmds[0]
     arg = ""
     kind = step["kind"]
@@ -190,6 +196,9 @@ def _play_trial_step(trial, profile, rng, say_cmd, given):
     if verb == "экспертиза":
         arg = EXPERT_TEXT
         given.append(EXPERT_TEXT)
+    elif verb in D.SPEECH_COMMANDS:
+        arg = SPEECH_TEXT
+        given.append(SPEECH_TEXT)
     say_cmd(person, verb, arg)
     return None
 
@@ -198,13 +207,13 @@ def check_invariants(trial, chat, given):
     """Правила подачи. Возвращает список нарушений."""
     bad = []
     for text in chat:
-        if text.count("\n") + 1 > E.MAX_LINES:
-            bad.append(f"сообщение длиннее {E.MAX_LINES} строк: {text[:60]!r}")
         if len(text) > 4096:
             bad.append("сообщение длиннее лимита Telegram")
     verdict = trial.verdict_text
-    if verdict and verdict.count("\n") + 1 > 8:
-        bad.append("вердикт длиннее 8 строк")
+    for text in chat:
+        for token in ("/суд ", "🎲"):
+            if token in text and not text.startswith("⚖️ <b>Дело №") and "владелец" not in text:
+                bad.append(f"в чате остался след старой подачи {token!r}: {text[:60]!r}")
     protocol = trial.protocol
     for token in ("{", "}", "trial.", "round_bonus", "oneshot", "json", "lambda", "self."):
         if token in protocol and not any(token in g for g in given):

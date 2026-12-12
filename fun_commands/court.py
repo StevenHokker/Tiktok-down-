@@ -7,21 +7,25 @@ protocol.txt и восстановление заседания после пе�
 без Telegram.
 
 Дежурных нет: суд начинается, только когда прокурора и адвоката заняли люди. Каждый вывод
-(ход, бросок, решение судьи) уходит в чат отдельным сообщением (court_data.SPLIT_OUTPUT).
+(ход, реплика игрока, реакция судьи и присяжных) уходит в чат отдельным сообщением
+(court_data.SPLIT_OUTPUT). Ограничения в 8 строк на сообщение больше нет: сообщение режется
+только по лимиту Telegram.
 
 Запуск: владелец отвечает на сообщение командой /суд или пишет /суд @username.
-Дальше играют все, а список команд текущей фазы показывает /суд помощь:
+Дальше играют все, и слова «суд» в командах уже нет: просто /адвокат, /обвинение и так далее.
+Все речевые команды требуют реплику: /обвинение Ваша честь, он виновен! В чат реплика
+уходит цитатой, судья и присяжные на неё реагируют. Список команд текущей фазы: /помощь.
 
-  набор ролей      /суд прокурор · /суд адвокат
-  раунд 1          /суд обвинение · /суд оправдываюсь | отказаться | признаю · /суд защита
-  раунд 2          /суд давление | экспертиза <предмет> · /суд дожать
-                   /суд оспорить | апелляция | защита | экспертиза <предмет>
-  раунд 3          /суд свидетель @имя · /суд принять | отказаться · /суд показание
-                   /суд допрос · /суд возражение · /суд пропустить
-  раунд 4          /суд заключение · последнее слово подсудимого
-  в любой момент   /суд улика <текст> · /суд противоречие <текст>
-  присяжные        /суд лидер обвинения | оправдания · /суд убедить N | сомнение N
-                   /суд объединить | порядок · /суд голос виновен | невиновен | недостаточно
+  набор ролей      /прокурор · /адвокат
+  раунд 1          /обвинение реплика · /оправдываюсь реплика | /отказаться | /признаю реплика · /защита реплика
+  раунд 2          /давление реплика | /экспертиза предмет · /дожать реплика
+                   /оспорить реплика | /апелляция реплика | /защита реплика | /экспертиза предмет
+  раунд 3          /свидетель @имя · /принять | /отказаться · /показание реплика
+                   /допрос реплика · /возражение реплика · /пропустить
+  раунд 4          /заключение реплика · последнее слово подсудимого
+  в любой момент   /улика текст · /противоречие текст
+  присяжные        /лидер обвинения | оправдания · /убедить N реплика | /сомнение N реплика
+                   /объединить реплика | /порядок реплика · /голос виновен | невиновен | недостаточно
   владелец         /суд отмена — оборвать заседание без вердикта
 
 В чат идёт только игровая подача: ход процесса, броски, решения судьи, вердикт.
@@ -38,6 +42,7 @@ protocol.txt и восстановление заседания после пе�
 бота не обрывает суд, заседание продолжается с того же места.
 """
 import asyncio
+import html
 import io
 import random
 import re
@@ -287,6 +292,10 @@ async def resume_trials(client):
 
 # ───────────── Разбор команд ─────────────
 
+def esc_word(word):
+    return html.escape(word)
+
+
 def split_command(rest):
     """«улика текст» -> ('улика', 'текст'). Текст после слова команды остаётся как есть,
     включая переводы строк: суд ничего в нём не правит."""
@@ -296,17 +305,13 @@ def split_command(rest):
     return parts[0], (parts[1] if len(parts) > 1 else "")
 
 
-def canonical_verb(verb, arg):
-    """Слово команды с учётом записи «/суд действие давление»."""
-    canon = D.ALIASES.get((verb or "").strip().lower())
-    if canon == "действие":
-        word, _ = split_command(arg or "")
-        return D.ALIASES.get(word.lower()) if word else None
-    return canon
+def canonical_verb(verb, arg=""):
+    """Игровое слово команды (без «суд») или None, если такого нет."""
+    return D.ALIASES.get((verb or "").strip().lower())
 
 
 async def resolve_user(client, event, arg):
-    """Участник для /суд свидетель: @username в тексте или автор сообщения, на которое ответили."""
+    """Участник для /свидетель: @username в тексте или автор сообщения, на которое ответили."""
     try:
         match = USERNAME.search(arg or "")
         if match:
@@ -322,7 +327,7 @@ async def resolve_user(client, event, arg):
         info["bot"] = bool(getattr(user, "bot", False))
         return info
     except Exception:
-        log.info("Не удалось определить участника для /суд свидетель", exc_info=True)
+        log.info("Не удалось определить участника для /свидетель", exc_info=True)
         return None
 
 
@@ -364,7 +369,7 @@ async def start_trial(client, event, username):
 
 
 async def play_command(client, event, session, rest, verb=None, arg=None):
-    """Игровая команда /суд <слово> [текст]. Свободный текст идёт в движок дословно."""
+    """Игровая команда /<слово> [текст]. Свободный текст идёт в движок дословно."""
     if session.trial is None:
         return
     if verb is None:
@@ -432,10 +437,15 @@ async def cancel_trial(client, event, session):
 
 # ───────────── Регистрация ─────────────
 
+# Слова, на которые бот отвечает, даже когда заседания нет: игрок явно пытается занять роль.
+NO_TRIAL_HINT = frozenset({"прокурор", "адвокат"})
+
+
 def register_court(client):
 
     @client.on(events.NewMessage(pattern=r"(?is)^/суд(?:@\w+)?(?:\s+(.*))?$"))
     async def court_handler(event):
+        """/суд: запуск и отмена дела (владелец), статус и справка. Остальные слова теперь без «суд»."""
         if not event.is_group:
             return
         chat_id = event.chat_id
@@ -462,13 +472,37 @@ def register_court(client):
             return
 
         verb, arg = split_command(rest)
-        if session is None:
-            if canonical_verb(verb, arg) is not None:
-                await say(client, chat_id,
-                          "⚖️ Сейчас заседания нет. Владелец начинает дело командой /суд (ответом на сообщение).",
-                          reply_to=event.id)
+        if canonical_verb(verb) in ("помощь", "статус") and session is not None:
+            await play_command(client, event, session, rest, verb, arg)
             return
-        await play_command(client, event, session, rest, verb, arg)
+        if canonical_verb(verb) is not None:
+            word = canonical_verb(verb)
+            await say(client, chat_id,
+                      f"⚖️ Теперь без слова «суд»: просто <code>/{esc_word(word)}</code>"
+                      + (" и реплика после команды." if word in D.SPEECH_COMMANDS else "."),
+                      reply_to=event.id)
+
+    def make_game_handler(word):
+        async def game_handler(event):
+            if not event.is_group:
+                return
+            session = SESSIONS.get(event.chat_id)
+            if session is None:
+                if word in NO_TRIAL_HINT:
+                    await say(client, event.chat_id,
+                              "⚖️ Сейчас заседания нет. Владелец начинает дело командой /суд (ответом на сообщение).",
+                              reply_to=event.id)
+                return
+            text = event.raw_text or ""
+            rest = text.split(None, 1)
+            arg = rest[1] if len(rest) > 1 else ""
+            await play_command(client, event, session, f"{word} {arg}".strip(), word, arg)
+        game_handler.__name__ = f"court_{word}_handler"
+        return game_handler
+
+    # Каждое слово регистрируется отдельным обработчиком: так main.py находит команды по шаблону.
+    for word in sorted(D.ALIASES):
+        client.on(events.NewMessage(pattern=rf"(?is)^/{word}(?:@\w+)?(?:\s+(.*))?$"))(make_game_handler(word))
 
     async def court_leave_handler(event):
         if not (getattr(event, "user_left", False) or getattr(event, "user_kicked", False)):

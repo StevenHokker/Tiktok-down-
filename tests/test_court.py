@@ -1,6 +1,5 @@
 """Тесты суда: механика (court_engine), подача в чат, protocol.txt и слой Telegram (court)."""
 import asyncio
-import copy
 import json
 import random
 import re
@@ -25,6 +24,9 @@ WIT1 = {"id": 21, "name": "Свидетель1", "bot": False}
 WIT2 = {"id": 22, "name": "Свидетель2", "bot": False}
 LEAD1 = {"id": 31, "name": "ЛидерО"}
 LEAD2 = {"id": 32, "name": "ЛидерЗ"}
+
+
+REPLICA = "Ваша честь, это всё пельмени!"
 
 
 class FixedRng(random.Random):
@@ -59,7 +61,16 @@ class Game:
         self.chat += out
         return out
 
-    def cmd(self, user, verb, arg="", dice=None, target=None, msg_id=None):
+    def cmd(self, user, verb, arg="", dice=None, target=None, msg_id=None, bare=False):
+        """Команда игрока. Реплику, которую теперь требуют речевые команды, помощник дописывает
+        сам (REPLICA); bare=True отправляет команду как есть, чтобы проверить отказ."""
+        if not bare:
+            if verb in D.SPEECH_COMMANDS and not arg.strip():
+                arg = REPLICA
+            elif verb in ("убедить", "сомнение") and arg.strip().isdigit():
+                arg = f"{arg.strip()} {REPLICA}"
+            elif verb in ("объединить", "порядок") and not arg.strip():
+                arg = REPLICA
         if dice is not None:
             self.rng.queue = list(dice if isinstance(dice, (list, tuple)) else [dice])
         E.handle(self.t, user, verb, arg, self.now, self.rng, msg_id=msg_id, target=target)
@@ -91,7 +102,7 @@ class Game:
             self.cmd(LAW, "без", "свидетеля")
             return
         actor = E.person_of(self.t, step["actor"])
-        verb = verb or [c.split()[1] for c, _ in E.step_commands(self.t, step)][0]
+        verb = verb or [c.split()[0].lstrip("/") for c, _ in E.step_commands(self.t, step)][0]
         if step["kind"] == "statement":
             verb = "оправдываюсь"
         if step["kind"] == "choice":
@@ -321,42 +332,42 @@ class TurnControl(unittest.TestCase):
         self.assertEqual(E.total_pts(self.g.t), pts)
         self.assertEqual(self.g.step["sid"], step_id)
 
-    def test_action_form_with_word_deystvie(self):
-        self.g.cmd(PROS, "действие", "обвинение", dice=12)
-        self.assertEqual(self.g.step["kind"], "statement")
+    def test_old_action_word_is_gone(self):
+        out = self.g.cmd(PROS, "действие", "обвинение", dice=12)
+        self.assertEqual(self.g.step["kind"], "charge")
+        self.assertTrue(any("/помощь" in m for m in out))
 
     def test_unknown_command_gets_a_hint(self):
         out = self.g.cmd(PROS, "танец")
-        self.assertTrue(any("/суд помощь" in m for m in out))
+        self.assertTrue(any("/помощь" in m for m in out))
 
     def test_help_lists_only_commands_of_current_phase(self):
         g = Game(roles=False)
         text = "\n".join(g.cmd(PROS, "помощь"))
-        self.assertIn("/суд прокурор", text)
-        self.assertNotIn("/суд обвинение", text)
-        self.assertNotIn("/суд лидер", text)
+        self.assertIn("/прокурор", text)
+        self.assertNotIn("/обвинение", text)
+        self.assertNotIn("/лидер", text)
         g.cmd(PROS, "прокурор")
         g.cmd(LAW, "адвокат")
         text = "\n".join(g.cmd(PROS, "помощь"))
-        self.assertIn("/суд обвинение", text)
-        self.assertIn("/суд улика", text)
-        self.assertNotIn("/суд прокурор", text)
-        self.assertNotIn("/суд голос", text)
-        self.assertNotIn("/суд убедить", text)
-        self.assertLessEqual(lines(text), 8)
+        self.assertIn("/обвинение", text)
+        self.assertIn("/улика", text)
+        self.assertNotIn("/прокурор", text)
+        self.assertNotIn("/голос", text)
+        self.assertNotIn("/убедить", text)
 
     def test_help_changes_with_phase(self):
         g = Game()
         g.to_deliberation()
         text = "\n".join(g.cmd(LEAD1, "помощь"))
-        self.assertIn("/суд убедить", text)
-        self.assertNotIn("/суд обвинение", text)
+        self.assertIn("/убедить", text)
+        self.assertNotIn("/обвинение", text)
         g.now = g.t.deadline + 1
         E.tick(g.t, g.now, g.rng)
         g.drain()
         text = "\n".join(g.cmd(LEAD1, "помощь"))
-        self.assertIn("/суд голос", text)
-        self.assertNotIn("/суд убедить", text)
+        self.assertIn("/голос", text)
+        self.assertNotIn("/убедить", text)
 
 
 class RoundsOneAndTwo(unittest.TestCase):
@@ -432,14 +443,14 @@ class RoundsOneAndTwo(unittest.TestCase):
         g.cmd(PROS, "давление", dice=14)
         g.cmd(PROS, "пропустить")
         g.cmd(DEF, "оправдываюсь", dice=12)
-        verbs = {c.split()[1] for c, _ in E.step_commands(g.t, g.step)}
+        verbs = {c.split()[0].lstrip("/") for c, _ in E.step_commands(g.t, g.step)}
         self.assertEqual(verbs, {"экспертиза", "защита"})
         g2 = Game()
         g2.to_round(2)
         g2.cmd(PROS, "экспертиза", "следы обуви", dice=[12, 12])
         g2.cmd(PROS, "пропустить")
         g2.cmd(DEF, "оправдываюсь", dice=12)
-        verbs = {c.split()[1] for c, _ in E.step_commands(g2.t, g2.step)}
+        verbs = {c.split()[0].lstrip("/") for c, _ in E.step_commands(g2.t, g2.step)}
         self.assertEqual(verbs, {"оспорить", "апелляция", "защита"})
 
     def test_successful_pressure_penalises_ordinary_defence_only(self):
@@ -471,9 +482,10 @@ class RoundsOneAndTwo(unittest.TestCase):
         self.assertEqual(g.t.experts[0]["id"], "X1")
         self.assertIn("#X1", text)
         self.assertIn("«отпечатки пальцев»", text)
-        self.assertIn("Качество проведения: высокое", text)
-        self.assertIn("Доказательная сила: высокая", text)
-        self.assertIn("Заключение: экспертиза по запросу", text)
+        self.assertIn("Эксперт вернулся с заключением", text)
+        self.assertIn("высокой доказательной силой", text)
+        self.assertNotIn("Качество проведения", text)        # оценки качества остаются в протоколе
+        self.assertIn("качество проведения - высокое, доказательная сила - высокая", "\n".join(g.t.log[-1]["lines"]))
 
     def test_expertise_crit_fail_on_quality_removes_second_action(self):
         g = Game()
@@ -873,7 +885,8 @@ class Jury(unittest.TestCase):
         g.to_deliberation()
         g.cmd(LEAD1, "убедить", "2", dice=15)
         g.finish()
-        chat = "\n".join(g.chat)
+        # Карточки дела не считаем: в обстоятельствах дела слова вроде «принципиально» бывают по смыслу.
+        chat = "\n".join(m for m in g.chat if not m.startswith("⚖️ <b>Дело №"))
         for word in ("склонял", "скептич", "принципиальн", "впечатлительн", "предвзят"):
             self.assertNotIn(word, chat)
         self.assertIn("Присяжный №2", g.t.protocol)
@@ -990,17 +1003,23 @@ class ChatVersusProtocol(unittest.TestCase):
 
     def test_chat_has_no_formulas_or_hidden_numbers(self):
         for text in self.chat:
-            for token in ("Что повлияло", "Что изменилось", "->", "балл"):
+            for token in ("против порога", "Что повлияло", "Что изменилось", "->", "балл"):
                 self.assertNotIn(token, text, text)
 
-    def test_every_chat_message_is_at_most_eight_lines(self):
+    def test_chat_messages_have_no_line_limit_only_telegram_length(self):
+        self.assertEqual(E.MAX_LINES, 0)
         for text in self.chat:
-            self.assertLessEqual(lines(text), 8, text)
             self.assertLessEqual(len(text), 4096)
+        long_text = "\n".join(f"строка {i}" for i in range(30))
+        self.assertEqual(E.pack([long_text]), [long_text])           # 30 строк уходят одним сообщением
+        huge = "\n".join("я" * 200 for _ in range(40))
+        parts = E.pack([huge])
+        self.assertGreater(len(parts), 1)                            # но по длине Telegram режем
+        self.assertTrue(all(len(x) <= E.MAX_CHARS for x in parts))
+        self.assertEqual("\n".join(parts), huge)
 
     def test_verdict_is_separate_short_message_and_protocol_not_in_chat(self):
         verdict = self.trial.verdict_text
-        self.assertLessEqual(lines(verdict), 8)
         self.assertIn(verdict, self.chat)
         self.assertEqual(self.chat[-1], verdict)
         self.assertIn("ВЕРДИКТ", verdict)
@@ -1015,7 +1034,7 @@ class ChatVersusProtocol(unittest.TestCase):
 
     def test_protocol_blocks_follow_the_format(self):
         protocol = self.trial.protocol
-        self.assertRegex(protocol, r"\[Раунд \d \| (Прокурор|Адвокат|Подсудимый|Судья) — [^\]]+\]\nБросок: \d+ ")
+        self.assertRegex(protocol, r"\[Раунд \d \| (Прокурор|Адвокат|Подсудимый|Судья) — [^\]]+\]\n(?:.*\n)*?Бросок: \d+ ")
         for label in ("Бросок:", "Что повлияло:", "Что изменилось:"):
             self.assertIn(label, protocol)
         self.assertRegex(protocol, r"Бросок: \d+ (\+ \d+ = \d+|- \d+ = \d+|\(без поправок\)) против порога \d+ -> ")
@@ -1027,7 +1046,8 @@ class ChatVersusProtocol(unittest.TestCase):
         for token in ("{", "}", "oneshot", "round_bonus", "json", "None", "True", "False", "trial.", "lambda"):
             self.assertNotIn(token, protocol)
         self.assertEqual(re.findall(r"<[a-z/][^>]*>", protocol.replace(court_sim.EVIDENCE_TEXT, "")
-                                    .replace(court_sim.EXPERT_TEXT, "").replace(court_sim.CONTRA_TEXT, "")), [])
+                                    .replace(court_sim.EXPERT_TEXT, "").replace(court_sim.CONTRA_TEXT, "")
+                                    .replace(court_sim.SPEECH_TEXT, "")), [])
 
     def test_protocol_contains_player_texts_verbatim_and_in_full(self):
         for text in set(self.given):
@@ -1145,16 +1165,15 @@ class TelegramLayer(unittest.TestCase):
 
     def test_canonical_verb_and_action_form(self):
         self.assertEqual(court.canonical_verb("ДАВЛЕНИЕ", ""), "давление")
-        self.assertEqual(court.canonical_verb("действие", "давление"), "давление")
         self.assertIsNone(court.canonical_verb("танец", ""))
-        self.assertIsNone(court.canonical_verb("действие", ""))
+        self.assertIsNone(court.canonical_verb("действие", "давление"))   # старой записи «/суд действие ...» нет
 
     def test_public_commands_cover_every_phase_verb(self):
         needed = {"прокурор", "адвокат", "обвинение", "защита", "оправдываюсь", "отказаться", "признаю",
                   "давление", "экспертиза", "дожать", "оспорить", "апелляция", "улика", "противоречие",
                   "свидетель", "принять", "без", "показание", "допрос", "возражение", "пропустить",
                   "заключение", "настаиваю", "снисхождение", "лидер", "убедить", "сомнение", "объединить",
-                  "порядок", "завершить", "голос", "помощь", "статус", "действие"}
+                  "порядок", "завершить", "голос", "помощь", "статус"}
         self.assertTrue(needed <= D.PUBLIC_COMMANDS, needed - D.PUBLIC_COMMANDS)
 
     def test_every_command_in_help_is_known(self):
@@ -1162,7 +1181,7 @@ class TelegramLayer(unittest.TestCase):
         seen = set()
         for _ in range(60):
             for cmd, _d in E.phase_commands(g.t):
-                seen.add(cmd.split()[1])
+                seen.add(cmd.split()[0].lstrip("/"))
             if g.t.phase == "recruit":
                 g.cmd(PROS, "прокурор")
                 g.cmd(LAW, "адвокат")
@@ -1261,6 +1280,135 @@ class TelegramLayer(unittest.TestCase):
         client = mock.MagicMock()
         court.register_court(client)
         self.assertTrue(client.on.called)
+
+
+class LiveGame(unittest.TestCase):
+    """Живая подача: реплики игроков, судья, присяжные, команды без слова «суд»."""
+
+    def test_speech_commands_require_a_replica_and_change_nothing_without_it(self):
+        g = Game()
+        step_id = g.step["sid"]
+        pts = E.total_pts(g.t)
+        out = g.cmd(PROS, "обвинение", bare=True)
+        self.assertTrue(any("Нужна реплика" in m and "/обвинение" in m for m in out))
+        self.assertEqual(g.step["sid"], step_id)
+        self.assertEqual(E.total_pts(g.t), pts)
+        out = g.cmd(PROS, "обвинение", "   ", bare=True)
+        self.assertTrue(any("Нужна реплика" in m for m in out))
+        self.assertEqual(g.step["sid"], step_id)
+
+    def test_every_speech_command_demands_a_replica(self):
+        for verb in D.SPEECH_COMMANDS:
+            self.assertIn(verb, D.ALIASES)
+        self.assertNotIn("отказаться", D.SPEECH_COMMANDS)   # отказ от показаний: слов не нужно
+        self.assertNotIn("пропустить", D.SPEECH_COMMANDS)
+
+    def test_replica_goes_to_chat_as_a_quote_and_to_protocol_verbatim(self):
+        g = Game()
+        text = "Ваша честь, <b>он</b> съел\nпоследний пельмень!"
+        out = "\n".join(g.cmd(PROS, "обвинение", text, dice=12))
+        self.assertIn("«Ваша честь, &lt;b&gt;он&lt;/b&gt; съел последний пельмень!»", out)   # одной строкой, без HTML
+        g.to_deliberation()
+        g.finish()
+        self.assertIn(text, g.t.protocol)
+
+    def test_judge_and_jury_react_to_a_speech(self):
+        g = Game()
+        out = g.cmd(PROS, "обвинение", dice=12)[0]
+        self.assertIn("🧑‍⚖️", out)
+        self.assertIn("👥", out)
+        self.assertRegex(out, r"№\d")
+
+    def test_chat_shows_no_dice_numbers_or_scores(self):
+        g = Game()
+        g.to_deliberation()
+        g.finish()
+        for text in g.chat:
+            for token in ("🎲 ", "d20", "балл", "порог", "Осталось действий"):
+                self.assertNotIn(token, text, text)
+
+    def test_commands_in_chat_have_no_word_sud(self):
+        g = Game(roles=False)
+        g.cmd(PROS, "прокурор")
+        g.cmd(LAW, "адвокат")
+        g.to_deliberation()
+        g.finish()
+        for text in g.chat:
+            self.assertNotRegex(text, r"/суд [а-я]", text)
+
+    def test_admission_and_silence_get_judge_and_jury_reactions(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=12)
+        out = "\n".join(g.cmd(DEF, "признаю", "Да, это был я", dice=None))
+        self.assertIn("«Да, это был я»", out)
+        self.assertIn("🧑‍⚖️", out)
+        self.assertIn("👥", out)
+        g2 = Game()
+        g2.cmd(PROS, "обвинение", dice=12)
+        out = "\n".join(g2.cmd(DEF, "отказаться"))
+        self.assertIn("🧑‍⚖️", out)
+
+    def test_leader_replica_is_required_and_juror_answers_in_character(self):
+        g = Game()
+        g.to_deliberation()
+        out = g.cmd(LEAD1, "убедить", "2", bare=True)
+        self.assertTrue(any("Нужна реплика" in m for m in out))
+        self.assertEqual(g.t.actions_left["obv"], D.LEADER_ACTIONS)
+        out = "\n".join(g.cmd(LEAD1, "убедить", "2 Вы же видели улики!", dice=15))
+        self.assertIn("«Вы же видели улики!»", out)
+        self.assertIn("Присяжный №2", out)
+        self.assertRegex(out, r"Присяжный №2 [^\n]*: «")           # присяжный отвечает репликой
+        out = g.cmd(LEAD1, "порядок", bare=True)
+        self.assertTrue(any("Нужна реплика" in m for m in out))
+        self.assertEqual(g.t.actions_left["obv"], D.LEADER_ACTIONS - 1)
+
+    def test_bot_leaders_speak_too(self):
+        g = Game()
+        g.to_deliberation(leaders=False)
+        g.now = g.t.deadline - 1
+        g.now += 200
+        E.tick(g.t, g.now, g.rng)
+        out = "\n".join(g.drain())
+        self.assertIn("🗣 🔴 Бот", out)
+        self.assertIn("«", out)
+
+    def test_judge_comments_round_end_without_numbers(self):
+        g = Game()
+        g.to_round(2)
+        text = "\n".join(g.chat)
+        self.assertIn("Раунд 1 окончен", text)
+        self.assertNotIn("Баллы раунда", text)
+
+    def test_pre_verdict_announcement_and_separate_verdict(self):
+        g = Game()
+        g.to_deliberation()
+        g.finish()
+        self.assertEqual(g.chat[-1], g.t.verdict_text)
+        self.assertTrue(g.chat[-2].startswith("🔔"))
+
+    def test_game_commands_are_registered_without_word_sud(self):
+        import time as _time
+        g = Game()
+        g.t.deadline = _time.time() + 100
+        client = FakeClient()
+        court.SESSIONS[g.t.chat_id] = court.Session(g.t)
+        handlers = {}
+
+        class Bot:
+            def on(self, builder):
+                def deco(fn):
+                    handlers[getattr(builder, "pattern", None) and builder.pattern.pattern] = fn
+                    return fn
+                return deco
+
+        try:
+            court.register_court(Bot())
+            words = {p for p in handlers if p}
+            self.assertTrue(any(p.startswith("(?is)^/адвокат") for p in words))
+            self.assertTrue(any(p.startswith("(?is)^/обвинение") for p in words))
+            self.assertTrue(any(p.startswith("(?is)^/суд") for p in words))
+        finally:
+            court.SESSIONS.pop(g.t.chat_id, None)
 
 
 class FakeClient:
@@ -1404,47 +1552,6 @@ class Cleanup(unittest.TestCase):
         source = inspect.getsource(court)
         self.assertEqual(source.count("delete_messages"), 1)  # одно место, и оно в purge()
         self.assertIn("async def purge", source)
-
-
-def _rng_with(value):
-    rng = FixedRng()
-    rng.queue = [value]
-    return rng
-
-
-class DiceLineInChat(unittest.TestCase):
-    """Бросок в чате в духе D&D: что выпало, поправки, порог, исход."""
-
-    def test_normal_roll_shows_calc_and_threshold(self):
-        line = E.mark(E.roll_d20(12, [(2, "за преимущество раунда")], _rng_with(11)))
-        self.assertIn("11 + 2 = 13", line)
-        self.assertIn("против порога 12", line)
-        self.assertIn("+2 за преимущество раунда", line)
-        self.assertIn("Успех", line)
-
-    def test_roll_without_mods(self):
-        line = E.mark(E.roll_d20(12, [], _rng_with(8)))
-        self.assertIn("8 против порога 12", line)
-        self.assertIn("Провал", line)
-
-    def test_strong_success(self):
-        self.assertIn("Уверенный успех", E.mark(E.roll_d20(11, [], _rng_with(17))))
-
-    def test_natural_20_and_1_are_critical(self):
-        self.assertIn("КРИТИЧЕСКИЙ УСПЕХ", E.mark(E.roll_d20(25, [(-4, "штраф")], _rng_with(20))))
-        self.assertIn("КРИТИЧЕСКИЙ ПРОВАЛ", E.mark(E.roll_d20(5, [(4, "бонус")], _rng_with(1))))
-
-    def test_cap_is_mentioned(self):
-        line = E.mark(E.roll_d20(11, [(3, "а"), (3, "б")], _rng_with(9)))
-        self.assertIn("предел поправок ±4", line)
-
-    def test_evidence_message_has_roll(self):
-        saved = copy.deepcopy(E._RECENT)
-        self.addCleanup(lambda: (E._RECENT.clear(), E._RECENT.update(saved)))   # не сдвигаем выбор дел в других тестах
-        g = Game()
-        out = "\n".join(g.cmd(LAW, "улика", "говно вышло погулять", dice=14))
-        self.assertIn("говно вышло погулять", out)
-        self.assertIn("14 против порога 11", out)
 
 
 class CaseDatabase(unittest.TestCase):
