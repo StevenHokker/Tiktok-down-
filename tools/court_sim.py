@@ -62,8 +62,6 @@ PROFILES = [
             evidence={"prosecutor": 1.0, "lawyer": 1.0}, expert=1.0, contradiction=1.0, witnesses=1.0),
     Profile("роли заняты, но все молчат (таймеры)",
             respond={"prosecutor": 0.0, "lawyer": 0.0, "defendant": 0.0}, leaders="none"),
-    Profile("никто не занял роли (дежурные)", claim=False,
-            respond={"prosecutor": 0.0, "lawyer": 0.0, "defendant": 1.0}, leaders="none"),
 ]
 
 

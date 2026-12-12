@@ -230,18 +230,64 @@ class Recruiting(unittest.TestCase):
         self.assertEqual(g.t.phase, "done")
         self.assertEqual(g.t.protocol, "")
 
-    def test_missing_side_is_played_by_duty_and_case_goes_on(self):
+    def test_missing_side_means_no_trial_no_duty(self):
         g = Game(roles=False)
         g.cmd(PROS, "прокурор")
-        g.timeout()
-        self.assertEqual(g.t.phase, "trial")
-        self.assertIsNone(g.t.lawyer)
-        g.to_round(2)
-        self.assertTrue(any("дежурный адвокат" in m.lower() for m in g.chat))
-        g.to_deliberation(leaders=False)
-        g.finish()
+        out = g.timeout()
         self.assertEqual(g.t.phase, "done")
-        self.assertIn("дежурный адвокат", g.t.protocol)
+        self.assertIsNone(g.t.lawyer)
+        self.assertEqual(g.t.protocol, "")
+        self.assertEqual(g.t.rnd, 0)
+        self.assertTrue(any("не начинается" in m and "адвокат" in m for m in out))
+        self.assertFalse(any("дежурн" in m.lower() for m in g.chat))
+
+    def test_lawyer_only_also_no_trial(self):
+        g = Game(roles=False)
+        g.cmd(LAW, "адвокат")
+        out = g.timeout()
+        self.assertEqual(g.t.phase, "done")
+        self.assertTrue(any("не начинается" in m and "прокурор" in m for m in out))
+
+    def test_trial_starts_at_once_when_both_roles_taken(self):
+        g = Game(roles=False)
+        g.cmd(PROS, "прокурор")
+        self.assertEqual(g.t.phase, "recruit")
+        g.cmd(LAW, "адвокат")
+        self.assertEqual(g.t.phase, "trial")
+
+    def test_recruit_card_warns_and_time_is_raised(self):
+        g = Game(roles=False)
+        self.assertGreaterEqual(D.RECRUIT_SECONDS, 300)
+        self.assertTrue(any("суд не начнётся" in m for m in g.chat))
+
+
+class OutputSplit(unittest.TestCase):
+    def test_each_output_is_separate_message(self):
+        t = E.new_trial(1, DEF, 1_700_000_000.0, FixedRng(1))
+        E.take_outbox(t)
+        E.say(t, "первый вывод")
+        E.say(t, "второй вывод")
+        E.say(t, "третий вывод", reply=True)
+        E.flush_out(t)
+        texts = [m["text"] for m in E.take_outbox(t)]
+        self.assertEqual(texts, ["первый вывод", "второй вывод", "третий вывод"])
+
+    def test_reply_goes_only_to_first_message_of_command(self):
+        t = E.new_trial(1, DEF, 1_700_000_000.0, FixedRng(1))
+        E.take_outbox(t)
+        E.say(t, "ответ на команду")
+        E.say(t, "следующий ход")
+        E.flush_out(t, reply_first=True)
+        out = E.take_outbox(t)
+        self.assertEqual([m["reply"] for m in out], [True, False])
+
+    def test_long_output_still_fits_telegram_limit(self):
+        t = E.new_trial(1, DEF, 1_700_000_000.0, FixedRng(1))
+        E.take_outbox(t)
+        E.say(t, "\n".join("строка " + "я" * 200 for _ in range(40)))
+        E.flush_out(t)
+        for m in E.take_outbox(t):
+            self.assertLess(len(m["text"]), 4096)
 
 
 class TurnControl(unittest.TestCase):
@@ -682,14 +728,44 @@ class Timeouts(unittest.TestCase):
 
 
 class Leaving(unittest.TestCase):
-    def test_prosecutor_leaves_duty_takes_over(self):
+    def test_prosecutor_leaves_trial_is_closed_no_duty(self):
         g = Game()
         E.leave(g.t, PROS["id"], g.now, g.rng)
         g.drain()
+        self.assertEqual(g.t.phase, "done")
+        self.assertEqual(g.t.protocol, "")
+        self.assertTrue(any("дежурных в суде нет" in m for m in g.chat))
+
+    def test_lawyer_leaves_trial_is_closed(self):
+        g = Game()
+        E.leave(g.t, LAW["id"], g.now, g.rng)
+        g.drain()
+        self.assertEqual(g.t.phase, "done")
+
+    def test_prosecutor_leaves_before_start_role_is_free_again(self):
+        g = Game(roles=False)
+        g.cmd(PROS, "прокурор")
+        E.leave(g.t, PROS["id"], g.now, g.rng)
+        g.drain()
+        self.assertEqual(g.t.phase, "recruit")
         self.assertIsNone(g.t.prosecutor)
-        g.cmd(LAW, "защита", dice=12) if g.step and g.step["actor"] == "lawyer" else None
-        g.to_round(2)
-        self.assertTrue(any("дежурный" in m.lower() for m in g.chat))
+
+    def test_prosecutor_leaves_during_jury_phase_changes_nothing(self):
+        g = Game()
+        g.to_round(4)
+        while g.t.phase == "trial":
+            g.play_step()
+        self.assertEqual(g.t.phase, "jury_call")
+        E.leave(g.t, PROS["id"], g.now, g.rng)
+        g.drain()
+        self.assertEqual(g.t.phase, "jury_call")
+
+    def test_resume_closes_legacy_trial_with_duty(self):
+        g = Game()
+        g.t.lawyer = None            # старое сохранение: адвокат был дежурным
+        E.resume(g.t, g.now, g.rng)
+        g.drain()
+        self.assertEqual(g.t.phase, "done")
 
     def test_defendant_leaves_game_goes_on(self):
         g = Game()

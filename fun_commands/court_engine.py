@@ -284,7 +284,7 @@ class Trial:
     flags: dict = field(default_factory=dict)
     last_exam: dict = None
     prelim: dict = None
-    npc_used: list = field(default_factory=list)
+    npc_used: list = field(default_factory=list)     # устарело: дежурных больше нет, поле нужно старым сохранениям
     # присяжные
     jurors: list = field(default_factory=list)
     leaders: dict = field(default_factory=lambda: {"obv": None, "def": None})
@@ -347,6 +347,14 @@ def flush_out(trial, reply_first=False):
     trial.pending = []
 
     first = True
+    if D.SPLIT_OUTPUT:
+        # Каждый вывод уходит отдельным сообщением: блоки разных команд и событий не склеиваются.
+        for kind, items in groups:
+            for item in items:
+                for text in pack([item["text"]]):
+                    trial.outbox.append({"text": text, "reply": bool(item["reply"]) or (reply_first and first)})
+                    first = False
+        return
     for kind, items in groups:
         texts = pack([i["text"] for i in items])
         for text in texts:
@@ -372,31 +380,26 @@ def person_of(trial, actor):
     return trial.witnesses.get(actor)
 
 
-def is_npc(trial, actor):
-    """Дежурный: прокурор или адвокат без человека. Бросает кубик секретарь."""
-    return actor in ("prosecutor", "lawyer") and person_of(trial, actor) is None
-
-
 def who(trial, actor):
-    """Имя для чата: ссылка на игрока или название дежурного."""
+    """Имя для чата: роль и ссылка на игрока."""
     p = person_of(trial, actor)
     if p is None:
-        return f"дежурный {TITLES[actor].lower()}"
+        return TITLES[actor].lower()
     return f"{TITLES[actor].lower()} {mention(p)}"
 
 
 def nm(trial, actor):
-    """«Прокурор <ссылка>» или «Дежурный прокурор» для сообщений чата."""
+    """«Прокурор <ссылка>» для сообщений чата."""
     p = person_of(trial, actor)
     if p is None:
-        return f"Дежурный {TITLES[actor].lower()}"
+        return TITLES[actor]
     return f"{TITLES[actor]} {mention(p)}"
 
 
 def plain_who(trial, actor):
     p = person_of(trial, actor)
     if p is None:
-        return f"дежурный {TITLES[actor].lower()} (кубик за него бросает секретарь)"
+        return TITLES[actor].lower()
     return f"{p['name']}"
 
 
@@ -533,7 +536,8 @@ def card_text(trial):
         f"🟡 Подсудимый: {mention(trial.defendant)}",
         f"🔴 Прокурор: {seat('prosecutor', 'прокурор')}",
         f"🔵 Адвокат: {seat('lawyer', 'адвокат')}",
-        f"⏳ На выбор ролей {span(D.RECRUIT_SECONDS)}. Улик пока нет: их представят стороны.",
+        f"⏳ На выбор ролей {span(D.RECRUIT_SECONDS)}. Пока не заняты обе роли, суд не начнётся. "
+        f"Улик пока нет: их представят стороны.",
     ])
 
 
@@ -561,23 +565,23 @@ def claim_role(trial, user, side, now, rng):
 
 
 def end_recruit(trial, now, rng):
-    """Время набора вышло: пустые роли займут дежурные, а если нет ни одной стороны — дело закрыто."""
-    if trial.prosecutor is None and trial.lawyer is None:
-        say(trial, "🚪 " + rng.choice(L.NO_SHOW), solo=True)
-        trial.phase = "done"
+    """Время набора вышло. Дежурных нет: пока обе роли не заняты людьми, суд не начинается."""
+    missing = [TITLES[a].lower() + "а" for a in ("prosecutor", "lawyer") if person_of(trial, a) is None]
+    if not missing:
+        begin(trial, now, rng)
         return
-    begin(trial, now, rng)
+    if len(missing) == 2:
+        head = "🚪 " + rng.choice(L.NO_SHOW)
+    else:
+        head = "🚪 Не набралось достаточно участников."
+    say(trial, f"{head}\nНе занята роль: {' и '.join(missing)}. Суд не начинается, дело закрыто без заседания. "
+               f"Новое дело запускает владелец командой /суд.", solo=True)
+    trial.phase = "done"
 
 
 def begin(trial, now, rng):
     trial.phase = "trial"
-    lines = ["🔔 " + rng.choice(L.OPENING)]
-    for actor in ("prosecutor", "lawyer"):
-        if person_of(trial, actor) is None:
-            lines.append(f"🧑‍⚖️ На роль {TITLES[actor].lower()}а никто не вызвался: суд назначил дежурного, "
-                         f"кубик за него бросит секретарь.")
-            trial.npc_used.append(actor)
-    say(trial, "\n".join(lines))
+    say(trial, "🔔 " + rng.choice(L.OPENING))
     start_round(trial, 1, now)
     advance(trial, now, rng)
 
@@ -695,8 +699,8 @@ def prompt(trial, step):
 
 
 def advance(trial, now, rng):
-    """Ведёт процесс вперёд до ближайшего шага, где нужен человек. Дежурные,
-    ушедший подсудимый и шаги без участников отрабатываются сами."""
+    """Ведёт процесс вперёд до ближайшего шага, где нужен человек. Ушедший
+    подсудимый и шаги без участников отрабатываются сами."""
     for _ in range(400):
         if trial.phase != "trial":
             return
@@ -723,29 +727,9 @@ def advance(trial, now, rng):
             do_step(trial, step, "отказаться", "", now, rng, auto="подсудимый покинул зал")
             continue
 
-        if is_npc(trial, actor):
-            verb = npc_verb(trial, step)
-            if verb is None:
-                skip_step(trial, step, "дежурному нечего делать на этом шаге", penalty=False)
-                trial.cur = None
-                continue
-            do_step(trial, step, verb, "", now, rng, auto="дежурный")
-            continue
-
         trial.deadline = now + step["secs"]
         say(trial, prompt(trial, step))
         return
-
-
-def npc_verb(trial, step):
-    kind = step["kind"]
-    table = {"charge": "обвинение", "defense": "защита", "choice": "давление", "second": "дожать",
-             "counter": "защита", "exam": "допрос", "closing": "заключение"}
-    if kind in table:
-        return table[kind]
-    if kind == "midlaw":
-        return "возражение" if (trial.last_exam and trial.last_exam.get("points", 0) > 0) else "пропустить"
-    return None
 
 
 def skip_step(trial, step, why, penalty=True):
@@ -817,7 +801,7 @@ def conclusion(x):
 
 
 def wrote_by(p):
-    return p["name"] if p else "дежурный (кубик бросал секретарь)"
+    return p["name"] if p else "не указан"
 
 
 def make_expert(trial, actor, text, rng):
@@ -1294,7 +1278,7 @@ WSIDE = {"prosecutor": "w_pros", "lawyer": "w_def"}
 
 
 def settled(trial, side):
-    return bool(trial.witnesses[WSIDE[side]]) or side in trial.no_witness or is_npc(trial, side)
+    return bool(trial.witnesses[WSIDE[side]]) or side in trial.no_witness
 
 
 def open_witness_call(trial, step, now):
@@ -2244,7 +2228,7 @@ def timeout_step(trial, step, now, rng):
 
 
 def tick(trial, now, rng=random):
-    """Периодическая проверка таймеров и дежурных игроков."""
+    """Периодическая проверка таймеров."""
     ph = trial.phase
     if ph == "recruit" and now >= trial.deadline:
         end_recruit(trial, now, rng)
@@ -2269,7 +2253,8 @@ def tick(trial, now, rng=random):
 
 
 def leave(trial, user_id, now, rng=random):
-    """Участник покинул чат: его роль занимает дежурный или бот, суд продолжается."""
+    """Участник покинул чат. Дежурных нет: если до присяжных уходит прокурор или адвокат,
+    заседание прекращается. Ушедшего лидера присяжных заменяет бот, суд продолжается."""
     if trial.phase == "done":
         return
     ph = trial.phase
@@ -2283,13 +2268,18 @@ def leave(trial, user_id, now, rng=random):
             log_block(trial, "Подсудимый", "покинул зал", changes=["дальше его ходы засчитываются как отказ от показаний"])
     actor = actor_of(trial, user_id)
     if actor in ("prosecutor", "lawyer"):
-        setattr(trial, actor, None)
         if ph == "recruit":
+            setattr(trial, actor, None)
             say(trial, "🚪 " + TITLES[actor] + " покинул зал, роль снова свободна.\n" + card_text(trial), solo=True)
-        else:
-            trial.npc_used.append(actor)
-            say(trial, f"🚪 {TITLES[actor]} покинул зал. Его место занимает дежурный: кубик бросает секретарь.")
-            log_block(trial, TITLES[actor], "покинул зал", changes=["дальше за него действует дежурный"])
+        elif ph == "trial":
+            say(trial, f"🚪 {TITLES[actor]} покинул зал, а заменить его некому: дежурных в суде нет. "
+                       f"Заседание прекращено без вердикта. Новое дело запускает владелец командой /суд.", solo=True)
+            trial.phase = "done"
+            trial.protocol = ""
+            trial.cur, trial.queue = None, []
+            flush_out(trial)
+            return
+        # В фазах присяжных роли сторон уже не нужны: уход прокурора или адвоката ничего не меняет.
     elif actor in ("w_pros", "w_def"):
         trial.witnesses[actor] = None
         say(trial, f"🚪 {TITLES[actor]} покинул зал: показаний не будет, расчёты не меняются.")
@@ -2311,6 +2301,15 @@ def leave(trial, user_id, now, rng=random):
 def resume(trial, now, rng=random):
     """Бот перезапустился: таймерам даётся запас, текущий ход напоминается."""
     if trial.phase == "done":
+        return
+    if trial.phase == "trial" and (trial.prosecutor is None or trial.lawyer is None):
+        # Заседание, начатое ещё с дежурным: дежурных больше нет, продолжать некому.
+        say(trial, "⚖️ В этом заседании не хватает прокурора или адвоката, а дежурных в суде больше нет. "
+                   "Заседание прекращено без вердикта.", solo=True)
+        trial.phase = "done"
+        trial.protocol = ""
+        trial.cur, trial.queue = None, []
+        flush_out(trial)
         return
     trial.deadline = max(trial.deadline, now + D.RESUME_GRACE)
     for inv in trial.invites:
