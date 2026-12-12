@@ -22,6 +22,7 @@ protocol.txt и восстановление заседания после пе�
   в любой момент   /суд улика <текст> · /суд противоречие <текст>
   присяжные        /суд лидер обвинения | оправдания · /суд убедить N | сомнение N
                    /суд объединить | порядок · /суд голос виновен | невиновен | недостаточно
+  владелец         /суд отмена — оборвать заседание без вердикта
 
 В чат идёт только игровая подача: ход процесса, броски, решения судьи, вердикт.
 Подробный разбор расчётов простым языком суд присылает файлом protocol.txt
@@ -41,6 +42,7 @@ import io
 import random
 import re
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -58,6 +60,7 @@ CLEANUP_DELAY = 5.0          # пауза перед уборкой: дать п
 TICK = 1.0                   # как часто проверять таймеры, секунды
 MAX_FAILS = 5                # подряд ошибок тика, после которых заседание закрывается
 USERNAME = re.compile(r"@[A-Za-z0-9_]{5,32}")
+CANCEL_WORDS = ("отмена", "отменить")   # /суд отмена: владелец обрывает заседание без вердикта
 
 SESSIONS = {}                # chat_id -> Session
 
@@ -379,6 +382,54 @@ async def play_command(client, event, session, rest, verb=None, arg=None):
         await deliver(client, session, reply_to=event.id)
 
 
+# ───────────── Отмена заседания ─────────────
+
+def is_owner(event):
+    """Владелец бота: как в main.py (исходящие сообщения userbot или OWNER_ID)."""
+    for name in ("__main__", "main"):
+        check = getattr(sys.modules.get(name), "is_owner_event", None)
+        if check:
+            try:
+                return bool(check(event))
+            except Exception:
+                return False
+    return bool(getattr(event, "out", False))
+
+
+async def cancel_trial(client, event, session):
+    """/суд отмена: убивает заседание. Без вердикта и протокола; сообщения суда стираются
+    так же, как после обычного суда (кроме карточки дела), состояние удаляется из базы."""
+    chat_id = event.chat_id
+    if not is_owner(event):
+        await say(client, chat_id, "⛔ Отменить заседание может только владелец.", reply_to=event.id)
+        return
+    if session is None:
+        await say(client, chat_id, "⚖️ Сейчас заседания нет, отменять нечего.", reply_to=event.id)
+        return
+    if session.trial is None:
+        await say(client, chat_id, "⏳ Заседание ещё открывается. Повторите /суд отмена через секунду.",
+                  reply_to=event.id)
+        return
+    trial = session.trial
+    async with session.lock:
+        if SESSIONS.get(chat_id) is session:
+            SESSIONS.pop(chat_id, None)
+        if session.task is not None and session.task is not asyncio.current_task():
+            session.task.cancel()
+        number = trial.number
+        trial.phase = "done"
+        trial.result = None
+        trial.protocol = ""
+        trial.sent = True
+        trial.pending, trial.outbox = [], []
+        remember(trial, event.id, "cmds")
+        if CLEANUP:
+            await purge(client, trial)
+        STORE.delete(chat_id)
+    await say(client, chat_id, f"🛑 Заседание по делу № {number} отменено владельцем. Вердикта не будет.",
+              reply_to=event.id)
+
+
 # ───────────── Регистрация ─────────────
 
 def register_court(client):
@@ -391,6 +442,10 @@ def register_court(client):
         rest = (event.pattern_match.group(1) or "").strip()
         session = SESSIONS.get(chat_id)
         username = rest if USERNAME.fullmatch(rest) else ""
+
+        if rest.lower() in CANCEL_WORDS:
+            await cancel_trial(client, event, session)
+            return
 
         if rest == "" or username:
             if session is None:
