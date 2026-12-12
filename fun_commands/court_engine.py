@@ -366,16 +366,33 @@ def from_json(text):
 
 # ───────────── Вывод в чат ─────────────
 
-def say(trial, text, solo=False, reply=False):
+def say(trial, text, solo=False, reply=False, turn=False):
     """Кладёт блок текста в очередь. Подряд идущие блоки при flush_out склеиваются
-    в сообщения до MAX_LINES строк; solo-блок всегда уходит отдельным сообщением."""
-    trial.pending.append({"text": text, "solo": solo, "reply": reply})
+    в сообщения до MAX_LINES строк; solo-блок всегда уходит отдельным сообщением.
+    turn=True — это подсказка «слово вам»: при D.MERGE_TURN_PROMPT она дописывается
+    к итогу предыдущего хода, чтобы игрок получал одно уведомление, а не два."""
+    trial.pending.append({"text": text, "solo": solo, "reply": reply, "turn": turn})
+
+
+def merge_turn_prompts(items):
+    """Подсказка хода уходит в одном сообщении с тем, что было прямо перед ней (если это не solo-блок)."""
+    if not D.MERGE_TURN_PROMPT:
+        return list(items)
+    out = []
+    for item in items:
+        if item.get("turn") and out and not out[-1]["solo"]:
+            prev = dict(out[-1])
+            prev["text"] = prev["text"] + "\n" + D.TURN_DIVIDER + "\n" + item["text"]
+            out[-1] = prev
+            continue
+        out.append(item)
+    return out
 
 
 def flush_out(trial, reply_first=False):
     """Упаковывает накопленное в готовые сообщения trial.outbox."""
     groups, run = [], []
-    for item in trial.pending:
+    for item in merge_turn_prompts(trial.pending):
         if item["solo"]:
             if run:
                 groups.append(("run", run))
@@ -773,6 +790,44 @@ def free_commands(trial):
     return out
 
 
+STEP_HINTS = {
+    "charge": "Бросок d20 решает, насколько убедительна речь: удача приносит очки обвинению.",
+    "defense": "Бросок d20 решает, насколько убедительна речь: удача приносит очки защите.",
+    "closing": "Бросок d20 решает, насколько убедительна речь: удача приносит очки вашей стороне.",
+    "statement": "Оправдание — бросок на очки защиты. Признание вины отдаёт очки обвинению, но смягчит наказание. "
+                 "Молчание очков не даёт, но ослабит вас на допросе и в последнем слове.",
+    "choice": "Давление — бросок на очки; удачное ослабит обычную защиту адвоката в этом раунде. "
+              "Экспертиза засчитается в конце раунда по своему весу.",
+    "second": "Второй ход необязателен: он усиливает успех или исправляет неудачу первого.",
+    "xq": "Вопрос — бросок d20: успех приносит очки вашей стороне. Заявленное ранее противоречие раскроется "
+          "на удачном вопросе и даст ещё балл.",
+    "xa": "Ответ — бросок d20: уверенный ответ смягчает вопрос оппонента, а критический провал отдаёт очко "
+          "спросившему. Промолчать можно без штрафа.",
+    "xr": "Возражение — бросок: принятое возражение снимает очки вопроса, необоснованное даёт штраф "
+          "к вашему следующему броску. Решение судьи будет после ответа второй стороны.",
+    "last": "Настаивать — бросок на очки защиты. Признание и снисхождение дают очки обвинению, "
+            "но смягчат наказание. Отказ очков не меняет.",
+}
+
+
+def step_hint(trial, step):
+    """Строка «на что повлияет ход». Один раз за заседание на каждый вид хода: без повторов."""
+    kind = step["kind"]
+    text = STEP_HINTS.get(kind)
+    if kind == "counter":
+        text = ("Оспорить или подать апелляцию на экспертизу — бросок: успех снимет с неё очки; апелляция труднее, "
+                "а её провал даёт штраф следующему броску." if trial.flags.get("r2_mode") == "expert" else
+                "Защита — бросок на очки защиты. Своя экспертиза засчитается в конце раунда по своему весу.")
+        kind = "counter_" + str(trial.flags.get("r2_mode") == "expert")
+    if not text:
+        return ""
+    seen = trial.flags.setdefault("hints", [])
+    if kind in seen:
+        return ""
+    seen.append(kind)
+    return "💡 " + text
+
+
 def prompt(trial, step):
     actor = step["actor"]
     p = person_of(trial, actor)
@@ -782,6 +837,9 @@ def prompt(trial, step):
         lines.insert(0, cross_tag(trial, step))
         if step["kind"] == "xq":
             lines.insert(1, "🧑‍⚖️ " + pick(L.CROSS_OPEN[step["actor"]]))
+    hint = step_hint(trial, step)
+    if hint:
+        lines.append(hint)
     if not trial.flags.get("hint_said"):
         trial.flags["hint_said"] = True
         lines.append("💬 Говорите от лица своего героя: реплику пишите прямо после команды, например "
@@ -820,7 +878,7 @@ def advance(trial, now, rng):
             continue
 
         trial.deadline = now + step["secs"]
-        say(trial, prompt(trial, step))
+        say(trial, prompt(trial, step), turn=True)
         return
 
 
@@ -834,14 +892,16 @@ def skip_step(trial, step, why, penalty=True):
     fx = F.pop_effects(trial)
     log_block(trial, TITLES[actor], "ход пропущен",
               before=[f"Причина: {why}. Бросок не делался."], changes=lines_change)
+    lines = []
     if why.startswith("время"):
-        say(trial, f"⏱ {TITLES[actor]}: {why}. Ход пропущен"
-                   + (", штраф к следующему броску." if penalty and actor in ("prosecutor", "lawyer") else "."))
+        lines.append(f"⏱ {TITLES[actor]}: {why}. Ход пропущен"
+                     + (", штраф к следующему броску." if penalty and actor in ("prosecutor", "lawyer") else "."))
+    lines += fx                      # уведомление и штраф уходят одним сообщением
+    if lines:
+        say(trial, "\n".join(lines))
 
 
 # ───────────── Действия шагов ─────────────
-        if fx:
-            say(trial, "\n".join(fx))
 
 
 def clean_input(raw):
@@ -1340,6 +1400,7 @@ def h_xr(trial, step, verb, arg, rng, auto):
         xc["obj"] = {"actor": actor, "band": roll.band}
         log_block(trial, TITLES[actor], f"круг {circle}, возражение", [("Бросок", roll)],
                   changes=["решение судьи будет после ответа второй стороны"])
+        trial.flags["fb_note"] = "⏳ Решение по возражению: после ответа второй стороны"
         say(trial, "\n".join([L.SHOUT_OBJECTION,
                               f"{ICONS[actor]} {nm(trial, actor)} возражает:", quote_line(text),
                               F.dice(roll), "🧑‍⚖️ " + pick(L.JUDGE_REPLY_NEEDED)]))
@@ -1616,7 +1677,8 @@ def open_witness_call(trial, step, now):
     if not trial.flags.get("wc_said"):
         trial.flags["wc_said"] = True
         say(trial, "\n".join([
-            "🧑‍⚖️ Каждая сторона может вызвать одного свидетеля из участников чата. Это необязательно.",
+            "🧑‍⚖️ Каждая сторона может вызвать одного свидетеля из участников чата. Это необязательно. "
+            "Решают прокурор и адвокат, остальные могут получить приглашение.",
             "• <code>/свидетель @имя</code> (или ответом на сообщение) — пригласить",
             "• <code>/принять</code> или <code>/отказаться</code> — ответ приглашённого",
             "• <code>/без свидетеля</code> — обойтись без него",
@@ -1984,8 +2046,9 @@ def start_deliberation(trial, now, rng):
     say(trial, "📂 <b>Материалы дела для лидеров</b> (ссылайтесь на ID):\n" + "\n".join(mats), solo=True)
     say(trial, "\n".join([
         f"🧑‍⚖️ Судья: «Присяжные, уходите совещаться. Если коротко, дело выглядит так: {trial.prelim['label']}».",
-        f"🗳 Закрытое совещание ({span(D.DELIBERATION_SECONDS)}). У каждого лидера по {D.LEADER_ACTIONS} хода, "
-        "и каждый ход это реплика, обращённая к коллегии:",
+        f"🗳 Закрытое совещание ({span(D.DELIBERATION_SECONDS)}). Действуют только лидеры: "
+        f"{leader_short(trial, 'obv')} и {leader_short(trial, 'def')}. Остальные наблюдают.",
+        f"У каждого лидера по {D.LEADER_ACTIONS} хода, и каждый ход это реплика, обращённая к коллегии:",
         "• <code>/убедить 3 ваши слова</code> — уговорить присяжного №3",
         "• <code>/сомнение 3 ваши слова</code> — заронить сомнение в присяжном №3",
         "• <code>/объединить ваши слова</code> — сплотить своих",
@@ -2097,6 +2160,13 @@ def leader_label(trial, camp):
     p = trial.leaders.get(camp)
     icon = "🔴" if camp == "obv" else "🔵"
     return f"{icon} {LEADER_TITLES[camp].capitalize()} {mention(p)}" if p else f"{icon} Бот — {LEADER_TITLES[camp]}"
+
+
+def leader_short(trial, camp):
+    """🔴 Имя или 🔵 бот: коротко, для списков."""
+    p = trial.leaders.get(camp)
+    icon = "🔴" if camp == "obv" else "🔵"
+    return f"{icon} {mention(p)}" if p else f"{icon} бот"
 
 
 def leader_name_plain(trial, camp):
@@ -2341,8 +2411,12 @@ def end_deliberation(trial, now, rng):
         say(trial, "🔔 Совещание окончено. Присяжные приступают к голосованию.")
         finish_trial(trial, now, rng)
         return
+    done, total = F.vote_progress(trial)
+    waiting = " и ".join(leader_short(trial, c) for c in humans)
     say(trial, "\n".join([
-        "🔔 Совещание окончено. Семь присяжных проголосовали втайне.",
+        "🔔 Совещание окончено. Присяжные-боты проголосовали втайне.",
+        "🗳 <b>ГОЛОСОВАНИЕ ПРИСЯЖНЫХ</b>",
+        f"Проголосовало: {done}/{total}. Осталось голосов: {total - done} (лидеры {waiting}).",
         f"Лидеры, ваш голос ({span(D.VOTE_SECONDS)}):",
         "<code>/голос виновен</code> · <code>/голос невиновен</code> · "
         "<code>/голос недостаточно</code>",
@@ -2363,7 +2437,9 @@ def cmd_vote(trial, user_id, arg, now, rng):
     if vote is None:
         raise Reject("❌ Варианты: <code>/голос виновен</code>, <code>невиновен</code> или <code>недостаточно</code>.")
     trial.votes[camp] = vote
-    say(trial, f"🗳 {leader_label(trial, camp)} проголосовал. Решение будет объявлено после подсчёта.")
+    done, total = F.vote_progress(trial)
+    say(trial, f"🗳 {leader_label(trial, camp)} проголосовал. Решение будет объявлено после подсчёта."
+               + (f"\nПроголосовало: {done}/{total}. Осталось голосов: {total - done}." if done < total else ""))
     if all(trial.votes.get(c) or trial.leaders[c] is None for c in ("obv", "def")):
         finish_trial(trial, now, rng)
 
@@ -2481,7 +2557,8 @@ LEADER_VERBS = {"убедить", "сомнение", "объединить", "�
 
 
 def _turn_message(trial, step):
-    return f"⏳ Сейчас ход: {nm(trial, step['actor'])}. Ваша команда пока не нужна."
+    return (f"⏳ Сейчас ход: {nm(trial, step['actor'])}. Дождитесь своей очереди: "
+            "<code>/статус</code> покажет, где мы и что доступно.")
 
 
 def wc_check(trial, now, rng):
@@ -2555,7 +2632,8 @@ def _dispatch(trial, user, verb, arg, now, rng, target):
     if ph == "deliberation":
         if canon in LEADER_VERBS:
             return cmd_leader_action(trial, user["id"], canon, arg, now, rng)
-        raise Reject("❌ Идёт совещание присяжных. Команды этой фазы: <code>/помощь</code>.")
+        raise Reject("❌ Идёт совещание присяжных: действуют только лидеры, остальные наблюдают. "
+                     "Что доступно: <code>/помощь</code>.")
     if ph == "voting":
         if canon == "голос":
             return cmd_vote(trial, user["id"], arg, now, rng)
@@ -2695,7 +2773,7 @@ def resume(trial, now, rng=random):
         trial.npc_due[camp] = max(trial.npc_due[camp], now + D.NPC_GAP[0])
     say(trial, "🔁 Заседание возобновлено после перезапуска бота: состояние сохранено, таймеры продлены.")
     if trial.phase == "trial" and trial.cur and trial.cur["kind"] != "wcall":
-        say(trial, prompt(trial, trial.cur))
+        say(trial, prompt(trial, trial.cur), turn=True)
     flush_out(trial)
 
 
@@ -2756,6 +2834,16 @@ def status_text(trial, now):
             lines.append("Идёт вызов свидетелей.")
         else:
             lines.append(f"Сейчас слово: {nm(trial, trial.cur['actor'])}.")
+    if ph == "voting":
+        done, total = F.vote_progress(trial)
+        lines.append(f"Проголосовало: {done}/{total}. Осталось голосов: {total - done}.")
+    if ph == "deliberation":
+        left = trial.actions_left
+        lines.append(f"Ходов у лидеров осталось: 🔴 {left['obv']} · 🔵 {left['def']}.")
+    if ph in ("recruit", "jury_call", "voting"):
+        lines.append("Доступно: " + ", ".join(f"<code>{esc(c)}</code>" for c, _ in phase_commands(trial)))
+    if ph == "trial" and trial.cur and trial.cur["kind"] != "wcall" and person_of(trial, trial.cur["actor"]):
+        lines.append("Доступно: " + ", ".join(f"<code>{esc(c)}</code>" for c, _ in step_commands(trial, trial.cur)))
     if ph != "done":
         lines.append(f"Осталось времени: {span(max(0, trial.deadline - now))}")
     return "\n".join(lines)

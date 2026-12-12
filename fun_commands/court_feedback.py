@@ -14,6 +14,8 @@ RULES = "\n".join([
     "Крит. успех +3 · уверенный +2 · успех +1 · провал 0 · крит. провал −1",
     "📎 Улики и экспертизы засчитываются в конце раунда (до 3 баллов)",
     "👥 Общий счёт задаёт стартовый настрой присяжных, приговор решают их голоса",
+    "⏱ На каждый ход есть время: не успели — ход пропускается "
+    "(у прокурора и адвоката за это штраф к следующему броску)",
 ])
 
 
@@ -65,9 +67,10 @@ def report(trial, before, index):
     """Дописывает итог к первому сообщению, созданному этим ходом."""
     after = totals(trial)
     changed = [(k, after[k] - before[k]) for k in SIDE if after[k] != before[k]]
+    note = trial.flags.pop("fb_note", "")      # пояснение, если итог ещё впереди (например, возражение)
     lines = ["🧑‍⚖️ <b>Итог судьи:</b>"]
-    lines += [f"📊 {SIDE[k]} {signed(d)}" for k, d in changed] or ["📊 баллы сейчас не изменились"]
-    lines += pop_effects(trial) or ["✨ Баффов и дебаффов нет"]
+    lines += [f"📊 {SIDE[k]} {signed(d)}" for k, d in changed] or [note or "📊 Счёт не изменился"]
+    lines += pop_effects(trial)               # баффы и дебаффы только когда они есть
     r = trial.pts.get(str(trial.rnd), {"pros": 0, "def": 0})
     lines.append(f"🏆 Раунд {trial.rnd}: обвинение {r['pros']} : {r['def']} защита "
                  f"(всего {after['pros']} : {after['def']})")
@@ -108,34 +111,79 @@ def round_summary(trial, rnd, notes):
             for value, _ in parts:
                 kind = "🟢 Бафф" if value > 0 else "🔴 Дебафф"
                 lines.append(f"{kind}: {NAMES[actor]} {signed(value)} ко всем броскам раунда {rnd + 1}")
-        if not trial.round_bonus:
-            lines.append("✨ Баффов и дебаффов на следующий раунд нет")
     lines.append(scales(trial))
     return "\n".join(lines)
 
 
 def jury_moves(trial, before):
-    """Кто из присяжных куда сдвинулся (без раскрытия скрытой позиции)."""
-    lines = []
+    """Куда качнулась коллегия: сводкой, без разбора по каждому присяжному."""
+    obv = deff = 0
+    top_num, top_delta = None, 0.0
     for j in trial.jurors:
         d = j["s"] - before[j["num"]]
         if abs(d) < 0.05:
             continue
-        size = "сильно" if abs(d) >= 1.5 else "заметно" if abs(d) >= 0.6 else "чуть-чуть"
-        side = "🔴 к обвинению" if d > 0 else "🔵 к оправданию"
-        lines.append(f"№{j['num']}: {size} {side}")
-    if not lines:
+        if d > 0:
+            obv += 1
+        else:
+            deff += 1
+        if abs(d) > abs(top_delta):
+            top_num, top_delta = j["num"], d
+    if not obv and not deff:
         return "👥 Присяжные не сдвинулись 😐"
-    return "👥 Реакция присяжных:\n" + "\n".join(lines)
+    if obv + deff == 1:
+        size = "сильно" if abs(top_delta) >= 1.5 else "заметно" if abs(top_delta) >= 0.6 else "чуть-чуть"
+        side = "🔴 к обвинению" if top_delta > 0 else "🔵 к оправданию"
+        return f"👥 Присяжный №{top_num} качнулся {size} {side}"
+    parts = []
+    if obv:
+        parts.append(f"🔴 к обвинению — {obv}")
+    if deff:
+        parts.append(f"🔵 к оправданию — {deff}")
+    text = "👥 Коллегия качнулась: " + " · ".join(parts)
+    if abs(top_delta) >= 0.6:
+        text += f" (заметнее всех — №{top_num})"
+    return text
+
+
+VOTE_ICONS = {"guilty": "🔴", "innocent": "🟢", "insufficient": "🟠"}
+
+
+def vote_tally(trial):
+    """(виновен, невиновен, недостаточно, воздержались) по ботам и лидерам."""
+    votes = list(trial.votes["bots"].values())
+    abstain = 0
+    for camp in ("obv", "def"):
+        v = trial.votes.get(camp)
+        if v:
+            votes.append(v)
+        else:
+            abstain += 1
+    return (votes.count("guilty"), votes.count("innocent"), votes.count("insufficient"), abstain)
+
+
+def vote_progress(trial):
+    """(проголосовало, всего): семь присяжных-ботов и два лидера."""
+    total = len(trial.votes.get("bots", {})) + 2
+    done = len(trial.votes.get("bots", {})) + sum(1 for c in ("obv", "def") if trial.votes.get(c))
+    return done, total
 
 
 def verdict_summary(trial):
-    icons = {"guilty": "🔴", "innocent": "🟢", "insufficient": "🟠"}
-    bots = " ".join(f"№{n}{icons[v]}" for n, v in trial.votes["bots"].items())
+    g, i, n, abstain = vote_tally(trial)
+    done, total = vote_progress(trial)
     t = totals(trial)
-    return "\n".join([
-        f"👥 Голоса присяжных: {bots}",
-        "🔴 виновен · 🟢 невиновен · 🟠 мало доказательств (идёт за оправдание)",
-        "⚖️ Для обвинения нужно 5 «виновен» из 9, иначе оправдание",
+    lines = [
+        "⚖️ <b>ГОЛОСОВАНИЕ ПРИСЯЖНЫХ</b>",
+        f"Проголосовало: {total - abstain}/{total}" + (f" (воздержались: {abstain})" if abstain else ""),
+        "",
+        "Результат:",
+        f"• {VOTE_ICONS['guilty']} Виновен: {g}",
+        f"• {VOTE_ICONS['innocent']} Невиновен: {i}",
+        f"• {VOTE_ICONS['insufficient']} Недостаточно доказательств: {n} (это голоса за оправдание)",
+        "",
+        ("🎯 «Виновен» набрал нужные 5 голосов из 9: подсудимому грозит приговор." if g >= 5 else
+         f"🎯 «Виновен» набрал {g} из нужных 5: приговора не будет, подсудимый оправдан."),
         f"🏆 Счёт прений: обвинение {t['pros']} : {t['def']} защита",
-    ])
+    ]
+    return "\n".join(lines)
