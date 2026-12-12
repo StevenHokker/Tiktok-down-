@@ -106,4 +106,4 @@ def setup(client):
     task = []
     async def start(update):
         if not task: task.append(asyncio.create_task(poll()))
-    client.add_event_handler(start, events.Raw)
+    type(client).add_event_handler(client, start, events.Raw)
