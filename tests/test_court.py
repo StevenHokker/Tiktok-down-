@@ -582,12 +582,12 @@ class Evidence(unittest.TestCase):
         g.to_round(3)
         g.cmd(PROS, "без", "свидетеля")
         g.cmd(LAW, "без", "свидетеля")
-        self.assertEqual(g.step["kind"], "exam")
+        self.assertEqual(g.step["kind"], "xq")
         pts = E.round_pts(g.t, 3)["pros"]
-        out = g.cmd(PROS, "допрос", dice=18)
+        out = g.cmd(PROS, "допрос", dice=20)
         self.assertTrue(g.t.contras[0]["revealed"])
         self.assertIn("#C1", "\n".join(out))
-        self.assertEqual(E.round_pts(g.t, 3)["pros"], pts + D.POINTS["strong"] + D.CONTRADICTION_REVEAL)
+        self.assertEqual(E.round_pts(g.t, 3)["pros"], pts + D.POINTS["crit_ok"] + D.CONTRADICTION_REVEAL)
 
 
 class Witnesses(unittest.TestCase):
@@ -643,15 +643,17 @@ class Witnesses(unittest.TestCase):
         g = self.g
         g.cmd(PROS, "без", "свидетеля")
         g.cmd(LAW, "без", "свидетеля")
-        self.assertEqual(g.step["kind"], "exam")
-        self.assertEqual(g.step["target"], "defendant")
+        self.assertEqual(g.step["kind"], "xq")
+        self.assertEqual(g.step["actor"], "prosecutor")
+        self.assertEqual(E.cross_target(g.t, "prosecutor"), "defendant")
+        self.assertEqual(E.cross_target(g.t, "lawyer"), "defendant")
         self.assertNotIn("prosecutor", g.t.oneshot)
         self.assertNotIn("lawyer", g.t.oneshot)
 
     def test_witness_window_times_out(self):
         g = self.g
         g.timeout()
-        self.assertEqual(g.step["kind"], "exam")
+        self.assertEqual(g.step["kind"], "xq")
 
     def test_witness_testifies_and_is_examined(self):
         g = self.g
@@ -661,9 +663,11 @@ class Witnesses(unittest.TestCase):
         self.assertEqual(g.step["kind"], "testify")
         g.cmd(WIT1, "показание", dice=18)
         self.assertEqual(g.t.testimony["w_pros"], "strong")
-        kinds = [(s["kind"], s.get("target")) for s in [g.step] + g.t.queue]
-        self.assertIn(("exam", "w_pros"), kinds)
-        self.assertNotIn(("exam", "w_def"), kinds)
+        # адвокат допрашивает свидетеля обвинения, прокурор без свидетеля защиты допрашивает подсудимого
+        self.assertEqual(E.cross_target(g.t, "lawyer"), "w_pros")
+        self.assertEqual(E.cross_target(g.t, "prosecutor"), "defendant")
+        self.assertEqual([(s["kind"], s["actor"]) for s in [g.step] + g.t.queue],
+                         [("xq", "prosecutor"), ("xq", "lawyer")])
 
     def test_good_testimony_makes_witness_harder_to_examine(self):
         g = self.g
@@ -682,6 +686,223 @@ class Witnesses(unittest.TestCase):
         resist, note = E.target_resist(g.t, "defendant")
         self.assertEqual(resist, D.SILENCE_RESIST)
         self.assertIn("проще", note)
+
+
+class CrossExam(unittest.TestCase):
+    """Перекрёстный допрос в два круга: вопрос → ответ → возражение или встречный вопрос → ответ."""
+
+    def setUp(self):
+        self.g = Game()
+        self.g.to_round(3)
+        self.g.cmd(PROS, "без", "свидетеля")
+        self.g.cmd(LAW, "без", "свидетеля")
+
+    def kinds(self):
+        g = self.g
+        return [(g.step["kind"], g.step["actor"])] if g.step else []
+
+    def test_two_circles_prosecutor_first_then_lawyer(self):
+        g = self.g
+        self.assertEqual([(s["kind"], s["actor"], s["circle"]) for s in [g.step] + g.t.queue],
+                         [("xq", "prosecutor", 1), ("xq", "lawyer", 2)])
+
+    def test_circle_has_four_beats_in_order(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        self.assertEqual(self.kinds(), [("xa", "defendant")])
+        g.cmd(DEF, "ответ", dice=12)
+        self.assertEqual(self.kinds(), [("xr", "lawyer")])
+        g.cmd(LAW, "возражение", dice=12)
+        self.assertEqual(self.kinds(), [("xb", "prosecutor")])
+        self.assertEqual(g.step["mode"], "defend")
+        g.cmd(PROS, "ответ", dice=12)
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])      # второй круг ведёт адвокат
+        self.assertEqual(g.step["circle"], 2)
+
+    def test_lawyer_counter_question_is_answered_by_the_examinee(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        out = "\n".join(g.cmd(LAW, "допрос", "А вы где были в 21:00?", dice=12))
+        self.assertIn("ПОГОДИТЕ", out)
+        self.assertEqual(self.kinds(), [("xb", "defendant")])
+        self.assertEqual(g.step["mode"], "answer")
+        g.cmd(DEF, "ответ", dice=12)
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])
+
+    def test_prosecutor_can_object_in_the_lawyers_circle(self):
+        g = self.g
+        for user, verb in ((PROS, "допрос"), (DEF, "ответ"), (LAW, "пропустить")):
+            g.cmd(user, verb, dice=12)
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])
+        g.cmd(LAW, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        self.assertEqual(self.kinds(), [("xr", "prosecutor")])
+        out = "\n".join(g.cmd(PROS, "возражение", dice=12))
+        self.assertIn("ВОЗРАЖЕНИЕ", out)
+        self.assertEqual(self.kinds(), [("xb", "lawyer")])
+        g.cmd(LAW, "ответ", dice=12)
+        self.assertEqual(g.t.rnd, 4)                         # оба круга закрыты, раунд 3 окончен
+
+    def test_round_ends_after_two_circles(self):
+        g = self.g
+        for _ in range(8):
+            if g.t.rnd != 3:
+                break
+            step = g.step
+            verb = {"xq": "допрос", "xa": "ответ", "xr": "пропустить", "xb": "ответ"}[step["kind"]]
+            g.cmd(E.person_of(g.t, step["actor"]), verb, dice=12)
+        self.assertEqual(g.t.rnd, 4)
+        self.assertEqual(g.step["kind"], "closing")
+
+    def test_only_the_right_person_can_act_on_each_beat(self):
+        g = self.g
+        out = g.cmd(LAW, "допрос", dice=12)
+        self.assertTrue(any("Сейчас ход" in m for m in out))
+        g.cmd(PROS, "допрос", dice=12)
+        out = g.cmd(PROS, "ответ", dice=12)                 # ответить должен подсудимый
+        self.assertTrue(any("Сейчас ход" in m for m in out))
+        self.assertEqual(self.kinds(), [("xa", "defendant")])
+        out = g.cmd(DEF, "допрос", dice=12)                 # а не задавать вопросы
+        self.assertTrue(any("❌" in m for m in out))
+
+    def test_answer_and_question_need_a_replica(self):
+        g = self.g
+        out = g.cmd(PROS, "допрос", bare=True)
+        self.assertTrue(any("Нужна реплика" in m for m in out))
+        g.cmd(PROS, "допрос", dice=12)
+        out = g.cmd(DEF, "ответ", bare=True)
+        self.assertTrue(any("Нужна реплика" in m for m in out))
+        self.assertEqual(self.kinds(), [("xa", "defendant")])
+
+    def test_strong_answer_cuts_the_question(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=20)                       # крит. успех вопроса: 3 балла
+        before = E.round_pts(g.t, 3)["pros"]
+        g.cmd(DEF, "ответ", dice=20)                         # крит. успех ответа срезает до 2 баллов
+        self.assertEqual(E.round_pts(g.t, 3)["pros"], before - D.ANSWER_CUT["crit_ok"])
+
+    def test_crit_fail_answer_gives_the_asker_a_point(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        before = E.round_pts(g.t, 3)["pros"]
+        g.cmd(DEF, "ответ", dice=1)
+        self.assertEqual(E.round_pts(g.t, 3)["pros"], before + D.ANSWER_SLIP_POINTS)
+
+    def test_sustained_objection_removes_question_points(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=20)                       # 3 балла
+        g.cmd(DEF, "ответ", dice=12)
+        before = E.round_pts(g.t, 3)["pros"]
+        g.cmd(LAW, "возражение", dice=20)                    # крит. успех возражения
+        g.cmd(PROS, "ответ", dice=2)                         # слабый ответ на возражение
+        self.assertEqual(E.round_pts(g.t, 3)["pros"], before - D.POINTS["crit_ok"])   # снят весь вопрос
+
+    def test_overruled_objection_changes_nothing_and_failed_one_costs_next_roll(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        before = E.round_pts(g.t, 3)
+        g.cmd(LAW, "возражение", dice=2)                     # возражение провалено
+        out = "\n".join(g.cmd(PROS, "ответ", dice=12))
+        self.assertEqual(E.round_pts(g.t, 3), before)
+        self.assertIn("отклонено", "\n".join(g.t.log[-1]["lines"]))
+        self.assertEqual(g.t.oneshot["lawyer"][-1][0], D.OBJECTION_FAIL_NEXT)
+
+    def test_no_reply_to_objection_means_it_stands(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=20)
+        g.cmd(DEF, "ответ", dice=12)
+        before = E.round_pts(g.t, 3)["pros"]
+        g.cmd(LAW, "возражение", dice=20)
+        g.timeout()                                          # прокурор промолчал
+        self.assertLess(E.round_pts(g.t, 3)["pros"], before)
+        self.assertTrue(all(v >= 0 for v, _ in g.t.oneshot.get("prosecutor", [])))   # штрафа за молчание нет
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])
+
+    def test_question_timeout_skips_circle_with_penalty(self):
+        g = self.g
+        g.timeout()                                          # прокурор не задал вопрос
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])   # круг 1 пропущен целиком
+        self.assertEqual(g.t.oneshot["prosecutor"][0][0], D.SKIP_PENALTY)
+
+    def test_answer_timeout_is_neutral_and_circle_goes_on(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        total = E.total_pts(g.t)
+        g.timeout()                                          # подсудимый промолчал
+        self.assertEqual(E.total_pts(g.t), total)
+        self.assertEqual(self.kinds(), [("xr", "lawyer")])
+        self.assertNotIn("defendant", g.t.oneshot)
+
+    def test_counter_question_timeout_is_neutral(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        g.timeout()                                          # адвокат не использовал ход
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])
+        self.assertNotIn("lawyer", g.t.oneshot)
+
+    def test_defendant_who_left_does_not_block_the_circle(self):
+        g = self.g
+        E.leave(g.t, DEF["id"], g.now, g.rng)
+        g.drain()
+        g.cmd(PROS, "допрос", dice=12)
+        self.assertEqual(self.kinds(), [("xr", "lawyer")])   # ответ засчитан молчанием, круг идёт дальше
+
+    def test_witness_is_examined_by_the_opposing_counsel(self):
+        g = Game()
+        g.to_round(3)
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        g.cmd(WIT1, "принять")
+        g.cmd(LAW, "свидетель", "@b", target=WIT2)
+        g.cmd(WIT2, "принять")
+        g.cmd(WIT1, "показание", dice=12)
+        g.cmd(WIT2, "показание", dice=12)
+        self.assertEqual(g.step["actor"], "prosecutor")
+        g.cmd(PROS, "допрос", dice=12)
+        self.assertEqual(self.kinds_of(g), [("xa", "w_def")])
+        g.cmd(WIT2, "ответ", dice=12)
+        g.cmd(LAW, "пропустить")
+        self.assertEqual(self.kinds_of(g), [("xq", "lawyer")])
+        g.cmd(LAW, "допрос", dice=12)
+        self.assertEqual(self.kinds_of(g), [("xa", "w_pros")])
+
+    @staticmethod
+    def kinds_of(g):
+        return [(g.step["kind"], g.step["actor"])]
+
+    def test_friendly_question_gives_reexam_points_not_resisted(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        g.cmd(LAW, "пропустить")
+        before = E.round_pts(g.t, 3)["def"]
+        g.cmd(LAW, "допрос", dice=20)                        # адвокат спрашивает своего подсудимого
+        self.assertEqual(E.round_pts(g.t, 3)["def"], before + D.REEXAM_POINTS["crit_ok"])
+
+    def test_every_cross_beat_is_in_the_protocol(self):
+        g = Game()
+        g.to_round(3)
+        g.cmd(PROS, "без", "свидетеля")
+        g.cmd(LAW, "без", "свидетеля")
+        g.cmd(PROS, "допрос", "Где вы были?", dice=12)
+        g.cmd(DEF, "ответ", "Дома, ем пельмени.", dice=12)
+        g.cmd(LAW, "возражение", "Вопрос наводящий!", dice=12)
+        g.cmd(PROS, "ответ", "Вопрос по делу.", dice=12)
+        text = "\n".join("\n".join(b["lines"]) for b in g.t.log)
+        for phrase in ("Где вы были?", "Дома, ем пельмени.", "Вопрос наводящий!", "Вопрос по делу."):
+            self.assertIn(phrase, text)
+
+    def test_state_survives_json_in_the_middle_of_a_circle(self):
+        g = self.g
+        g.cmd(PROS, "допрос", dice=12)
+        g.cmd(DEF, "ответ", dice=12)
+        g.cmd(LAW, "возражение", dice=12)
+        g.t = E.from_json(E.to_json(g.t))
+        self.assertEqual(self.kinds(), [("xb", "prosecutor")])
+        g.cmd(PROS, "ответ", dice=12)
+        self.assertEqual(self.kinds(), [("xq", "lawyer")])
 
 
 class Timeouts(unittest.TestCase):
@@ -1396,7 +1617,10 @@ class LiveGame(unittest.TestCase):
         class Bot:
             def on(self, builder):
                 def deco(fn):
-                    handlers[getattr(builder, "pattern", None) and builder.pattern.pattern] = fn
+                    pat = getattr(builder, "pattern", None)
+                    # настоящий telethon хранит pattern как метод match скомпилированного regex
+                    src = getattr(getattr(pat, "__self__", None), "pattern", None) or getattr(pat, "pattern", None)
+                    handlers[pat and src] = fn
                     return fn
                 return deco
 

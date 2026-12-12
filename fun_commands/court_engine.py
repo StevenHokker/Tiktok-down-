@@ -661,27 +661,54 @@ def start_round(trial, rnd, now):
                        mk(trial, "last", "defendant")]
 
 
+XKINDS = ("xq", "xa", "xr", "xb")     # четыре хода круга перекрёстного допроса
+TARGET_WORDS = {"defendant": "подсудимому", "w_pros": "свидетелю обвинения", "w_def": "свидетелю защиты"}
+TARGET_ACC = {"defendant": "подсудимого", "w_pros": "свидетеля обвинения", "w_def": "свидетеля защиты"}
+
+
+def cross_target(trial, lead):
+    """Кого допрашивает ведущий круга: свидетеля противоположной стороны, а если его нет, подсудимого.
+    Прокурор допрашивает свидетеля защиты, адвокат свидетеля обвинения (как у Ace Attorney)."""
+    witness = "w_def" if lead == "prosecutor" else "w_pros"
+    return witness if trial.witnesses.get(witness) else "defendant"
+
+
+def other_counsel(lead):
+    return "lawyer" if lead == "prosecutor" else "prosecutor"
+
+
 def build_cross(trial):
-    """Очередь допроса третьего раунда: свидетелей без компенсаций, только то, что есть."""
+    """Очередь третьего раунда после вызова свидетелей: показания, затем CROSS_CIRCLES кругов допроса.
+    Первый круг ведёт прокурор, второй адвокат. Ходы круга 2-4 ставятся в очередь по ходу круга
+    (их порождает предыдущий ход), поэтому здесь только вопросы ведущих."""
     q = []
     for actor in ("w_pros", "w_def"):
         if trial.witnesses.get(actor):
             q.append(mk(trial, "testify", actor))
-    q.append(mk(trial, "exam", "prosecutor", target="defendant", label="допрос подсудимого"))
-    if trial.witnesses.get("w_def"):
-        q.append(mk(trial, "exam", "prosecutor", target="w_def", label="допрос свидетеля защиты"))
-    q.append(mk(trial, "midlaw", "lawyer", opt=True))
-    if trial.witnesses.get("w_pros"):
-        q.append(mk(trial, "exam", "lawyer", target="w_pros", label="допрос свидетеля обвинения"))
-    q.append(mk(trial, "exam", "prosecutor", target="defendant", label="дополнительные вопросы подсудимому",
-                opt=True, extra=True))
-    if trial.witnesses.get("w_pros"):
-        q.append(mk(trial, "exam", "prosecutor", target="w_pros", own=True,
-                    label="дополнительный допрос своего свидетеля", opt=True))
-    if trial.witnesses.get("w_def"):
-        q.append(mk(trial, "exam", "lawyer", target="w_def", own=True,
-                    label="дополнительный допрос своего свидетеля", opt=True))
+    for circle, lead in list(enumerate(("prosecutor", "lawyer"), 1))[:D.CROSS_CIRCLES]:
+        q.append(mk(trial, "xq", lead, circle=circle))
     trial.queue = q
+
+
+def push_step(trial, kind, actor, **extra):
+    """Следующий ход круга идёт сразу, раньше остальной очереди."""
+    trial.queue.insert(0, mk(trial, kind, actor, **extra))
+
+
+def cross_tag(trial, step):
+    """Строка-заголовок хода допроса: круг и номер хода из четырёх."""
+    kind, circle = step["kind"], step.get("circle", 1)
+    xc = trial.flags.get("xc") or {}
+    if kind == "xq":
+        what = f"1 из 4 · вопрос {TARGET_WORDS[cross_target(trial, step['actor'])]}"
+    elif kind == "xa":
+        what = "2 из 4 · ответ на вопрос"
+    elif kind == "xr":
+        what = "3 из 4 · возражение или встречный вопрос"
+    else:
+        what = ("4 из 4 · ответ на возражение" if step.get("mode") == "defend"
+                else "4 из 4 · ответ на встречный вопрос")
+    return f"🎙 <b>Перекрёстный допрос · круг {circle} из {D.CROSS_CIRCLES} · ход {what}</b>"
 
 
 def step_commands(trial, step):
@@ -708,7 +735,15 @@ def step_commands(trial, step):
         return [("/экспертиза (предмет)", "запросить свою экспертизу"), ("/защита (речь)", "обычная защита")]
     if kind == "testify":
         return [("/показание (показания)", "дать показания")]
-    if kind == "exam":
+    if kind == "xq":
+        return [("/допрос (вопрос)", f"задать вопрос {TARGET_WORDS[cross_target(trial, step['actor'])]}")]
+    if kind in ("xa", "xb"):
+        what = "ответить на возражение" if step.get("mode") == "defend" else "ответить на вопрос"
+        return [("/ответ (реплика)", what)]
+    if kind == "xr":
+        return [("/возражение (реплика)", "возразить против вопроса или ответа"),
+                ("/допрос (вопрос)", "задать встречный вопрос"), ("/пропустить", "не использовать")]
+    if kind == "exam":      # заседания, начатые до перекрёстного допроса в два круга
         out = [("/допрос (вопросы)", step["label"])]
         if step["opt"]:
             out.append(("/пропустить", "не использовать"))
@@ -743,6 +778,10 @@ def prompt(trial, step):
     p = person_of(trial, actor)
     head = f"{ICONS[actor]} {TITLES[actor]} {mention(p)}, слово вам ({span(step['secs'])}):"
     lines = [head] + [f"• <code>{esc(c)}</code> — {esc(d)}" for c, d in step_commands(trial, step)]
+    if step["kind"] in XKINDS:
+        lines.insert(0, cross_tag(trial, step))
+        if step["kind"] == "xq":
+            lines.insert(1, "🧑‍⚖️ " + pick(L.CROSS_OPEN[step["actor"]]))
     if not trial.flags.get("hint_said"):
         trial.flags["hint_said"] = True
         lines.append("💬 Говорите от лица своего героя: реплику пишите прямо после команды, например "
@@ -770,8 +809,9 @@ def advance(trial, now, rng):
 
         # Свидетель, которого уже нет, просто не даёт показаний.
         if actor in ("w_pros", "w_def") and not trial.witnesses.get(actor):
-            record(trial, "trial", head_of(trial, TITLES[actor], "показания"),
-                   ["Свидетель покинул зал: показаний нет, обе стороны остаются в прежнем положении."])
+            record(trial, "trial", head_of(trial, TITLES[actor], "ответ" if kind in XKINDS else "показания"),
+                   ["Свидетель покинул зал: " + ("ответа нет" if kind in XKINDS else "показаний нет")
+                    + ", обе стороны остаются в прежнем положении."])
             trial.cur = None
             continue
 
@@ -1191,6 +1231,181 @@ def h_exam(trial, step, verb, arg, rng, auto):
     finish(trial)
 
 
+def _ask(trial, actor, target, text, rng):
+    """Вопрос в допросе. Чужому человеку (спрашивающий и допрашиваемый из разных лагерей) задают с броском
+    против порога допрашиваемого; «своему» человеку вопрос проще и приносит меньше.
+    Запоминает вопрос в trial.flags["xc"]["cur"]: на него отвечают и против него возражают."""
+    camp = CAMP[actor]
+    hostile = CAMP[target] != camp
+    changes, extra, note = [], "", ""
+    if hostile:
+        resist, note = target_resist(trial, target)
+        roll = throw(trial, actor, rng, dc=trial.dc + resist)
+        n = D.POINTS[roll.band]
+        if roll.success:
+            pending = [c for c in trial.contras if c["camp"] == camp and not c["revealed"] and c["stage"] == "trial"]
+            if pending:
+                c = pending[0]
+                c["revealed"] = True
+                n += D.CONTRADICTION_REVEAL
+                changes.append(f"выявлено заявленное ранее противоречие #{c['id']}")
+                extra = f"Выявлено противоречие #{c['id']}!"
+    else:
+        roll = throw(trial, actor, rng)
+        n = D.REEXAM_POINTS[roll.band]
+    award(trial, camp, n)
+    changes.insert(0, pts_phrase(camp, n))
+    xc = trial.flags.setdefault("xc", {})
+    xc["cur"] = {"asker": actor, "camp": camp, "target": target, "hostile": hostile, "points": max(0, n)}
+    return roll, changes, note, extra
+
+
+def _answer(trial, step, verb, arg, rng, auto):
+    """Ответ допрашиваемого на текущий вопрос. Возвращает True, если ответ был."""
+    actor = step["actor"]
+    circle = step.get("circle", 1)
+    xc = trial.flags.get("xc") or {}
+    cur = xc.get("cur")
+    what = f"круг {circle}, ответ"
+    if verb != "ответ" or cur is None:
+        why = ("допрашиваемый покинул зал" if auto and auto != "время" else "ответа не последовало в срок")
+        log_block(trial, TITLES[actor], what + " не дан", before=[f"Причина: {why}."],
+                  changes=["ничего не изменилось, штрафа за молчание нет"])
+        say(trial, f"➖ {nm(trial, actor)} не ответил на вопрос.")
+        return False
+    text = clean_input(arg)
+    roll = throw(trial, actor, rng)
+    band = roll.band
+    changes, extra = [], ""
+    if cur["hostile"]:
+        removed = min(D.ANSWER_CUT.get(band, 0), cur["points"])
+        if removed:
+            award(trial, cur["camp"], -removed)
+            cur["points"] -= removed
+            changes.append(f"ответ смягчил вопрос: {pts_phrase(cur['camp'], -removed)}")
+            extra = "Ответ смягчил вопрос."
+        if band == "crit_fail":
+            award(trial, cur["camp"], D.ANSWER_SLIP_POINTS)
+            changes.append(f"допрашиваемый запутался: {pts_phrase(cur['camp'], D.ANSWER_SLIP_POINTS)}")
+            extra = "Допрашиваемый запутался!"
+        if not changes:
+            changes.append("баллы не изменились")
+    else:
+        n = D.FRIENDLY_ANSWER_POINTS[band]
+        award(trial, CAMP[actor], n)
+        changes.append(pts_phrase(CAMP[actor], n))
+    log_block(trial, TITLES[actor], what, [("Бросок", roll)], changes=changes)
+    speech_result(trial, actor, "отвечает на вопрос", roll, rng, extra, text=text, kind="answer")
+    return True
+
+
+def h_xq(trial, step, verb, arg, rng, auto):
+    """Ход 1 из 4: ведущий задаёт вопрос."""
+    actor = step["actor"]
+    circle = step.get("circle", 1)
+    target = cross_target(trial, actor)
+    text = clean_input(arg)
+    trial.flags["xc"] = {"lead": actor, "circle": circle, "target": target, "cur": None, "obj": None}
+    roll, changes, note, extra = _ask(trial, actor, target, text, rng)
+    log_block(trial, TITLES[actor], f"круг {circle}, вопрос {TARGET_WORDS[target]}", [("Бросок", roll)],
+              extra=[note], changes=changes)
+    speech_result(trial, actor, f"задаёт вопрос {TARGET_WORDS[target]}", roll, rng, extra, text=text, kind="exam")
+    push_step(trial, "xa", target, opt=True, secs=D.ANSWER_SECONDS, circle=circle)
+    finish(trial)
+
+
+def h_xa(trial, step, verb, arg, rng, auto):
+    """Ход 2 из 4: допрашиваемый отвечает. Молчание не штрафуется, круг идёт дальше."""
+    xc = trial.flags.get("xc") or {}
+    _answer(trial, step, verb, arg, rng, auto)
+    push_step(trial, "xr", other_counsel(xc.get("lead", "prosecutor")), opt=True, circle=step.get("circle", 1))
+    finish(trial)
+
+
+def h_xr(trial, step, verb, arg, rng, auto):
+    """Ход 3 из 4: вторая сторона возражает или задаёт встречный вопрос."""
+    actor = step["actor"]
+    circle = step.get("circle", 1)
+    xc = trial.flags.setdefault("xc", {})
+    if verb == "пропустить" or not xc.get("cur"):
+        log_block(trial, TITLES[actor], f"круг {circle}: возражения и встречные вопросы не использованы",
+                  changes=["ничего не изменилось, штрафа за отказ нет"])
+        say(trial, f"➖ {nm(trial, actor)} не стал возражать и не задавал встречных вопросов.")
+        finish(trial)
+        return
+    text = clean_input(arg)
+    lead = xc.get("lead", other_counsel(actor))
+    if verb == "возражение":
+        roll = throw(trial, actor, rng)
+        xc["obj"] = {"actor": actor, "band": roll.band}
+        log_block(trial, TITLES[actor], f"круг {circle}, возражение", [("Бросок", roll)],
+                  changes=["решение судьи будет после ответа второй стороны"])
+        say(trial, "\n".join([L.SHOUT_OBJECTION,
+                              f"{ICONS[actor]} {nm(trial, actor)} возражает:", quote_line(text),
+                              F.dice(roll), "🧑‍⚖️ " + pick(L.JUDGE_REPLY_NEEDED)]))
+        push_step(trial, "xb", lead, opt=True, secs=D.ANSWER_SECONDS, circle=circle, mode="defend")
+    else:
+        target = xc.get("target", "defendant")
+        roll, changes, note, extra = _ask(trial, actor, target, text, rng)
+        log_block(trial, TITLES[actor], f"круг {circle}, встречный вопрос {TARGET_WORDS[target]}",
+                  [("Бросок", roll)], extra=[note], changes=changes)
+        say(trial, "\n".join([L.SHOUT_HOLD_IT,
+                              f"{ICONS[actor]} {nm(trial, actor)} задаёт встречный вопрос {TARGET_WORDS[target]}:",
+                              quote_line(text), F.dice(roll),
+                              judge_line("exam", roll.band) + (" " + extra if extra else "")]))
+        push_step(trial, "xb", target, opt=True, secs=D.ANSWER_SECONDS, circle=circle, mode="answer")
+    finish(trial)
+
+
+def h_xb(trial, step, verb, arg, rng, auto):
+    """Ход 4 из 4: ответ на встречный вопрос или ответ ведущего на возражение (тут же решение судьи)."""
+    if step.get("mode") != "defend":
+        _answer(trial, step, verb, arg, rng, auto)
+        finish(trial)
+        return
+    actor = step["actor"]
+    circle = step.get("circle", 1)
+    xc = trial.flags.get("xc") or {}
+    obj, cur = xc.get("obj"), xc.get("cur")
+    if not obj:
+        finish(trial)
+        return
+    text, roll = "", None
+    if verb == "ответ":
+        text = clean_input(arg)
+        roll = throw(trial, actor, rng)
+    objector = obj["actor"]
+    obj_ok = obj["band"] in ("ok", "strong", "crit_ok")
+    resp_rank = D.BAND_RANK[roll.band] if roll else -1
+    sustained = obj_ok and D.BAND_RANK[obj["band"]] > resp_rank
+    changes = []
+    if sustained:
+        removed = min(D.OBJECTION_CUT[obj["band"]], cur["points"]) if cur else 0
+        if removed:
+            award(trial, cur["camp"], -removed)
+            cur["points"] -= removed
+            changes.append(f"возражение принято, {pts_phrase(cur['camp'], -removed)}")
+        else:
+            changes.append("возражение принято, но у вопроса уже не осталось баллов")
+    else:
+        changes.append("возражение отклонено, ничего не изменилось")
+        if not obj_ok:
+            add_oneshot(trial, objector, D.OBJECTION_FAIL_NEXT, "за необоснованное возражение")
+            changes.append(f"следующий бросок {TITLES[objector].lower()}а получит {D.OBJECTION_FAIL_NEXT} за необоснованное возражение")
+    log_block(trial, TITLES[actor], f"круг {circle}, ответ на возражение", [("Бросок", roll)] if roll else [],
+              before=[f"Возражение заявил: {TITLES[objector].lower()}; исход его броска: {D.BAND_WORDS[obj['band']]}."]
+              + ([] if roll else ["Ответа на возражение не последовало."]), changes=changes)
+    lines = []
+    if roll:
+        lines += [f"{ICONS[actor]} {nm(trial, actor)} отвечает на возражение:", quote_line(text), F.dice(roll)]
+    else:
+        lines.append(f"➖ {nm(trial, actor)} не ответил на возражение.")
+    lines += ["🧑‍⚖️ " + pick(L.JUDGE_OBJECTION[sustained]), jury_react(L.JURY_OBJECTION[sustained])]
+    say(trial, "\n".join(lines))
+    xc["obj"] = None
+    finish(trial)
+
+
 def h_midlaw(trial, step, verb, arg, rng, auto):
     actor = "lawyer"
     if verb == "пропустить":
@@ -1272,6 +1487,7 @@ HANDLERS = {
     "charge": h_speech, "defense": h_speech, "closing": h_speech, "statement": h_statement,
     "choice": h_choice, "second": h_second, "counter": h_counter, "testify": h_testify,
     "exam": h_exam, "midlaw": h_midlaw, "last": h_last,
+    "xq": h_xq, "xa": h_xa, "xr": h_xr, "xb": h_xb,
 }
 
 
@@ -2375,8 +2591,11 @@ def timeout_step(trial, step, now, rng):
                   changes=["баллов никто не получил"])
         say(trial, f"⏱ {nm(trial, actor)} не дал показаний вовремя: стороны остаются в прежнем положении.")
         trial.cur = None
-    elif kind in ("second", "midlaw") or (kind == "exam" and step["opt"]):
-        say(trial, f"⏱ {TITLES[actor]} не ответил вовремя: необязательное действие пропущено без штрафа.")
+    elif kind in ("second", "midlaw", "xa", "xr", "xb") or (kind == "exam" and step["opt"]):
+        if kind not in ("xa", "xb") or step.get("mode") == "defend":
+            say(trial, f"⏱ {TITLES[actor]} не ответил вовремя: необязательное действие пропущено без штрафа.")
+        else:
+            say(trial, f"⏱ {TITLES[actor]}: время на ответ вышло.")
         do_step(trial, step, "пропустить", "", now, rng)
     else:
         skip_step(trial, step, "время хода вышло", penalty=True)

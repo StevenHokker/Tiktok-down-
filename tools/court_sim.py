@@ -187,10 +187,8 @@ def _play_trial_step(trial, profile, rng, say_cmd, given):
         verb = "экспертиза" if rng.random() < profile.expert else "давление"
     elif kind == "counter":
         verb = rng.choice(cmds)
-    elif kind == "midlaw":
+    elif kind == "xr":
         verb = rng.choice(["возражение", "допрос", "пропустить"])
-        if verb == "возражение" and not (trial.last_exam and trial.last_exam.get("points", 0) > 0):
-            verb = "допрос"
     elif kind in ("second", "exam") and step["opt"] and rng.random() < 0.3:
         verb = "пропустить"
     if verb == "экспертиза":
