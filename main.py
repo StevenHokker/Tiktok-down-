@@ -1022,8 +1022,6 @@ from fun_commands.fake_news import register_fake_news
 register_pidor(client)
 register_predictions(client)
 register_court(client)
-from fun_commands import court_web
-court_web.setup(client)
 register_warcrime(client)
 register_reputation(client)
 register_treat(client)
