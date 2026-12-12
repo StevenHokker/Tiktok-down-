@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fun_commands import court_data as D
+from fun_commands import court_feedback as F
 from fun_commands import court_lines as L
 from fun_commands import court_protocol as P
 
@@ -476,6 +477,7 @@ def leader_camp(trial, user_id):
 
 def add_oneshot(trial, actor, value, why):
     trial.oneshot.setdefault(actor, []).append([value, why])
+    F.on_oneshot(trial, actor, value, why)
 
 
 def mods_for(trial, actor, extra=(), oneshot=True):
@@ -627,6 +629,7 @@ def end_recruit(trial, now, rng):
 def begin(trial, now, rng):
     trial.phase = "trial"
     say(trial, "🔔 " + rng.choice(L.OPENING))
+    say(trial, F.RULES, solo=True)
     start_round(trial, 1, now)
     advance(trial, now, rng)
 
@@ -788,6 +791,7 @@ def skip_step(trial, step, why, penalty=True):
     if penalty and actor in ("prosecutor", "lawyer"):
         add_oneshot(trial, actor, D.SKIP_PENALTY, "за пропущенный ход")
         lines_change.append(f"следующий бросок {TITLES[actor].lower()}а получит {D.SKIP_PENALTY} за пропуск")
+    fx = F.pop_effects(trial)
     log_block(trial, TITLES[actor], "ход пропущен",
               before=[f"Причина: {why}. Бросок не делался."], changes=lines_change)
     if why.startswith("время"):
@@ -796,6 +800,9 @@ def skip_step(trial, step, why, penalty=True):
 
 
 # ───────────── Действия шагов ─────────────
+        if fx:
+            say(trial, "\n".join(fx))
+
 
 def clean_input(raw):
     """Текст игрока дословно. Меняются только переводы строк и нулевые символы."""
@@ -878,7 +885,10 @@ def make_expert(trial, actor, text, rng):
         f"🔬 {nm(trial, actor)} запросил экспертизу #{xid}:",
         quote_line(text),
         "🧪 Эксперт вернулся с заключением: экспертиза " + FORCE_TEXT[x["force"]].format(party=PARTY[camp]) + ".",
+        F.dice(r_quality, "Качество"),
+        F.dice(r_force, "Сила"),
         "🧑‍⚖️ " + pick(L.JUDGE_WEIGHT[weight]),
+        f"📎 Вес экспертизы {weight} из {D.EXPERT_CAP}: столько баллов судья добавит в конце раунда",
     ]))
     return x
 
@@ -896,8 +906,8 @@ def speech_result(trial, actor, phrase, roll, rng, extra="", text="", kind=""):
     lines = [head]
     if text:
         lines.append(quote_line(text))
+    lines.append(F.dice(roll))
     lines.append(judge_line(kind, roll.band) + (" " + extra if extra else ""))
-    lines.append(jury_box(roll.band))
     say(trial, "\n".join(lines))
 
 
@@ -957,6 +967,8 @@ def h_statement(trial, step, verb, arg, rng, auto):
         ])))
     else:
         trial.flags["silent"] = trial.flags.get("silent", 0) + 1
+        F.effect(trial, "🟢 Бафф прокурору: порог допроса подсудимого ниже на 1")
+        F.effect(trial, "🔴 Дебафф подсудимому: −1 к последнему слову")
         log_block(trial, "Подсудимый", "отказ от показаний",
                   before=[why] if why else (),
                   changes=["баллов никто не получил: молчание не доказательство вины и обвинение не усиливает",
@@ -979,6 +991,8 @@ def h_choice(trial, step, verb, arg, rng, auto):
         award(trial, "pros", n)
         trial.flags["r2_mode"] = "pressure"
         trial.flags["pressure_ok"] = roll.success
+        if roll.success:
+            F.effect(trial, f"🔴 Дебафф: адвокат {D.PRESSURE_LAWYER_PENALTY} к обычной защите в этом раунде")
         changes = [pts_phrase("pros", n)]
         if roll.success:
             changes.append(f"обычная защита адвоката в этом раунде получит {D.PRESSURE_LAWYER_PENALTY}")
@@ -1096,8 +1110,9 @@ def h_counter(trial, step, verb, arg, rng, auto):
                   if appeal else [f"Предмет: экспертиза #{x['id']}."])
         lines = [f"{ICONS[actor]} {nm(trial, actor)} {'подал апелляцию' if appeal else 'оспорил экспертизу'} #{x['id']}:",
                  quote_line(text),
+                 F.dice(roll),
                  "🧑‍⚖️ " + pick(L.JUDGE_CHALLENGE[bool(cut)]),
-                 jury_box(roll.band)]
+                 f"⚖️ Вес экспертизы #{x['id']} теперь {expert_weight(x)} из {D.EXPERT_CAP}"]
         say(trial, "\n".join(lines))
     finish(trial)
 
@@ -1111,6 +1126,8 @@ def h_testify(trial, step, verb, arg, rng, auto):
     award(trial, camp, n)
     trial.testimony[actor] = roll.band
     resist = D.WITNESS_RESIST[roll.band]
+    F.effect(trial, "🟢 Бафф свидетелю: порог его допроса +1" if resist > 0
+             else "🔴 Дебафф свидетелю: порог его допроса −1")
     log_block(trial, TITLES[actor], "показания", [("Бросок", roll)],
               changes=[pts_phrase(camp, n),
                        ("свидетеля теперь сложнее допросить (порог +1)" if resist > 0
@@ -1199,6 +1216,7 @@ def h_midlaw(trial, step, verb, arg, rng, auto):
         say(trial, "\n".join([
             f"🔵 {nm(trial, actor)} заявляет возражение:",
             quote_line(text),
+            F.dice(roll),
             "🧑‍⚖️ " + pick(L.JUDGE_OBJECTION[bool(removed)]),
             jury_react(L.JURY_OBJECTION[bool(removed)]),
         ]))
@@ -1261,7 +1279,10 @@ def do_step(trial, step, verb, arg, now, rng, auto=""):
     """Выполняет действие шага. Ошибка (Reject) до первого изменения оставляет шаг на месте."""
     trial.flags["quote"] = clean_input(arg) if (verb in D.SPEECH_COMMANDS and not auto) else ""
     try:
+        before, index = F.totals(trial), len(trial.pending)
         HANDLERS[step["kind"]](trial, step, verb, arg, rng, auto)
+        if verb != "пропустить":
+            F.report(trial, before, index)
     finally:
         trial.flags.pop("quote", None)
     trial.cur = None
@@ -1352,7 +1373,8 @@ def end_round(trial, now, rng):
     verdict_line = "🧑‍⚖️ " + pick(L.ROUND_END[key])
     if rnd == 4:
         verdict_line += f"\n🧑‍⚖️ Судья: «Перед уходом присяжных скажу так: {trial.prelim['label']}»."
-    say(trial, f"🏁 <b>Раунд {rnd} окончен.</b>\n" + verdict_line)
+    say(trial, f"🏁 <b>Раунд {rnd} окончен.</b>\n" + verdict_line
+        + "\n" + F.round_summary(trial, rnd, notes))
 
     if rnd < 4:
         start_round(trial, rnd + 1, now)
@@ -1511,9 +1533,10 @@ def cmd_evidence(trial, user_id, arg, rng):
                        f"{CAMP_GEN[camp]}, судья засчитает их в конце раунда"],
               before=[f"Улика #{eid} (сторона: {CAMP_WORDS[camp]}, представил: {wrote_by(author)}). Текст дословно:", text])
     lines = [f"📎 Улика #{eid} от {CAMP_GEN[camp]} ({mention(author)}):", quote_line(text),
-             "🧑‍⚖️ " + pick(L.JUDGE_WEIGHT[weight])]
-    if weight != 1:
-        lines.append(jury_box({0: "fail", 2: "strong", 3: "crit_ok"}[weight]))
+             F.dice(roll),
+             "🧑‍⚖️ " + pick(L.JUDGE_WEIGHT[weight]),
+             f"📊 За улику: +{weight} ({CAMP_WORDS[camp]}), засчитаю в конце раунда"]
+    lines += F.pop_effects(trial)
     say(trial, "\n".join(lines))
 
 
@@ -1842,7 +1865,7 @@ def run_event(trial, rng, when=""):
     num_a = a["num"] if a else 0
     num_b = b["num"] if b and b is not a else (a["num"] if a else 0)
     text = text.format(a=num_a, b=num_b, camp=camp_word)
-    say(trial, "🎭 Событие" + (f" {when}" if when else "") + f": {text}")
+    say(trial, "🎭 Событие" + (f" {when}" if when else "") + f": {text}\n" + F.jury_moves(trial, before))
     lines = [f"Событие в совещательной комнате: {text}", f"Что изменилось: {what}."] + moved_lines(trial, before)
     trial.log.append({"sec": "jury", "head": "[Совещание | Случайное событие]", "lines": lines})
 
@@ -1994,6 +2017,9 @@ def do_leader(trial, camp, verb, num, text, now, rng):
         chat.append(group_line(L.GROUP_ORDER, "win" if cut else "stay"))
         what = "призывает к порядку"
 
+    chat.insert(1 + len(said), F.dice(roll))
+    chat.append(F.jury_moves(trial, before))
+    chat += F.pop_effects(trial)
     trial.actions_left[camp] -= 1
     trial.last_actor = camp
     left = trial.actions_left[camp]
@@ -2187,6 +2213,7 @@ def finish_trial(trial, now, rng):
     trial.log.append({"sec": "end", "head": "[Вердикт]",
                       "lines": [f"Решение: {title}.", flavor]})
     trial.phase = "done"
+    say(trial, F.verdict_summary(trial), solo=True)
     say(trial, pick(L.PRE_VERDICT), solo=True)
     say(trial, trial.verdict_text, solo=True)
     trial.protocol = build_protocol(trial)

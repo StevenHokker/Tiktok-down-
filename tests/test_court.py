@@ -1003,7 +1003,7 @@ class ChatVersusProtocol(unittest.TestCase):
 
     def test_chat_has_no_formulas_or_hidden_numbers(self):
         for text in self.chat:
-            for token in ("против порога", "Что повлияло", "Что изменилось", "->", "балл"):
+            for token in ("Что повлияло", "Что изменилось", "->"):
                 self.assertNotIn(token, text, text)
 
     def test_chat_messages_have_no_line_limit_only_telegram_length(self):
@@ -1317,15 +1317,14 @@ class LiveGame(unittest.TestCase):
         out = g.cmd(PROS, "обвинение", dice=12)[0]
         self.assertIn("🧑‍⚖️", out)
         self.assertIn("👥", out)
-        self.assertRegex(out, r"№\d")
 
-    def test_chat_shows_no_dice_numbers_or_scores(self):
+    def test_chat_shows_dice_and_judge_summary(self):
         g = Game()
         g.to_deliberation()
         g.finish()
-        for text in g.chat:
-            for token in ("🎲 ", "d20", "балл", "порог", "Осталось действий"):
-                self.assertNotIn(token, text, text)
+        text = "\n".join(g.chat)
+        for token in ("🎲 d20", "против порога", "Итог судьи", "Присяжные"):
+            self.assertIn(token, text)
 
     def test_commands_in_chat_have_no_word_sud(self):
         g = Game(roles=False)

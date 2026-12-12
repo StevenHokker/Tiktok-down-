@@ -211,7 +211,7 @@ def check_invariants(trial, chat, given):
             bad.append("сообщение длиннее лимита Telegram")
     verdict = trial.verdict_text
     for text in chat:
-        for token in ("/суд ", "🎲"):
+        for token in ("/суд ",):
             if token in text and not text.startswith("⚖️ <b>Дело №") and "владелец" not in text:
                 bad.append(f"в чате остался след старой подачи {token!r}: {text[:60]!r}")
     protocol = trial.protocol
