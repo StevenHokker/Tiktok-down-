@@ -1,0 +1,56 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Зал суда</title><link href="https://fonts.googleapis.com/css2?family=Russo+One&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#1d1208;color:#fff3d6;font:16px 'PT Sans',sans-serif}main{max-width:768px;margin:auto}
+#st{position:relative;overflow:hidden}canvas{width:100%;display:block;image-rendering:pixelated}
+#box{min-height:110px;background:#0c1330;border:3px solid #d9b45a;border-radius:6px;padding:8px 12px;white-space:pre-wrap}
+#who{font-family:'Russo One';color:#ffd34d}
+#pop{position:absolute;inset:8% 4%;display:none;place-items:center;font:italic clamp(30px,10vw,72px) 'Russo One';color:#b30f0f;background:#fff;clip-path:polygon(0 20%,18% 24%,22% 0,38% 20%,52% 3%,62% 21%,86% 5%,82% 28%,100% 35%,86% 52%,98% 80%,74% 74%,70% 100%,54% 80%,36% 97%,32% 76%,6% 88%,15% 60%,0 48%,14% 39%)}
+.on{display:grid!important;animation:sh .25s 3}@keyframes sh{50%{transform:translate(9px,-6px) scale(1.06)}}
+#die{position:absolute;right:3%;top:4%;width:96px;height:104px;display:none;place-content:center;text-align:center;font:30px 'Russo One';background:#8d1b2d;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+#die small{display:block;font-size:12px}
+form{display:grid;gap:6px;padding:8px}select,textarea,button{font:inherit;padding:10px;border-radius:6px;border:0}button{background:#d9b45a;font-weight:700}
+@media(prefers-reduced-motion:reduce){.on{animation:none}}
+</style>
+<main><div id="st"><canvas id="c" width="256" height="192"></canvas><div id="pop"></div><div id="die"></div></div>
+<div id="box"><div id="who">Зал суда</div><div id="txt">Ждём начала заседания…</div></div>
+<form id="f"><div>Ваш код: <b id="code"></b>. Напишите в чате: /прокурор КОД или /адвокат КОД</div>
+<select id="v"></select><textarea id="a" maxlength="400" placeholder="Ваша реплика"></textarea><button>Сказать суду</button></form></main>
+<script>
+const DB="__DB__",R=new URLSearchParams(location.search).get('r'),$=i=>document.getElementById(i),g=$('c').getContext('2d');
+const wait=m=>new Promise(r=>setTimeout(r,m)),img=new Image();
+// роль: имя, x фона, y фона, x стола, одежда, волосы, причёска
+const ROLE={judge:['Судья',302,23,0,'#5b1630','#d8d8de',1],lawyer:['Адвокат',23,238,860,'#13777a','#2b1a12',2],
+prosecutor:['Прокурор',1063,238,1418,'#2f5d34','#c4561d',3],witness:['Свидетель',543,238,1139,'#d9a11e','#6b4327',4],
+defendant:['Подсудимый',543,238,1139,'#6d7280','#1c1c22',0],jury:['Присяжный',581,23,0,'#355a9a','#8a5a32',2]};
+function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function person(c,h,s,talk){
+ g.fillStyle=c;g.beginPath();g.moveTo(78,192);g.quadraticCurveTo(84,112,128,108);g.quadraticCurveTo(172,112,178,192);g.fill();
+ g.fillStyle='#fff';g.beginPath();g.moveTo(115,110);g.lineTo(128,138);g.lineTo(141,110);g.fill();
+ if(s==1)dot(128,45,15,h);if(s==3)dot(161,100,13,h);if(s==2)for(let i=0;i<7;i++)dot(101+i*9,62+Math.abs(3-i)*4,13,h);
+ dot(128,82,29,'#eab992');g.fillStyle=h;g.beginPath();g.arc(128,77,31,3.14,6.28);g.fill();
+ if(s==4){g.fillStyle='#b73a3a';g.fillRect(97,52,62,16)}
+ dot(117,82,3,'#222');dot(139,82,3,'#222');if(s==1){g.strokeStyle='#333';g.strokeRect(109,76,16,12);g.strokeRect(131,76,16,12)}
+ g.fillStyle='#7a2a2a';g.fillRect(121,96,14,talk?7:2)}
+function desk(x){const t=document.createElement('canvas');t.width=256;t.height=192;const q=t.getContext('2d');q.drawImage(img,x,23,256,192,0,0,256,192);
+ const d=q.getImageData(0,0,256,192),p=d.data,k=[p[0],p[1],p[2]];for(let i=0;i<p.length;i+=4)if(k.every((v,j)=>Math.abs(p[i+j]-v)<12))p[i+3]=0;q.putImageData(d,0,0);g.drawImage(t,0,0)}
+function scene(key,talk){const r=ROLE[key];if(!r){g.drawImage(img,23,23,256,192,0,0,256,192);return}
+ g.drawImage(img,r[1],r[2],256,192,0,0,256,192);person(r[4],r[5],r[6],talk);if(r[3])desk(r[3])}
+async function speak(key,name,text){$('who').textContent=ROLE[key][0]+(name?': '+name:'');$('txt').textContent='';let i=0;
+ for(const ch of text){$('txt').textContent+=ch;if(++i%3==0)scene(key,i%6==0);await wait(18)}scene(key);await wait(1100)}
+async function show(e){const key=ROLE[e.role]?e.role:/^w_/.test(e.role)?'witness':'jury';
+ if(e.k=='say'){scene(key);if(e.bubble){$('pop').textContent=e.bubble;$('pop').className='on';await wait(1200);$('pop').className=''}await speak(key,e.name,e.text)}
+ else if(e.k=='roll'){scene(key);const d=$('die');d.style.display='grid';for(let i=0;i<14;i++){d.textContent=1+Math.random()*20|0;await wait(70)}
+  d.innerHTML=e.n+'<small>'+(e.ok?'успех':'провал')+' '+e.total+'/'+e.dc+'</small>';await wait(1600);d.style.display='none'}
+ else await speak('judge','',e.text)}
+const seen=new Set();let q=Promise.resolve(),first=true;
+async function load(){const d=await(await fetch(`${DB}/rooms/${R}/feed.json`)).json()||{};let k=Object.keys(d).sort().filter(x=>!seen.has(x));
+ k.forEach(x=>seen.add(x));if(first){k=k.slice(-4);first=false}k.forEach(x=>q=q.then(()=>show(d[x])).catch(console.error))}
+for(const v of 'обвинение оправдываюсь отказаться признаю защита давление экспертиза дожать оспорить апелляция показание допрос ответ возражение пропустить заключение настаиваю снисхождение принять улика противоречие лидер убедить сомнение объединить порядок голос'.split(' '))$('v').add(new Option(v,v));
+let s='';try{s=localStorage.s}catch(e){}if(!s){s=crypto.randomUUID();try{localStorage.s=s}catch(e){}}
+crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>$('code').textContent=[...new Uint8Array(h)].slice(0,4).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase());
+$('f').onsubmit=async e=>{e.preventDefault();const r=await fetch(`${DB}/rooms/${R}/inbox.json`,{method:'POST',body:JSON.stringify({s,v:$('v').value,a:$('a').value})});
+ if(r.ok)$('a').value='';else $('txt').textContent='Ход не отправлен. Проверьте интернет и попробуйте ещё раз.'};
+img.onload=()=>{scene();if(!R){$('txt').textContent='Откройте ссылку на зал из чата.';return}
+ const es=new EventSource(`${DB}/rooms/${R}/feed.json`);es.addEventListener('put',load);es.addEventListener('patch',load)};img.src='bg.png';
+</script></html>
