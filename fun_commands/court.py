@@ -60,6 +60,7 @@ from telethon import events
 from administration.bot_logging import get_logger
 from fun_commands import court_data as D
 from fun_commands import court_engine as E
+from fun_commands import court_web
 
 log = get_logger("court")
 
@@ -189,6 +190,7 @@ async def deliver(client, session, reply_to=None):
     после перезапуска уже показанное повторно не уходит."""
     trial = session.trial
     messages = E.take_outbox(trial)
+    court_web.on_deliver(trial, messages)   # зеркало на сайт
     STORE.save(trial)
     for item in messages:
         try:
@@ -205,6 +207,7 @@ async def deliver(client, session, reply_to=None):
             remember(trial, mid, "junk")
     if messages and trial.phase != "done":
         STORE.save(trial)
+    await court_web.after_deliver(client, trial)
     if trial.phase == "done":
         await finalize(client, session)
 
@@ -277,6 +280,7 @@ def start_ticker(client, session):
 
 async def resume_trials(client):
     """Вызывается при старте бота: возобновляет заседания, которые не успели закончиться."""
+    court_web.start(client)
     for trial in STORE.load_all():
         if trial.chat_id in SESSIONS:
             continue
@@ -363,6 +367,7 @@ async def start_trial(client, event, username):
         async with session.lock:
             await deliver(client, session, reply_to=reply_target)
         start_ticker(client, session)
+        court_web.start(client)
     except Exception:
         log.exception("Ошибка /суд")
         SESSIONS.pop(chat_id, None)
