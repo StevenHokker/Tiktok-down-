@@ -1,9 +1,9 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Зал суда</title><link href="https://fonts.googleapis.com/css2?family=Russo+One&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
 <style>
-body{margin:0;background:#1d1208;color:#fff3d6;font:16px 'PT Sans',sans-serif}main{max-width:768px;margin:auto}
+body{margin:0;background:#101522;color:#F1F0EA;font:16px 'PT Sans',sans-serif}main{max-width:768px;margin:auto}
 #st{position:relative;overflow:hidden}canvas{width:100%;display:block;image-rendering:pixelated}
-#box{min-height:110px;background:#0c1330;border:3px solid #d9b45a;border-radius:6px;padding:8px 12px;white-space:pre-wrap}
+#box{min-height:110px;background:#171F30;border:3px solid #d9b45a;border-radius:6px;padding:8px 12px;white-space:pre-wrap}
 #who{font-family:'Russo One';color:#ffd34d}
 #pop{position:absolute;inset:8% 4%;display:none;place-items:center;font:italic clamp(30px,10vw,72px) 'Russo One';color:#b30f0f;background:#fff;clip-path:polygon(0 20%,18% 24%,22% 0,38% 20%,52% 3%,62% 21%,86% 5%,82% 28%,100% 35%,86% 52%,98% 80%,74% 74%,70% 100%,54% 80%,36% 97%,32% 76%,6% 88%,15% 60%,0 48%,14% 39%)}
 .on{display:grid!important;animation:sh .25s 3}@keyframes sh{50%{transform:translate(9px,-6px) scale(1.06)}}
@@ -12,18 +12,28 @@ body{margin:0;background:#1d1208;color:#fff3d6;font:16px 'PT Sans',sans-serif}ma
 form{display:grid;gap:6px;padding:8px}select,textarea,button{font:inherit;padding:10px;border-radius:6px;border:0}button{background:#d9b45a;font-weight:700}
 @media(prefers-reduced-motion:reduce){.on{animation:none}}
 #me{padding:8px;font-weight:700;color:#ffd34d}#log{max-height:35vh;overflow:auto;padding:0 8px 16px;font-size:14px}#log p{margin:6px 0;white-space:pre-wrap}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow-wrap:anywhere}
+#top,#info,#tabs,#list,#acts{padding:6px 8px}#track{display:flex;flex-wrap:wrap;gap:4px;font-size:12px;color:#A6B0C0}
+#track b{color:#101522;background:#D6B56D;border-radius:4px;padding:0 4px}#track i{color:#64B98A;font-style:normal}
+.card{background:#202B3D;border:1px solid #D6B56D;border-radius:6px;padding:8px;margin:6px 0;white-space:pre-wrap}
+input{font:inherit;padding:10px;border-radius:6px;border:0}.card>*{width:100%;box-sizing:border-box;margin-top:4px}
+#tabs{display:flex;flex-wrap:wrap;gap:4px}#tabs button{padding:8px}button:disabled{opacity:.5}
 </style>
-<main><div id="st"><canvas id="c" width="256" height="192"></canvas><div id="pop"></div><div id="die"></div></div>
+<main><div id="top"><b>COURTROOM</b> <span id="case"></span><div id="track"></div></div>
+<div id="st"><canvas id="c" width="256" height="192"></canvas><div id="pop"></div><div id="die"></div></div>
 <div id="box"><div id="who">Зал суда</div><div id="txt">Ждём начала заседания…</div></div>
-<div id="me"></div><form id="f"><div>Ваш код: <b id="code"></b>. <button type="button" id="cp">Скопировать</button></div>
-<select id="v"></select><textarea id="a" maxlength="400" placeholder="Ваша реплика"></textarea><button>Сказать суду</button></form><div id="log"></div></main>
+<div id="info"></div><div id="me"></div><div id="ack" style="padding:0 8px"></div><div id="acts"></div>
+<div style="padding:8px">Ваш код: <b id="code"></b> <button type="button" id="cp">Скопировать</button></div>
+<div id="tabs"></div><div id="list"></div><div id="log" hidden></div></main>
 <script>
 const DB="__DB__",R=new URLSearchParams(location.search).get('r'),$=i=>document.getElementById(i),g=$('c').getContext('2d');
 let fast=false;const wait=m=>fast?0:new Promise(r=>setTimeout(r,m)),img=new Image();
 // роль: имя, x фона, y фона, x стола, одежда, волосы, причёска
 const ROLE={judge:['Судья',302,23,0,'#5b1630','#d8d8de',1],lawyer:['Адвокат',23,238,860,'#13777a','#2b1a12',2],
 prosecutor:['Прокурор',1063,238,1418,'#2f5d34','#c4561d',3],witness:['Свидетель',543,238,1139,'#d9a11e','#6b4327',4],
-defendant:['Подсудимый',543,238,1139,'#6d7280','#1c1c22',0],jury:['Присяжный',581,23,0,'#355a9a','#8a5a32',2]};
+defendant:['Подсудимый',543,238,1139,'#6d7280','#1c1c22',0],jury:['Присяжный',581,23,0,'#355a9a','#8a5a32',2],
+leader_obv:['Лидер обвинения',581,23,0,'#C65B50','#2b1a12',0],leader_def:['Лидер оправдания',581,23,0,'#548DBD','#8a5a32',1],
+spectator:['Зритель',581,23,0,'#355a9a','#8a5a32',2],invited_witness:['Приглашённый',581,23,0,'#355a9a','#8a5a32',2]};
 function dot(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
 function person(c,h,s,talk){
  g.fillStyle=c;g.beginPath();g.moveTo(78,192);g.quadraticCurveTo(84,112,128,108);g.quadraticCurveTo(172,112,178,192);g.fill();
@@ -48,22 +58,54 @@ const get=k=>{try{return localStorage[k]||''}catch(e){return''}},put=(k,v)=>{try
 const seen=new Set();let q=Promise.resolve(),first=true,last=get('seen'+R),st={};
 const kind=e=>ROLE[e.role]?e.role:/^w_/.test(e.role)?'witness':e.k=='judge'?'judge':'jury';
 function note(e){const p=document.createElement('p');p.textContent=e.k=='roll'?`🎲 ${ROLE[kind(e)][0]}: ${e.n} (${e.ok?'успех':'провал'})`:`${ROLE[kind(e)][0]}${e.name?' '+e.name:''}: ${e.text}`;$('log').prepend(p)}
-function me(){const r=(st.bind||{})[$('code').textContent],t=/^w_/.test(st.turn)?'witness':st.turn;
- $('me').textContent=(r&&r!='jury'?'Вы: '+ROLE[r][0]:r?'Вы привязаны':'Скопируйте код и напишите в чате: /прокурор КОД, /адвокат КОД или /статус КОД')+(st.phase=='done'?'. Суд окончен':ROLE[t]?(t==r?'. Ваш ход!':'. Ходит: '+ROLE[t][0]):'')}
-function menu(){const v=st.v&&st.v.length?st.v:['статус'],old=get('verb');$('v').replaceChildren(...v.map(x=>new Option(x,x)));if(v.includes(old))$('v').value=old}
+const el=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text||'';if(cls)n.className=cls;return n};
+const STAGES=['Набор ролей','Раунд 1','Раунд 2','Раунд 3','Раунд 4','Лидеры присяжных','Совещание','Голосование','Вердикт'];
+const TITLE=k=>k=='w_pros'?'Свидетель обвинения':k=='w_def'?'Свидетель защиты':(ROLE[k]||['—'])[0];
+let tab='Участники',sig='',sent='',skew=0;
+function render(){const n=st.names||{},now={recruit:0,trial:st.rnd,jury_call:5,deliberation:6,voting:7,done:8}[st.phase];
+ $('case').textContent=`№${st.number||''} · ст. ${st.article||''} · ${st.title||''}`;
+ $('track').replaceChildren(...STAGES.map((s,i)=>el(i==now?'b':i<now?'i':'span',(i<now?'✓ ':'')+s)));
+ const t=[];if(st.kind=='wcall')t.push('Вызов свидетелей');
+ if(st.turn&&st.kind!='wcall')t.push(`Действует: ${TITLE(st.turn)} ${n[st.turn]||''}`);
+ const x={xq:1,xa:2,xr:3,xb:4}[st.kind];
+ if(x)t.push(`Допрос: круг ${st.circle}/${st.circles}, ход ${x}/4 · ${['вопрос','ответ','возражение или встречный вопрос',st.mode=='defend'?'ответ на возражение':'ответ на встречный вопрос'][x-1]}\nЦель: ${TITLE(st.target)} ${n[st.target]||''}`);
+ if(st.phase=='deliberation'){t.push('Совещательная комната\nАвтоматические присяжные: '+Array.from({length:st.jurors||0},(_,i)=>'№'+(i+1)).join(' '));
+  for(const c of ['obv','def'])t.push(`${TITLE('leader_'+c)}: ${n['leader_'+c]||'бот'} · действий ${(st.left||{})[c]??0}${(st.finished||[]).includes(c)?' · закончил':''}`)}
+ if(st.phase=='voting')t.push(`Голосов получено: ${st.votes[0]} из ${st.votes[1]}`);
+ $('info').replaceChildren(el('div',t.join('\n'),t.length?'card':''),el('div',`Счёт: обвинение ${(st.score||{}).pros||0} · защита ${(st.score||{}).def||0}`),el('div','','timer'));tick();
+ tabs();actions()}
+function tick(){const n=document.querySelector('.timer');if(!n)return;const s=Math.max(0,Math.round(st.deadline-Date.now()/1000-skew));
+ n.textContent=st.phase&&st.phase!='done'?`⏱ ${s/60|0}:${String(s%60).padStart(2,'0')}`:''}
+setInterval(tick,1000);
+function tabs(){const side=c=>c=='pros'?'обвинение':'защита',n=st.names||{};
+ const L={'Участники':Object.keys(n).filter(k=>n[k]).map(k=>TITLE(k)+': '+n[k]),
+ 'Улики':(st.evidence||[]).map(e=>`${e.id} · ${side(e.camp)} · ${e.author} · раунд ${e.round}\n${e.text}\nвес ${e.weight} · ${e.counted?'учтена':'ждёт конца раунда'}`),
+ 'Экспертизы':(st.experts||[]).map(e=>`${e.id} · ${side(e.camp)} · раунд ${e.round}\n${e.subject}\nкачество ${e.quality}, сила ${e.force}, поправка ${e.adj} · ${e.counted?'учтена':'ждёт'}`),
+ 'Противоречия':(st.contras||[]).map(e=>`${e.id} · ${side(e.camp)} · ${e.author}\n${e.text}\n${e.revealed?'раскрыто':st.phase=='done'?'не раскрыто':'заявлено'}`),'История':[]};
+ $('tabs').replaceChildren(...Object.keys(L).map(k=>{const b=el('button',k);b.onclick=()=>{tab=k;tabs()};return b}));
+ $('list').replaceChildren(...L[tab].map(x=>el('div',x,'card')));$('log').hidden=tab!='История'}
+function actions(){const p=(st.players||{})[$('code').textContent],acts=p&&p.acts||[];
+ $('me').textContent=p?'Вы: '+TITLE(p.role)+(acts.length?'':st.phase=='done'?'. Суд окончен':'. Ожидайте своей очереди'):'Вы зритель. Чтобы участвовать, отправьте в чат: /статус КОД';
+ if(p&&p.ack&&p.ack.id==sent){$('ack').textContent=p.ack.err||'Принято судом';sent=''}
+ const s=JSON.stringify([acts,st.kind,st.circle,st.rnd,st.phase]);if(s==sig)return;sig=s;
+ $('acts').replaceChildren(...acts.map(a=>{const card=el('div','','card'),b=el('button',a.label),key='d'+a.v;let f,j;
+  if(a.input=='juror'){j=el('div');for(let i=1;i<=st.jurors;i++){const x=el('button','№'+i);x.onclick=()=>{j.n=i;[...j.children].forEach(c=>c.disabled=c==x)};j.append(x)}card.append(j)}
+  if(a.input!='none'){f=el(a.input=='username'?'input':'textarea');f.maxLength=400;f.placeholder=a.input=='username'?'@username':'Ваша реплика';f.value=get(key);f.oninput=()=>put(key,f.value);card.append(f)}
+  b.onclick=async()=>{const text=f?f.value.trim():a.a;if(f&&!text||j&&!j.n){$('ack').textContent=j&&!j.n?'Выберите присяжного':'Заполните поле';return}
+   b.disabled=true;sent=crypto.randomUUID();$('ack').textContent='Отправлено, ждём суд…';
+   try{const r=await fetch(`${DB}/rooms/${R}/inbox.json`,{method:'POST',body:JSON.stringify({s,v:a.v,a:j?j.n+' '+text:text,id:sent})});if(!r.ok)throw 0;if(f){f.value='';put(key,'')}}
+   catch(e){$('ack').textContent='Не отправлено. Проверьте интернет.'}setTimeout(()=>b.disabled=false,4000)};
+  card.append(b);return card}))}
 async function load(){const d=await(await fetch(`${DB}/rooms/${R}/feed.json`)).json()||{};
- if(d['~state']){st=d['~state'];delete d['~state'];menu();me()}
+ if(d['~state']){st=d['~state'];delete d['~state'];skew=st.now-Date.now()/1000;render()}
  const k=Object.keys(d).sort().filter(x=>!seen.has(x));k.forEach(x=>{seen.add(x);note(d[x])});
- if(first){first=false;const e=d[k.filter(x=>d[x].k!='roll').pop()];if(e){scene(kind(e));$('who').textContent=ROLE[kind(e)][0];$('txt').textContent=e.text}
+if(first){first=false;const e=d[k.filter(x=>d[x].k!='roll').pop()];if(e){scene(kind(e));$('who').textContent=ROLE[kind(e)][0];$('txt').textContent=e.text}
   if(k.length){last=k[k.length-1];put('seen'+R,last)}return}
  k.filter(x=>x>last).forEach(x=>q=q.then(async()=>{await show(d[x]);fast=false;last=x;put('seen'+R,x)}).catch(console.error))}
 $('st').onclick=$('box').onclick=()=>fast=true;
-$('a').value=get('draft');$('a').oninput=()=>put('draft',$('a').value);$('v').onchange=()=>put('verb',$('v').value);
 $('cp').onclick=()=>navigator.clipboard.writeText($('code').textContent).then(()=>$('cp').textContent='Скопировано');
 let s='';try{s=localStorage.s}catch(e){}if(!s){s=crypto.randomUUID();try{localStorage.s=s}catch(e){}}
-crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>$('code').textContent=[...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),me());
-$('f').onsubmit=async e=>{e.preventDefault();const r=await fetch(`${DB}/rooms/${R}/inbox.json`,{method:'POST',body:JSON.stringify({s,v:$('v').value,a:$('a').value})});
- if(r.ok){$('a').value='';put('draft','')}else $('txt').textContent='Ход не отправлен. Проверьте интернет и попробуйте ещё раз.'};
+crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>$('code').textContent=[...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),render());
 img.onload=()=>{scene();if(!R){$('txt').textContent='Откройте ссылку на зал из чата.';return}
  const es=new EventSource(`${DB}/rooms/${R}/feed.json`);es.addEventListener('put',load);es.addEventListener('patch',load)};img.src='bg.png';
 </script></html>
