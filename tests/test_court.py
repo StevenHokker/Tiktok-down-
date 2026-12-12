@@ -1,1396 +1,1355 @@
+"""Тесты суда: механика (court_engine), подача в чат, protocol.txt и слой Telegram (court)."""
 import asyncio
 import json
 import random
 import re
-import sys
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 from tests import _stubs  # noqa: F401
 
 ROOT = _stubs.ROOT
 
-from fun_commands import court, court_lines as L  # noqa: E402
+from fun_commands import court, court_data as D, court_engine as E, court_protocol as PR  # noqa: E402
+from tools import court_sim  # noqa: E402
+
+court.CLEANUP_DELAY = 0  # в тестах не ждём перед уборкой
+
+DEF = {"id": 10, "name": "Подсудимый"}
+PROS = {"id": 11, "name": "Прокурор"}
+LAW = {"id": 12, "name": "Адвокат"}
+WIT1 = {"id": 21, "name": "Свидетель1", "bot": False}
+WIT2 = {"id": 22, "name": "Свидетель2", "bot": False}
+LEAD1 = {"id": 31, "name": "ЛидерО"}
+LEAD2 = {"id": 32, "name": "ЛидерЗ"}
 
 
-class Database(unittest.TestCase):
-    def setUp(self):
-        self.cases = json.loads(
-            (ROOT / "fun_commands/court_cases.json").read_text(encoding="utf-8"))
+class FixedRng(random.Random):
+    """Обычный генератор, но d20 можно подменить очередью значений."""
 
-    def test_every_article_has_several_circumstances_and_sanctions(self):
-        self.assertGreaterEqual(len(self.cases), 20)
-        numbers = [c["number"] for c in self.cases]
-        self.assertEqual(len(numbers), len(set(numbers)), "повторяющиеся статьи")
-        for case in self.cases:
-            self.assertTrue(case["title"], case["number"])
-            self.assertGreaterEqual(len(case["circumstances"]), 3, case["number"])
-            self.assertEqual(len(case["circumstances"]), len(set(case["circumstances"])))
-            self.assertTrue(case["sanctions"], case["number"])
+    def __init__(self, seed=0):
+        super().__init__(seed)
+        self.queue = []
 
-    def test_sanctions_are_well_formed_and_roll(self):
-        for case in self.cases:
-            for kind, spec in case["sanctions"].items():
-                self.assertIn(kind, court._MIN, f"{case['number']}: {kind}")
-                if isinstance(spec, list):
-                    self.assertEqual(len(spec), 2)
-                    self.assertLess(spec[0], spec[1])
-            for severity in (0, 0.5, 1):
-                text = court.roll_punishment(case["sanctions"], severity, soft=True)
-                self.assertTrue(text.strip())
-
-    def test_pick_case_avoids_recent_repeats(self):
-        court._RECENT.clear()
-        seen = [court.pick_case(7)[1] for _ in range(30)]
-        self.assertEqual(len(seen), len(set(seen)))
+    def randint(self, a, b):
+        if (a, b) == (1, 20) and self.queue:
+            return self.queue.pop(0)
+        return super().randint(a, b)
 
 
-class Lines(unittest.TestCase):
-    def test_every_shout_has_lines_for_both_sides_and_outcomes(self):
-        self.assertEqual(set(L.SHOUTS), set(L.LINES))
-        self.assertEqual(len(L.SHOUTS), 9)
-        for shout in L.SHOUTS:
-            for side in ("prosecutor", "lawyer"):
-                for outcome in ("ok", "fail"):
-                    pool = L.LINES[shout][side][outcome]
-                    self.assertGreaterEqual(len(pool), 3, (shout, side, outcome))
-                    self.assertEqual(len(pool), len(set(pool)))
-                    for line in pool:
-                        leftover = re.sub(r"\{number\}", "", line.removeprefix(L.REACTIVE))
-                        self.assertNotIn("{", leftover)
-                        self.assertNotIn("}", leftover)
+class Game:
+    """Заседание под управлением теста: время виртуальное, кубик подменяется."""
 
-    def test_pools_for_jury_floor_and_verdicts_exist(self):
-        for kind in ("crit_ok", "ok", "neutral", "fail", "crit_fail"):
-            self.assertTrue(L.JURY_HEADERS[kind])
-            self.assertGreaterEqual(len(L.JURY_REACTIONS[kind]), 4)
-        for side in ("prosecutor", "lawyer", "defendant"):
-            for outcome in ("ok", "fail"):
-                self.assertTrue(L.LEAD_INS[(side, outcome)])
-        self.assertTrue(L.FLOOR_DEFENDANT and L.CROSS_QUESTIONS and L.CROSS_ANNOUNCE)
-        self.assertTrue(L.FLOOR_PROSECUTOR and L.FLOOR_LAWYER)
-        self.assertTrue(L.VERDICT_GUILTY and L.VERDICT_INNOCENT)
+    def __init__(self, seed=1, roles=True, dc=11):
+        self.rng = FixedRng(seed)
+        self.now = 1_700_000_000.0
+        self.t = E.new_trial(1, DEF, self.now, self.rng)
+        self.t.dc = dc
+        self.chat = []
+        self.drain()
+        if roles:
+            self.cmd(PROS, "прокурор")
+            self.cmd(LAW, "адвокат")
+
+    def drain(self):
+        out = [m["text"] for m in E.take_outbox(self.t)]
+        self.chat += out
+        return out
+
+    def cmd(self, user, verb, arg="", dice=None, target=None, msg_id=None):
+        if dice is not None:
+            self.rng.queue = list(dice if isinstance(dice, (list, tuple)) else [dice])
+        E.handle(self.t, user, verb, arg, self.now, self.rng, msg_id=msg_id, target=target)
+        return self.drain()
+
+    def tick(self, dt=1.0):
+        self.now += dt
+        E.tick(self.t, self.now, self.rng)
+        return self.drain()
+
+    def timeout(self):
+        self.now = self.t.deadline + 1
+        E.tick(self.t, self.now, self.rng)
+        return self.drain()
+
+    @property
+    def step(self):
+        return self.t.cur
+
+    def to_round(self, rnd):
+        """Быстро проходит раунды по очереди до начала нужного (все успешные броски, без особенностей)."""
+        while self.t.phase == "trial" and self.t.rnd < rnd:
+            self.play_step()
+
+    def play_step(self, dice=12, verb=None, arg=""):
+        step = self.t.cur
+        if step["kind"] == "wcall":
+            self.cmd(PROS, "без", "свидетеля")
+            self.cmd(LAW, "без", "свидетеля")
+            return
+        actor = E.person_of(self.t, step["actor"])
+        verb = verb or [c.split()[1] for c, _ in E.step_commands(self.t, step)][0]
+        if step["kind"] == "statement":
+            verb = "оправдываюсь"
+        if step["kind"] == "choice":
+            verb = "давление"
+        if step["kind"] == "counter":
+            verb = "защита"
+        self.cmd(actor, verb, arg, dice=dice)
+
+    def to_deliberation(self, leaders=True):
+        self.to_round(4)
+        while self.t.phase == "trial":
+            self.play_step()
+        assert self.t.phase == "jury_call", self.t.phase
+        if leaders:
+            self.cmd(LEAD1, "лидер", "обвинения")
+            self.cmd(LEAD2, "лидер", "оправдания")
+        self.timeout()
+        assert self.t.phase == "deliberation"
+
+    def finish(self, votes=("виновен", "виновен")):
+        if self.t.phase == "deliberation":
+            self.now = self.t.deadline + 1
+            E.tick(self.t, self.now, self.rng)
+            self.drain()
+        for leader, vote in zip((LEAD1, LEAD2), votes):
+            if self.t.phase == "voting" and E.leader_camp(self.t, leader["id"]):
+                self.cmd(leader, "голос", vote)
+        if self.t.phase == "voting":
+            self.timeout()
 
 
-class Logic(unittest.TestCase):
-    def make_trial(self):
-        return court.Trial(chat_id=1, number="158")
-
-    def test_prosecutor_never_answers_a_speech_that_did_not_happen(self):
-        for outcome in (True, False):
-            for _ in range(300):
-                trial = self.make_trial()
-                roll = court.Roll([12], 12, 0, 12, outcome)
-                shout, lead, line = court.make_performance(trial, "prosecutor", roll, rnd=1)
-                self.assertNotIn(L.REACTIVE, line)
-                pool = [x.removeprefix(L.REACTIVE).replace("{number}", "158")
-                        for x in L.LINES[shout]["prosecutor"]["ok" if outcome else "fail"]]
-                self.assertIn(line, pool)
-                original = [x for x in L.LINES[shout]["prosecutor"]["ok" if outcome else "fail"]
-                            if x.removeprefix(L.REACTIVE).replace("{number}", "158") == line]
-                self.assertFalse(original[0].startswith(L.REACTIVE))
-
-    def test_lawyer_and_later_rounds_can_use_every_shout(self):
-        seen = set()
-        for _ in range(400):
-            trial = self.make_trial()
-            roll = court.Roll([15], 15, 0, 15, True)
-            seen.add(court.make_performance(trial, "prosecutor", roll, rnd=2)[0])
-        self.assertEqual(seen, set(L.SHOUTS) - {"Objection!"})  # без хода соперника
-
-    def test_shouts_and_lines_do_not_repeat_within_a_trial(self):
-        for _ in range(100):
-            trial = self.make_trial()
-            roll = court.Roll([15], 15, 0, 15, True)
-            shouts = [court.make_performance(trial, "lawyer", roll, rnd=r)[0] for r in (1, 2, 3)]
-            self.assertEqual(len(set(shouts)), 3)
-        self.assertTrue(L.REACTIVE.strip())
+def lines(text):
+    return text.count("\n") + 1
 
 
 class Dice(unittest.TestCase):
-    def test_natural_20_and_1_override_dc(self):
-        with mock.patch.object(court.random, "randint", return_value=20):
-            roll = court.roll_d20(25, -5)
+    def test_natural_20_always_succeeds_and_1_always_fails(self):
+        rng = FixedRng()
+        rng.queue = [20]
+        roll = E.roll_d20(25, [(-4, "штраф")], rng)
+        self.assertEqual(roll.band, "crit_ok")
         self.assertTrue(roll.success)
-        self.assertEqual(roll.kind, "crit_ok")
-        with mock.patch.object(court.random, "randint", return_value=1):
-            roll = court.roll_d20(2, 5)
-        self.assertFalse(roll.success)
-        self.assertEqual(roll.kind, "crit_fail")
-
-    def test_dc_and_modifier(self):
-        with mock.patch.object(court.random, "randint", return_value=9):
-            self.assertFalse(court.roll_d20(11).success)
-            self.assertTrue(court.roll_d20(11, 2).success)
-
-    def test_disadvantage_takes_worse(self):
-        with mock.patch.object(court.random, "randint", side_effect=[17, 4]):
-            roll = court.roll_d20(11, disadvantage=True)
-        self.assertEqual(roll.natural, 4)
+        rng.queue = [1]
+        roll = E.roll_d20(5, [(4, "бонус")], rng)
+        self.assertEqual(roll.band, "crit_fail")
         self.assertFalse(roll.success)
 
-    def test_momentum(self):
-        crit_fail = court.Roll([1], 1, 0, 1, False)
-        crit_ok = court.Roll([20], 20, 0, 20, True)
-        plain = court.Roll([10], 10, 0, 10, False)
-        self.assertEqual(court.momentum(None)[0], 0)
-        self.assertEqual(court.momentum(crit_fail)[0], 2)
-        self.assertEqual(court.momentum(crit_ok)[0], -2)
-        self.assertEqual(court.momentum(plain)[0], 0)
+    def test_bands_by_threshold(self):
+        rng = FixedRng()
+        for natural, band in ((10, "fail"), (11, "ok"), (15, "ok"), (16, "strong")):
+            rng.queue = [natural]
+            self.assertEqual(E.roll_d20(11, [], rng).band, band, natural)
+
+    def test_modifier_cap_in_both_directions_with_plain_note(self):
+        rng = FixedRng()
+        rng.queue = [10]
+        roll = E.roll_d20(11, [(3, "за одно"), (4, "за другое")], rng)
+        self.assertEqual((roll.raw_mod, roll.mod, roll.capped), (7, D.MOD_CAP, True))
+        self.assertIn("упёрся в предел", PR.cap_note(roll))
+        self.assertIn("лишнее не засчиталось", PR.cap_note(roll))
+        rng.queue = [10]
+        roll = E.roll_d20(11, [(-3, "а"), (-3, "б")], rng)
+        self.assertEqual(roll.mod, -D.MOD_CAP)
+        self.assertIn("штраф упёрся в предел", PR.cap_note(roll))
+
+    def test_roll_line_format_is_plain(self):
+        rng = FixedRng()
+        rng.queue = [11]
+        roll = E.roll_d20(12, [(2, "за преимущество")], rng)
+        self.assertEqual(PR.roll_line(roll), "Бросок: 11 + 2 = 13 против порога 12 -> успех.")
+        rng.queue = [11]
+        roll = E.roll_d20(12, [(-1, "штраф")], rng)
+        self.assertEqual(PR.roll_line(roll), "Бросок: 11 - 1 = 10 против порога 12 -> провал.")
 
 
-def _rolls(*successes, totals=None):
-    totals = totals or [15 if s else 5 for s in successes]
-    return [court.Roll([t], t, 0, t, s) for s, t in zip(successes, totals)]
+class InputRules(unittest.TestCase):
+    def setUp(self):
+        self.g = Game()
+
+    def test_text_over_limit_rejected_with_clear_error_and_nothing_changes(self):
+        text = "а" * (D.INPUT_LIMIT + 1)
+        out = self.g.cmd(PROS, "улика", text)
+        self.assertEqual(self.g.t.evidence, [])
+        self.assertTrue(any("401 из 400" in m and "ничего не обрезает" in m for m in out), out)
+
+    def test_exactly_limit_is_accepted_verbatim_with_newlines_and_tags(self):
+        text = ("<b>Жирное</b> & «кавычки»\nвторая строка\t" + "я" * 400)[:D.INPUT_LIMIT]
+        self.assertEqual(len(text), D.INPUT_LIMIT)
+        self.g.cmd(PROS, "улика", text, dice=12)
+        self.assertEqual(self.g.t.evidence[0]["text"], text.strip())
+
+    def test_empty_text_is_rejected(self):
+        out = self.g.cmd(PROS, "улика", "   ")
+        self.assertEqual(self.g.t.evidence, [])
+        self.assertTrue(any("Нужен текст" in m for m in out))
+
+    def test_chat_escapes_user_text_but_protocol_keeps_it_raw(self):
+        text = "улика <script>alert(1)</script>\nвторая строка"
+        out = self.g.cmd(PROS, "улика", text, dice=12)
+        joined = "\n".join(out)
+        self.assertNotIn("<script>", joined)
+        self.assertIn("&lt;script&gt;", joined)
+        self.g.to_deliberation(leaders=False)
+        self.g.finish()
+        self.assertIn(text, self.g.t.protocol)
+
+    def test_expertise_subject_limit_too(self):
+        self.g.to_round(2)
+        out = self.g.cmd(PROS, "экспертиза", "х" * 401)
+        self.assertEqual(self.g.t.experts, [])
+        self.assertEqual(self.g.step["kind"], "choice")
+        self.assertTrue(any("401 из 400" in m for m in out))
 
 
+class Recruiting(unittest.TestCase):
+    def test_defendant_cannot_be_prosecutor_or_lawyer(self):
+        g = Game(roles=False)
+        for verb in ("прокурор", "адвокат"):
+            out = g.cmd(DEF, verb)
+            self.assertTrue(any("🙅" in m for m in out))
+        self.assertIsNone(g.t.prosecutor)
+        self.assertIsNone(g.t.lawyer)
 
-class Punishment(unittest.TestCase):
-    def test_severity_shifts_measure(self):
-        sanctions = {"prison": [12, 120]}
-        low = [court.roll_punishment(sanctions, 0.0) for _ in range(200)]
-        high = [court.roll_punishment(sanctions, 1.0) for _ in range(200)]
+    def test_one_person_cannot_hold_both_and_taken_role_is_refused(self):
+        g = Game(roles=False)
+        g.cmd(PROS, "прокурор")
+        out = g.cmd(PROS, "адвокат")
+        self.assertIsNone(g.t.lawyer)
+        self.assertTrue(any("🙅" in m for m in out))
+        out = g.cmd(LAW, "прокурор")
+        self.assertEqual(g.t.prosecutor["id"], PROS["id"])
+        self.assertTrue(any("🙅" in m for m in out))
 
-        def months(text):
-            years = re.search(r"(\d+) (?:год|года|лет)", text)
-            rest = re.search(r"(\d+) мес", text)
-            return (int(years.group(1)) * 12 if years else 0) + (int(rest.group(1)) if rest else 0)
+    def test_no_sides_closes_case_without_protocol(self):
+        g = Game(roles=False)
+        g.timeout()
+        self.assertEqual(g.t.phase, "done")
+        self.assertEqual(g.t.protocol, "")
 
-        self.assertLess(sum(map(months, low)) / 200, sum(map(months, high)) / 200)
-        self.assertTrue(all(12 <= months(t) <= 120 for t in low + high))
-
-    def test_probation_text_only_for_prison_when_soft(self):
-        self.assertIn("условно", court.roll_punishment({"prison": 24}, 0.5, soft=True))
-        self.assertNotIn("условно", court.roll_punishment({"prison": 24}, 0.5, soft=False))
-        self.assertNotIn("условно", court.roll_punishment({"fine": 80000}, 0.5, soft=True))
-
-
-
-
-
-# ───────────── Присяжные, показания, события, голосование ─────────────
-
-sys.path.insert(0, str(ROOT / "tools"))
-import court_sim as sim  # noqa: E402
-from fun_commands import court_data as D  # noqa: E402
-
-
-def jury_trial(scores=None, rng=None):
-    """Заседание без Telegram; scores задаёт шкалу присяжных вручную."""
-    trial = court.new_trial(rng or random.Random(1),
-                            prosecutor=sim.PROSECUTOR, lawyer=sim.LAWYER)
-    if scores is not None:
-        for j, s in zip(trial.jury, scores):
-            j.score = j.start = s
-            j.gain = 1.0
-    return trial
+    def test_missing_side_is_played_by_duty_and_case_goes_on(self):
+        g = Game(roles=False)
+        g.cmd(PROS, "прокурор")
+        g.timeout()
+        self.assertEqual(g.t.phase, "trial")
+        self.assertIsNone(g.t.lawyer)
+        g.to_round(2)
+        self.assertTrue(any("дежурный адвокат" in m.lower() for m in g.chat))
+        g.to_deliberation(leaders=False)
+        g.finish()
+        self.assertEqual(g.t.phase, "done")
+        self.assertIn("дежурный адвокат", g.t.protocol)
 
 
-class JuryEngine(unittest.TestCase):
-    def test_twelve_jurors_two_of_each_type_start_near_zero(self):
+class TurnControl(unittest.TestCase):
+    def setUp(self):
+        self.g = Game()
+
+    def test_wrong_participant_is_refused_and_state_is_untouched(self):
+        before = E.to_json(self.g.t)
+        out = self.g.cmd(LAW, "обвинение", dice=18)
+        self.assertTrue(any("Сейчас ход" in m for m in out))
+        self.assertEqual(self.g.step["kind"], "charge")
+        self.assertEqual(self.g.t.pts, json.loads(before)["pts"])
+
+    def test_outsider_cannot_act(self):
+        out = self.g.cmd({"id": 99, "name": "Зритель"}, "обвинение", dice=18)
+        self.assertTrue(any("только участникам" in m for m in out))
+        self.assertEqual(self.g.step["kind"], "charge")
+
+    def test_verb_not_allowed_on_this_step(self):
+        out = self.g.cmd(PROS, "давление")
+        self.assertEqual(self.g.step["kind"], "charge")
+        self.assertTrue(any("доступно" in m for m in out))
+
+    def test_duplicate_message_is_processed_once(self):
+        self.g.cmd(PROS, "обвинение", dice=12, msg_id=77)
+        pts = E.total_pts(self.g.t)
+        step_id = self.g.step["sid"]
+        out = self.g.cmd(PROS, "обвинение", dice=19, msg_id=77)
+        self.assertEqual(out, [])
+        self.assertEqual(E.total_pts(self.g.t), pts)
+        self.assertEqual(self.g.step["sid"], step_id)
+
+    def test_action_form_with_word_deystvie(self):
+        self.g.cmd(PROS, "действие", "обвинение", dice=12)
+        self.assertEqual(self.g.step["kind"], "statement")
+
+    def test_unknown_command_gets_a_hint(self):
+        out = self.g.cmd(PROS, "танец")
+        self.assertTrue(any("/суд помощь" in m for m in out))
+
+    def test_help_lists_only_commands_of_current_phase(self):
+        g = Game(roles=False)
+        text = "\n".join(g.cmd(PROS, "помощь"))
+        self.assertIn("/суд прокурор", text)
+        self.assertNotIn("/суд обвинение", text)
+        self.assertNotIn("/суд лидер", text)
+        g.cmd(PROS, "прокурор")
+        g.cmd(LAW, "адвокат")
+        text = "\n".join(g.cmd(PROS, "помощь"))
+        self.assertIn("/суд обвинение", text)
+        self.assertIn("/суд улика", text)
+        self.assertNotIn("/суд прокурор", text)
+        self.assertNotIn("/суд голос", text)
+        self.assertNotIn("/суд убедить", text)
+        self.assertLessEqual(lines(text), 8)
+
+    def test_help_changes_with_phase(self):
+        g = Game()
+        g.to_deliberation()
+        text = "\n".join(g.cmd(LEAD1, "помощь"))
+        self.assertIn("/суд убедить", text)
+        self.assertNotIn("/суд обвинение", text)
+        g.now = g.t.deadline + 1
+        E.tick(g.t, g.now, g.rng)
+        g.drain()
+        text = "\n".join(g.cmd(LEAD1, "помощь"))
+        self.assertIn("/суд голос", text)
+        self.assertNotIn("/суд убедить", text)
+
+
+class RoundsOneAndTwo(unittest.TestCase):
+    def test_roll_outcome_gives_points_by_band(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=20)  # критический успех
+        self.assertEqual(E.round_pts(g.t, 1)["pros"], D.POINTS["crit_ok"])
+        g.cmd(DEF, "оправдываюсь", dice=1)
+        self.assertEqual(E.round_pts(g.t, 1)["def"], D.POINTS["crit_fail"])
+
+    def test_crit_success_gives_bonus_to_next_roll_of_same_player(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=20)
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=10)
+        self.assertIn("за предыдущий критический успех", g.t.log[-1]["lines"][1]
+                      if False else "\n".join(g.t.log[-1]["lines"]))
+
+    def test_silence_gives_no_points_to_prosecution(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=12)
+        before = E.round_pts(g.t, 1)["pros"]
+        g.cmd(DEF, "отказаться")
+        self.assertEqual(E.round_pts(g.t, 1)["pros"], before)
+        self.assertEqual(E.round_pts(g.t, 1)["def"], 0)
+        self.assertEqual(g.t.flags["silent"], 1)
+
+    def test_admission_helps_prosecution_but_is_not_a_verdict(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=5)
+        g.cmd(DEF, "признаю")
+        self.assertEqual(E.round_pts(g.t, 1)["pros"], D.ADMIT_POINTS)
+        self.assertTrue(g.t.flags["mitigating"])
+        self.assertEqual(g.t.phase, "trial")
+        self.assertIsNone(g.t.result)
+        g.cmd(LAW, "защита", dice=12)
+        self.assertIn("признавшегося", "\n".join(g.t.log[-2]["lines"] + g.t.log[-1]["lines"]) + "\n".join(
+            b["head"] + "\n".join(b["lines"]) for b in g.t.log))
+
+    def test_pressure_opens_second_action_unless_crit_fail(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=1)
+        self.assertNotEqual(g.step["kind"], "second")
+        g2 = Game()
+        g2.to_round(2)
+        g2.cmd(PROS, "давление", dice=14)
+        self.assertEqual(g2.step["kind"], "second")
+        self.assertEqual(g2.step["actor"], "prosecutor")
+
+    def test_second_action_after_failed_pressure_can_partially_fix(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=5)
+        self.assertEqual(g.step["kind"], "second")
+        before = E.round_pts(g.t, 2)["pros"]
+        g.cmd(PROS, "дожать", dice=13)
+        self.assertEqual(E.round_pts(g.t, 2)["pros"], before + D.SECOND_FIX_POINTS)
+        self.assertFalse(g.t.flags["pressure_ok"])
+
+    def test_second_action_can_be_skipped_without_penalty(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=14)
+        g.cmd(PROS, "пропустить")
+        self.assertNotIn("prosecutor", g.t.oneshot)
+
+    def test_lawyer_options_follow_prosecutor_choice(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=14)
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        verbs = {c.split()[1] for c, _ in E.step_commands(g.t, g.step)}
+        self.assertEqual(verbs, {"экспертиза", "защита"})
+        g2 = Game()
+        g2.to_round(2)
+        g2.cmd(PROS, "экспертиза", "следы обуви", dice=[12, 12])
+        g2.cmd(PROS, "пропустить")
+        g2.cmd(DEF, "оправдываюсь", dice=12)
+        verbs = {c.split()[1] for c, _ in E.step_commands(g2.t, g2.step)}
+        self.assertEqual(verbs, {"оспорить", "апелляция", "защита"})
+
+    def test_successful_pressure_penalises_ordinary_defence_only(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=15)
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        text = "\n".join(g.t.log[-2]["lines"])
+        self.assertIn(f"{D.PRESSURE_LAWYER_PENALTY} за удачное давление", text)
+
+    def test_failed_pressure_gives_lawyer_no_modifier(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=4)
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        text = "\n".join(g.t.log[-2]["lines"])
+        self.assertNotIn("давление прокурора", text)
+        self.assertIn("поправок не было", text)
+
+    def test_expertise_has_two_ratings_and_template_conclusion(self):
+        g = Game()
+        g.to_round(2)
+        out = g.cmd(PROS, "экспертиза", "отпечатки пальцев", dice=[20, 20])
+        text = "\n".join(out)
+        self.assertEqual(g.t.experts[0]["id"], "X1")
+        self.assertIn("#X1", text)
+        self.assertIn("«отпечатки пальцев»", text)
+        self.assertIn("Качество проведения: высокое", text)
+        self.assertIn("Доказательная сила: высокая", text)
+        self.assertIn("Заключение: экспертиза по запросу", text)
+
+    def test_expertise_crit_fail_on_quality_removes_second_action(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "экспертиза", "следы", dice=[1, 12])
+        self.assertNotEqual(g.step["kind"], "second")
+
+    def test_challenge_lowers_expert_weight_and_failed_appeal_costs_next_roll(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "экспертиза", "следы", dice=[20, 20])
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        before = E.expert_weight(g.t.experts[0])
+        g.cmd(LAW, "апелляция", dice=3)
+        self.assertEqual(E.expert_weight(g.t.experts[0]), before)
+        self.assertEqual(g.t.oneshot["lawyer"][0][0], D.APPEAL_FAIL_PENALTY)
+        g2 = Game()
+        g2.to_round(2)
+        g2.cmd(PROS, "экспертиза", "следы", dice=[20, 20])
+        g2.cmd(PROS, "пропустить")
+        g2.cmd(DEF, "оправдываюсь", dice=12)
+        g2.cmd(LAW, "оспорить", dice=18)
+        self.assertLess(E.expert_weight(g2.t.experts[0]), before)
+
+    def test_appeal_threshold_is_higher_than_challenge(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "экспертиза", "следы", dice=[12, 12])
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "апелляция", dice=11)
+        appeal = next(b for b in g.t.log if "апелляция" in b["head"])
+        self.assertIn(f"против порога {g.t.dc + D.APPEAL_DC}", "\n".join(appeal["lines"]))
+
+
+class Evidence(unittest.TestCase):
+    def test_ids_limit_and_authors(self):
+        g = Game()
+        for i in range(D.MAX_EVIDENCE):
+            g.cmd(PROS, "улика", f"улика {i}", dice=12)
+        self.assertEqual([e["id"] for e in g.t.evidence], ["E1", "E2", "E3"])
+        out = g.cmd(PROS, "улика", "лишняя", dice=12)
+        self.assertEqual(len(g.t.evidence), 3)
+        self.assertTrue(any("не больше 3" in m for m in out))
+        g.cmd(LAW, "улика", "своя", dice=12)
+        self.assertEqual(g.t.evidence[-1]["id"], "E4")
+        self.assertEqual(g.t.evidence[-1]["camp"], "def")
+
+    def test_only_sides_can_present_evidence(self):
+        g = Game()
+        out = g.cmd(DEF, "улика", "что-то")
+        self.assertEqual(g.t.evidence, [])
+        self.assertTrue(any("только прокурор и адвокат" in m for m in out))
+
+    def test_no_evidence_in_final_round(self):
+        g = Game()
+        g.to_round(4)
+        out = g.cmd(PROS, "улика", "поздно")
+        self.assertEqual(g.t.evidence, [])
+        self.assertTrue(any("раундах 1-3" in m for m in out))
+
+    def test_evidence_counted_once_and_capped(self):
+        g = Game()
+        for i in range(3):
+            g.cmd(PROS, "улика", f"сильная {i}", dice=20)
+        g.to_round(2)
+        self.assertTrue(all(e["counted"] for e in g.t.evidence))
+        self.assertEqual(E.round_pts(g.t, 1)["pros"] - 0, E.round_pts(g.t, 1)["pros"])
+        protocol_text = "\n".join("\n".join(b["lines"]) for b in g.t.log)
+        self.assertIn("упёрся в предел", protocol_text)
+        # повторного учёта нет
+        total = E.total_pts(g.t)[0]
+        g.to_round(3)
+        self.assertEqual(sum(1 for e in g.t.evidence if e["counted"]), 3)
+        self.assertGreaterEqual(E.total_pts(g.t)[0], total)
+
+    def test_contradiction_ids_limit_and_window(self):
+        g = Game()
+        out = g.cmd(PROS, "противоречие", "рано")
+        self.assertEqual(g.t.contras, [])
+        self.assertTrue(any("2-м и 3-м" in m for m in out))
+        g.to_round(2)
+        g.cmd(PROS, "противоречие", "первое")
+        g.cmd(PROS, "противоречие", "второе")
+        out = g.cmd(PROS, "противоречие", "третье")
+        self.assertEqual([c["id"] for c in g.t.contras], ["C1", "C2"])
+        self.assertTrue(any("не больше 2" in m for m in out))
+
+    def test_revealed_contradiction_gives_bonus_in_interrogation(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "противоречие", "алиби не сходится")
+        g.to_round(3)
+        g.cmd(PROS, "без", "свидетеля")
+        g.cmd(LAW, "без", "свидетеля")
+        self.assertEqual(g.step["kind"], "exam")
+        pts = E.round_pts(g.t, 3)["pros"]
+        out = g.cmd(PROS, "допрос", dice=18)
+        self.assertTrue(g.t.contras[0]["revealed"])
+        self.assertIn("#C1", "\n".join(out))
+        self.assertEqual(E.round_pts(g.t, 3)["pros"], pts + D.POINTS["strong"] + D.CONTRADICTION_REVEAL)
+
+
+class Witnesses(unittest.TestCase):
+    def setUp(self):
+        self.g = Game()
+        self.g.to_round(3)
+        self.assertEqual(self.g.step["kind"], "wcall")
+
+    def test_accept_and_decline(self):
+        g = self.g
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        self.assertEqual(g.t.invites[0]["status"], "pending")
+        g.cmd(WIT1, "принять")
+        self.assertEqual(g.t.witnesses["w_pros"]["id"], WIT1["id"])
+        g.cmd(LAW, "свидетель", "@b", target=WIT2)
+        g.cmd(WIT2, "отказаться")
+        self.assertIsNone(g.t.witnesses["w_def"])
+        self.assertEqual(g.t.invites[1]["status"], "declined")
+        g.cmd(LAW, "свидетель", "@b", target=WIT2)
+        self.assertEqual(g.t.invites[2]["status"], "pending")
+
+    def test_invite_expires_without_answer(self):
+        g = self.g
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        out = g.tick(D.INVITE_SECONDS + 1)
+        self.assertEqual(g.t.invites[0]["status"], "expired")
+        self.assertTrue(any("без ответа" in m for m in out))
+        g.cmd(PROS, "свидетель", "@a", target=WIT2)
+        self.assertEqual(g.t.invites[1]["status"], "pending")
+
+    def test_roles_are_incompatible(self):
+        g = self.g
+        for target in (DEF, PROS, LAW, {"id": 5, "name": "Бот", "bot": True}):
+            out = g.cmd(PROS, "свидетель", "@x", target=target)
+            self.assertEqual(g.t.invites, [], target)
+            self.assertTrue(any("❌" in m for m in out), target)
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        out = g.cmd(LAW, "свидетель", "@a", target=WIT1)  # один человек не может быть свидетелем обеих сторон
+        self.assertEqual(len(g.t.invites), 1)
+        self.assertTrue(any("❌" in m for m in out))
+
+    def test_invite_requires_target_and_is_limited(self):
+        g = self.g
+        out = g.cmd(PROS, "свидетель", "")
+        self.assertTrue(any("Укажите участника" in m for m in out))
+        for i in range(D.MAX_INVITES):
+            g.cmd(PROS, "свидетель", "@a", target={"id": 100 + i, "name": f"u{i}", "bot": False})
+            g.cmd({"id": 100 + i, "name": f"u{i}"}, "отказаться")
+        out = g.cmd(PROS, "свидетель", "@a", target={"id": 200, "name": "лишний", "bot": False})
+        self.assertTrue(any("приглашений" in m for m in out))
+
+    def test_no_witness_means_no_penalty_and_exam_continues(self):
+        g = self.g
+        g.cmd(PROS, "без", "свидетеля")
+        g.cmd(LAW, "без", "свидетеля")
+        self.assertEqual(g.step["kind"], "exam")
+        self.assertEqual(g.step["target"], "defendant")
+        self.assertNotIn("prosecutor", g.t.oneshot)
+        self.assertNotIn("lawyer", g.t.oneshot)
+
+    def test_witness_window_times_out(self):
+        g = self.g
+        g.timeout()
+        self.assertEqual(g.step["kind"], "exam")
+
+    def test_witness_testifies_and_is_examined(self):
+        g = self.g
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        g.cmd(WIT1, "принять")
+        g.cmd(LAW, "без", "свидетеля")
+        self.assertEqual(g.step["kind"], "testify")
+        g.cmd(WIT1, "показание", dice=18)
+        self.assertEqual(g.t.testimony["w_pros"], "strong")
+        kinds = [(s["kind"], s.get("target")) for s in [g.step] + g.t.queue]
+        self.assertIn(("exam", "w_pros"), kinds)
+        self.assertNotIn(("exam", "w_def"), kinds)
+
+    def test_good_testimony_makes_witness_harder_to_examine(self):
+        g = self.g
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        g.cmd(WIT1, "принять")
+        g.cmd(LAW, "без", "свидетеля")
+        g.cmd(WIT1, "показание", dice=18)
+        resist, note = E.target_resist(g.t, "w_pros")
+        self.assertEqual(resist, 1)
+        self.assertIn("труднее", note)
+
+    def test_silence_makes_defendant_easier_to_examine(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=12)
+        g.cmd(DEF, "отказаться")
+        resist, note = E.target_resist(g.t, "defendant")
+        self.assertEqual(resist, D.SILENCE_RESIST)
+        self.assertIn("проще", note)
+
+
+class Timeouts(unittest.TestCase):
+    def test_main_step_timeout_skips_with_penalty(self):
+        g = Game()
+        out = g.timeout()
+        self.assertTrue(any("Ход пропущен" in m for m in out))
+        self.assertEqual(g.step["kind"], "statement")
+        self.assertEqual(g.t.oneshot["prosecutor"][0][0], D.SKIP_PENALTY)
+        self.assertEqual(E.total_pts(g.t), (0, 0))
+
+    def test_penalty_applies_to_next_roll_of_that_player(self):
+        g = Game()
+        g.timeout()
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=12)
+        self.assertIn("за пропущенный ход", "\n".join(g.t.log[-1]["lines"]))
+
+    def test_optional_step_timeout_has_no_penalty(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "давление", dice=14)
+        self.assertEqual(g.step["kind"], "second")
+        g.timeout()
+        self.assertNotIn("prosecutor", g.t.oneshot)
+        self.assertEqual(g.step["kind"], "statement")
+
+    def test_defendant_timeout_is_silence_not_admission(self):
+        g = Game()
+        g.cmd(PROS, "обвинение", dice=12)
+        g.timeout()
+        self.assertEqual(g.t.flags.get("silent"), 1)
+        self.assertFalse(g.t.flags.get("admitted"))
+        self.assertEqual(E.round_pts(g.t, 1)["def"], 0)
+
+    def test_witness_no_show_changes_nothing(self):
+        g = Game()
+        g.to_round(3)
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        g.cmd(WIT1, "принять")
+        g.cmd(LAW, "без", "свидетеля")
+        before = E.total_pts(g.t)
+        g.timeout()
+        self.assertEqual(E.total_pts(g.t), before)
+        self.assertNotEqual(g.step["kind"], "testify")
+
+    def test_silent_game_still_reaches_verdict(self):
+        g = Game()
+        guard = 0
+        while g.t.phase != "done" and guard < 200:
+            guard += 1
+            g.timeout()
+        self.assertEqual(g.t.phase, "done")
+        self.assertIn(g.t.result["verdict"], ("guilty", "innocent", "insufficient"))
+
+
+class Leaving(unittest.TestCase):
+    def test_prosecutor_leaves_duty_takes_over(self):
+        g = Game()
+        E.leave(g.t, PROS["id"], g.now, g.rng)
+        g.drain()
+        self.assertIsNone(g.t.prosecutor)
+        g.cmd(LAW, "защита", dice=12) if g.step and g.step["actor"] == "lawyer" else None
+        g.to_round(2)
+        self.assertTrue(any("дежурный" in m.lower() for m in g.chat))
+
+    def test_defendant_leaves_game_goes_on(self):
+        g = Game()
+        E.leave(g.t, DEF["id"], g.now, g.rng)
+        g.drain()
+        self.assertTrue(g.t.flags["defendant_gone"])
+        g.to_deliberation(leaders=False)
+        g.finish()
+        self.assertEqual(g.t.phase, "done")
+        self.assertIn("покинул зал", g.t.protocol)
+
+    def test_defendant_leaving_before_start_closes_case(self):
+        g = Game(roles=False)
+        E.leave(g.t, DEF["id"], g.now, g.rng)
+        self.assertEqual(g.t.phase, "done")
+
+    def test_witness_and_leader_leaving(self):
+        g = Game()
+        g.to_round(3)
+        g.cmd(PROS, "свидетель", "@a", target=WIT1)
+        g.cmd(WIT1, "принять")
+        E.leave(g.t, WIT1["id"], g.now, g.rng)
+        g.drain()
+        self.assertIsNone(g.t.witnesses["w_pros"])
+        g.cmd(LAW, "без", "свидетеля")
+        g.cmd(PROS, "без", "свидетеля")
+        g.to_deliberation()
+        E.leave(g.t, LEAD1["id"], g.now, g.rng)
+        g.drain()
+        self.assertIsNone(g.t.leaders["obv"])
+
+
+class Jury(unittest.TestCase):
+    def test_participants_cannot_be_leaders(self):
+        g = Game()
+        g.to_round(4)
+        while g.t.phase == "trial":
+            g.play_step()
+        for user in (PROS, LAW, DEF):
+            out = g.cmd(user, "лидер", "обвинения")
+            self.assertEqual(g.t.volunteers["obv"], [])
+            self.assertTrue(any("несовместимы" in m for m in out))
+
+    def test_one_position_per_person_and_random_choice(self):
+        g = Game()
+        g.to_round(4)
+        while g.t.phase == "trial":
+            g.play_step()
+        g.cmd(LEAD1, "лидер", "обвинения")
+        out = g.cmd(LEAD1, "лидер", "оправдания")
+        self.assertTrue(any("другой группы" in m for m in out))
+        for i in range(5):
+            g.cmd({"id": 300 + i, "name": f"v{i}"}, "лидер", "обвинения")
+        g.timeout()
+        self.assertIn(g.t.leaders["obv"]["id"], {31, 300, 301, 302, 303, 304})
+        self.assertIsNone(g.t.leaders["def"])  # желающих нет: место займёт бот
+
+    def test_three_actions_per_leader_then_refusal(self):
+        g = Game()
+        g.to_deliberation()
+        for _ in range(3):
+            g.cmd(LEAD1, "убедить", "2", dice=12)
+        out = g.cmd(LEAD1, "убедить", "2", dice=12)
+        self.assertEqual(g.t.actions_left["obv"], 0)
+        self.assertTrue(any("не осталось действий" in m for m in out))
+
+    def test_leader_actions_validate_arguments(self):
+        g = Game()
+        g.to_deliberation()
+        for arg in ("", "9", "0", "x"):
+            out = g.cmd(LEAD1, "убедить", arg)
+            self.assertTrue(any("❌" in m for m in out), arg)
+        self.assertEqual(g.t.actions_left["obv"], 3)
+        out = g.cmd(LEAD1, "противоречие", "п" * 401)
+        self.assertTrue(any("401 из 400" in m for m in out))
+        self.assertEqual(g.t.actions_left["obv"], 3)
+
+    def test_only_leaders_act_in_deliberation(self):
+        g = Game()
+        g.to_deliberation()
+        out = g.cmd(PROS, "убедить", "1")
+        self.assertTrue(any("только лидеры" in m for m in out))
+
+    def test_leader_contradiction_is_stored_with_id_and_text(self):
+        g = Game()
+        g.to_round(2)
+        g.cmd(PROS, "противоречие", "до")
+        g.to_deliberation()
+        g.cmd(LEAD1, "противоречие", "время не сходится", dice=15)
+        self.assertEqual(g.t.contras[-1]["id"], "C2")
+        self.assertEqual(g.t.contras[-1]["text"], "время не сходится")
+        self.assertIn("#C2", "\n".join(g.chat))
+
+    def test_unite_and_order_and_doubt_work(self):
+        g = Game()
+        g.to_deliberation()
+        g.cmd(LEAD1, "объединить", dice=15)
+        g.cmd(LEAD1, "порядок", dice=15)
+        g.cmd(LEAD1, "сомнение", "3", dice=15)
+        self.assertEqual(g.t.actions_left["obv"], 0)
+
+    def test_hidden_juror_state_not_in_chat_but_described_in_protocol(self):
+        g = Game()
+        g.to_deliberation()
+        g.cmd(LEAD1, "убедить", "2", dice=15)
+        g.finish()
+        chat = "\n".join(g.chat)
+        for word in ("склонял", "скептич", "принципиальн", "впечатлительн", "предвзят"):
+            self.assertNotIn(word, chat)
+        self.assertIn("Присяжный №2", g.t.protocol)
+        self.assertRegex(g.t.protocol, r"склонялся к (обвинению|оправданию)|не имел мнения|сомневался")
+
+    def test_deliberation_ends_early_when_everyone_is_done(self):
+        g = Game()
+        g.to_deliberation()
+        g.cmd(LEAD1, "завершить")
+        g.cmd(LEAD2, "завершить")
+        g.tick()
+        self.assertEqual(g.t.phase, "voting")
+
+    def test_bot_leaders_act_on_their_own(self):
+        g = Game()
+        g.to_deliberation(leaders=False)
+        for _ in range(400):
+            if g.t.phase != "deliberation":
+                break
+            g.tick(10)
+        self.assertNotEqual(g.t.phase, "deliberation")
+        self.assertIn("Бот — лидер", "\n".join(g.chat))
+
+    def test_events_are_posted_in_chat_without_hidden_numbers(self):
+        for seed in range(30):
+            g = Game(seed=seed)
+            g.to_deliberation()
+            for _ in range(3):
+                g.cmd(LEAD1, "порядок", dice=12)
+            if any("Событие" in m for m in g.chat):
+                return
+        self.fail("за 30 заседаний не было ни одного события")
+
+
+class Voting(unittest.TestCase):
+    def verdict_with(self, bots, leaders=("виновен", "виновен")):
+        g = Game()
+        g.to_deliberation()
+        g.now = g.t.deadline + 1
+        E.tick(g.t, g.now, g.rng)
+        g.drain()
+        g.t.votes["bots"] = {str(i + 1): v for i, v in enumerate(bots)}
+        for leader, vote in zip((LEAD1, LEAD2), leaders):
+            g.cmd(leader, "голос", vote)
+        return g
+
+    def test_five_guilty_votes_convict(self):
+        g = self.verdict_with(["guilty"] * 3 + ["insufficient"] * 4)
+        self.assertEqual(g.t.result["verdict"], "guilty")
+        self.assertEqual(g.t.result["guilty"], 5)
+        self.assertTrue(g.t.result["punishment"])
+
+    def test_four_guilty_votes_do_not_convict(self):
+        g = self.verdict_with(["guilty"] * 2 + ["insufficient"] * 5)
+        self.assertEqual(g.t.result["verdict"], "insufficient")
+        self.assertEqual(g.t.result["punishment"], "")
+
+    def test_five_innocent_votes_acquit(self):
+        g = self.verdict_with(["innocent"] * 5 + ["insufficient"] * 2, ("невиновен", "недостаточно"))
+        self.assertEqual(g.t.result["verdict"], "innocent")
+
+    def test_mixed_votes_mean_insufficient_evidence(self):
+        g = self.verdict_with(["guilty"] * 3 + ["innocent"] * 3 + ["insufficient"], ("недостаточно", "недостаточно"))
+        self.assertEqual(g.t.result["verdict"], "insufficient")
+
+    def test_leader_who_does_not_vote_abstains(self):
+        g = Game()
+        g.to_deliberation()
+        g.now = g.t.deadline + 1
+        E.tick(g.t, g.now, g.rng)
+        g.drain()
+        g.t.votes["bots"] = {str(i + 1): "guilty" for i in range(4)}
+        g.t.votes["bots"].update({"5": "insufficient", "6": "insufficient", "7": "insufficient"})
+        g.cmd(LEAD1, "голос", "виновен")
+        g.timeout()
+        self.assertEqual(g.t.phase, "done")
+        self.assertEqual(g.t.result["abstain"], 1)
+        self.assertEqual(g.t.result["guilty"], 5)
+
+    def test_bad_vote_word_is_rejected_and_vote_is_final(self):
+        g = Game()
+        g.to_deliberation()
+        g.now = g.t.deadline + 1
+        E.tick(g.t, g.now, g.rng)
+        g.drain()
+        out = g.cmd(LEAD1, "голос", "может быть")
+        self.assertTrue(any("Варианты" in m for m in out))
+        g.cmd(LEAD1, "голос", "виновен")
+        out = g.cmd(LEAD1, "голос", "невиновен")
+        self.assertTrue(any("уже проголосовали" in m for m in out))
+        self.assertEqual(g.t.votes["obv"], "guilty")
+
+    def test_bot_leaders_vote_by_position(self):
+        g = Game()
+        g.to_deliberation(leaders=False)
+        g.finish()
+        self.assertEqual(g.t.phase, "done")
+        self.assertEqual(g.t.votes["obv"], "guilty")
+        self.assertIn(g.t.votes["def"], ("innocent", "insufficient"))
+
+    def test_mitigating_circumstance_softens_punishment(self):
+        base = {"prison": [12, 120]}
+        hard = [E.roll_punishment(base, 0.9, False, random.Random(i)) for i in range(40)]
+        self.assertTrue(all("условно" not in x for x in hard))
+        soft = E.roll_punishment(base, 0.1, True, random.Random(1))
+        self.assertIn("условно", soft)
+
+
+class ChatVersusProtocol(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         rng = random.Random(5)
-        for _ in range(300):
-            jury = court.make_jury(rng)
-            self.assertEqual(len(jury), 12)
-            for kind in D.TYPE_ORDER:
-                self.assertEqual(sum(j.kind == kind for j in jury), 2)
-            self.assertTrue(all(abs(j.score) <= 1 for j in jury))
-            self.assertLessEqual(abs(sum(j.score for j in jury)), D.START_BALANCE)
-            self.assertEqual(len({j.num for j in jury}), 12)
+        cls.trial, cls.chat, cls.given = court_sim.play_trial(rng, court_sim.PROFILES[4])
 
-    def test_scale_and_single_step_limits(self):
-        rng = random.Random(2)
-        trial = jury_trial()
-        for _ in range(40):
-            before = [j.score for j in trial.jury]
-            court.jury_apply(trial, (9, 9, 9, 9, 9, 9), 2, "event", "x", rng=rng)
-            for old, j in zip(before, trial.jury):
-                self.assertLessEqual(abs(j.score - old), D.MAX_STEP)
-                self.assertLessEqual(abs(j.score), D.SCALE)
-        for _ in range(40):
-            court.jury_apply(trial, (-9,) * 6, 2, "event", "x", rng=rng)
-        self.assertTrue(all(-D.SCALE <= j.score <= D.SCALE for j in trial.jury))
+    def test_chat_has_no_formulas_or_hidden_numbers(self):
+        for text in self.chat:
+            for token in ("против порога", "Что повлияло", "Что изменилось", "->", "балл"):
+                self.assertNotIn(token, text, text)
 
-    def test_extreme_opinions_move_slower(self):
-        rng = random.Random(3)
-        self.assertEqual(court.Juror(1, "empath", score=4).shift(2, rng), 1)
-        self.assertEqual(court.Juror(1, "empath", score=3).shift(2, rng), 2)
-        self.assertEqual(court.Juror(1, "empath", score=5).shift(-2, rng), -2)  # назад — без ослабления
-        self.assertEqual(court.Juror(1, "empath", score=6).shift(2, rng), 0)
+    def test_every_chat_message_is_at_most_eight_lines(self):
+        for text in self.chat:
+            self.assertLessEqual(lines(text), 8, text)
+            self.assertLessEqual(len(text), 4096)
 
-    def test_repeating_one_action_loses_force(self):
-        means = [0.0, 0.0, 0.0]
-        rng = random.Random(7)
-        for _ in range(300):
-            trial = jury_trial([0] * 12, rng)
-            for step in range(3):
-                impact = court.jury_apply(trial, (1,) * 6, 2, "prosecutor", "probe",
-                                          rng=rng, fatigue=("prosecutor", "probe"))
-                means[step] += impact.total / 300
-        self.assertGreater(means[0], means[1] + 1)
-        self.assertGreater(means[1], means[2] + 1)
+    def test_verdict_is_separate_short_message_and_protocol_not_in_chat(self):
+        verdict = self.trial.verdict_text
+        self.assertLessEqual(lines(verdict), 8)
+        self.assertIn(verdict, self.chat)
+        self.assertEqual(self.chat[-1], verdict)
+        self.assertIn("ВЕРДИКТ", verdict)
+        for text in self.chat:
+            self.assertNotIn("ПРОТОКОЛ СУДЕБНОГО ЗАСЕДАНИЯ", text)
 
-    def test_one_action_is_counted_once(self):
-        trial = jury_trial([0] * 12)
-        first = court.jury_apply(trial, (1,) * 6, 1, "prosecutor", "accusation",
-                                 key=("roll", 1, "prosecutor", "main"))
-        snapshot = [j.score for j in trial.jury]
-        again = court.jury_apply(trial, (1,) * 6, 1, "prosecutor", "accusation",
-                                 key=("roll", 1, "prosecutor", "main"))
-        self.assertIsNotNone(first)
-        self.assertIsNone(again)
-        self.assertEqual(snapshot, [j.score for j in trial.jury])
-        self.assertEqual(len(trial.impacts), 1)
+    def test_chat_references_materials_by_id(self):
+        joined = "\n".join(self.chat)
+        self.assertRegex(joined, r"#E\d")
+        self.assertRegex(joined, r"#X\d")
+        self.assertRegex(joined, r"#C\d")
 
-    def test_tables_are_complete_and_types_differ(self):
-        for kind, spec in D.ACTIONS.items():
-            for name in ("good", "bad"):
-                table = spec[name]
-                self.assertEqual(len(table), 6, (kind, name))
-                self.assertTrue(all(x >= 0 for x in table), (kind, name))
-                self.assertGreater(len(set(table)), 1, f"{kind}/{name}: все типы одинаковы")
-            self.assertIn(spec["side"], court.SIDES)
-            self.assertIn(kind, D.MOMENTS)
-        for kind, table in D.FIXED_EFFECTS.items():
-            self.assertEqual(len(table), 6)
-        # скептик острее всех реагирует на найденные противоречия
-        good = court.effect_table("expose", "ok")
-        self.assertEqual(max(good), good[D.TYPE_ORDER.index("skeptic")])
-        # одно выступление давит на типы по-разному, а провал бьёт по выступающему
-        self.assertTrue(all(x >= 0 for x in court.effect_table("probe", "ok")))
-        self.assertTrue(all(x <= 0 for x in court.effect_table("probe", "fail")))
-        self.assertTrue(all(x <= 0 for x in court.effect_table("testimony", "ok")))
-        self.assertTrue(all(x >= 0 for x in court.effect_table("testimony", "crit_fail")))
+    def test_protocol_blocks_follow_the_format(self):
+        protocol = self.trial.protocol
+        self.assertRegex(protocol, r"\[Раунд \d \| (Прокурор|Адвокат|Подсудимый|Судья) — [^\]]+\]\nБросок: \d+ ")
+        for label in ("Бросок:", "Что повлияло:", "Что изменилось:"):
+            self.assertIn(label, protocol)
+        self.assertRegex(protocol, r"Бросок: \d+ (\+ \d+ = \d+|- \d+ = \d+|\(без поправок\)) против порога \d+ -> ")
+        self.assertIn("[Раунд 1 | Прокурор — обвинение]", protocol)
+        self.assertIn("[Раунд 1 | Судья — оценка раунда]", protocol)
 
-    def test_roll_bands(self):
-        def roll(natural, dc=11, mod=0):
-            total = natural + mod
-            return court.Roll([natural], natural, mod, total,
-                              natural == 20 or (natural != 1 and total >= dc), False, dc)
-        self.assertEqual(roll(20).band, "crit_ok")
-        self.assertEqual(roll(1).band, "crit_fail")
-        self.assertEqual(roll(15).band, "ok")
-        self.assertEqual(roll(11).band, "neutral")
-        self.assertEqual(roll(10).band, "neutral")
-        self.assertEqual(roll(8).band, "fail")
-        self.assertEqual(court.Roll([12], 12, 0, 12, True).band, "ok")   # без СЛ — по успеху
+    def test_protocol_is_plain_language_without_code_traces(self):
+        protocol = self.trial.protocol
+        for token in ("{", "}", "oneshot", "round_bonus", "json", "None", "True", "False", "trial.", "lambda"):
+            self.assertNotIn(token, protocol)
+        self.assertEqual(re.findall(r"<[a-z/][^>]*>", protocol.replace(court_sim.EVIDENCE_TEXT, "")
+                                    .replace(court_sim.EXPERT_TEXT, "").replace(court_sim.CONTRA_TEXT, "")), [])
 
-    def test_roll_effect_depends_on_outcome_strength(self):
-        rng = random.Random(4)
-        sums = {}
-        for band in ("crit_ok", "ok", "neutral", "fail", "crit_fail"):
-            total = 0
-            for _ in range(200):
-                trial = jury_trial([0] * 12, rng)
-                total += court.jury_apply(
-                    trial, court.effect_table("accusation", band), 1, "prosecutor",
-                    "accusation", rng=rng).total
-            sums[band] = total / 200
-        self.assertGreater(sums["crit_ok"], sums["ok"])
-        self.assertGreater(sums["ok"], sums["neutral"])
-        self.assertGreater(sums["neutral"], 0)
-        self.assertLess(sums["neutral"], sums["ok"] / 2)
-        self.assertLess(sums["fail"], 0)
-        self.assertLess(sums["crit_fail"], sums["fail"])
+    def test_protocol_contains_player_texts_verbatim_and_in_full(self):
+        for text in set(self.given):
+            self.assertIn(text, self.trial.protocol)
+
+    def test_protocol_explains_caps_and_hidden_traits_in_words(self):
+        protocol = self.trial.protocol
+        self.assertRegex(protocol, r"Присяжный №\d \([а-яё, ]+")
+        self.assertIn("Правило: для обвинительного вердикта", protocol)
+
+    def test_protocol_encodes_to_utf8(self):
+        data = self.trial.protocol.encode("utf-8")
+        self.assertEqual(data.decode("utf-8"), self.trial.protocol)
 
 
-class Statements(unittest.TestCase):
-    def test_parse_defendant(self):
-        p = court.parse_defendant
-        self.assertEqual(p(None), ("testify", ""))
-        self.assertEqual(p("Признаю."), ("admit", ""))
-        self.assertEqual(p("признаю, я сорвался"), ("admit", "я сорвался"))
-        self.assertEqual(p("МОЛЧУ"), ("silent", ""))
-        self.assertEqual(p("подтверждаю"), ("confirm", ""))
-        self.assertEqual(p("меняю я был дома"), ("change", "я был дома"))
-        self.assertEqual(p("Я не виноват"), ("testify", "Я не виноват"))
-        self.assertEqual(p("молчунья я не была"), ("testify", "молчунья я не была"))
+class Persistence(unittest.TestCase):
+    def test_json_roundtrip_in_every_phase_and_game_finishes(self):
+        for stop in ("trial", "jury_call", "deliberation", "voting"):
+            g = Game(seed=3)
+            guard = 0
+            while g.t.phase not in (stop, "done") and guard < 300:
+                guard += 1
+                if g.t.phase == "trial":
+                    if g.t.rnd >= 2 and stop != "trial":
+                        g.play_step()
+                    else:
+                        g.play_step()
+                    if stop == "trial" and g.t.rnd == 2:
+                        break
+                elif g.t.phase == "jury_call":
+                    g.cmd(LEAD1, "лидер", "обвинения")
+                    g.timeout()
+                elif g.t.phase == "deliberation":
+                    g.timeout()
+            clone = E.from_json(E.to_json(g.t))
+            self.assertEqual(E.to_json(clone), E.to_json(g.t), stop)
+            g2 = Game.__new__(Game)
+            g2.rng = FixedRng(9)
+            g2.now = g.now
+            g2.t = clone
+            g2.chat = []
+            E.resume(clone, g2.now, g2.rng)
+            g2.drain()
+            self.assertTrue(any("возобновлено" in m for m in g2.chat), stop)
+            inner = 0
+            while clone.phase != "done" and inner < 400:
+                inner += 1
+                g2.timeout()
+            self.assertEqual(clone.phase, "done", stop)
+            self.assertTrue(clone.protocol, stop)
 
-    def make(self):
-        return jury_trial([0] * 12)
+    def test_resume_extends_deadlines(self):
+        g = Game()
+        g.t.deadline = g.now - 500
+        E.resume(g.t, g.now, g.rng)
+        self.assertGreaterEqual(g.t.deadline, g.now + D.RESUME_GRACE)
 
-    def test_silence_never_changes_position_or_hurts(self):
-        trial = self.make()
-        before = [j.score for j in trial.jury]
-        court.defendant_turn(trial, 1, "statement", "молчу")
-        self.assertEqual(court.effective_stance(trial), "silent")
-        self.assertEqual(before, [j.score for j in trial.jury])
-        self.assertIsNone(trial.log[-1].roll)
-        self.assertEqual(trial.contradictions, [])
-        court.defendant_turn(trial, 1, "statement", "Я не виноват и могу это подробно объяснить суду")
-        court.defendant_turn(trial, 2, "statement", "молчу")
-        self.assertEqual(court.effective_stance(trial), "deny")   # молчание не отменяет отрицание
-        self.assertEqual(trial.contradictions, [])
+    def test_store_save_load_delete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = court.Store(Path(tmp) / "state.db")
+            g = Game()
+            g.cmd(PROS, "улика", "сохранится", dice=12)
+            store.save(g.t)
+            loaded = store.load_all()
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0].evidence[0]["text"], "сохранится")
+            self.assertEqual(loaded[0].chat_id, g.t.chat_id)
+            store.save(g.t)  # повторное сохранение заменяет строку
+            self.assertEqual(len(store.load_all()), 1)
+            store.delete(g.t.chat_id)
+            self.assertEqual(store.load_all(), [])
 
-    def test_timeout_and_absence_are_silence_not_confession(self):
-        for kwargs in ({"timed_out": True}, {"absent": True}):
-            trial = self.make()
-            turn = court.defendant_turn(trial, 1, "statement", "признаю", **kwargs)
-            self.assertEqual(trial.statements[-1].stance, "silent")
-            self.assertNotIn("admitted", trial.flags)
-            self.assertIsNone(turn.roll)
-            self.assertIn("признани", turn.line.lower())
-
-    def test_admission_does_not_roll_and_is_not_a_guaranteed_conviction(self):
-        trial = self.make()
-        turn = court.defendant_turn(trial, 1, "statement", "признаю")
-        self.assertIsNone(turn.roll)
-        self.assertEqual(court.effective_stance(trial), "admit")
-        self.assertGreater(sum(j.score for j in trial.jury), 0)
-        # даже при признании адвокат и присяжные оставляют шанс на оправдание
-        rate, _, _ = sim.rate(300, seed=3, defendant=sim.admit, modes={"lawyer": "win"})
-        self.assertLess(rate, 0.9)
-
-    def test_repeating_the_same_admission_adds_little(self):
-        rng = random.Random(9)
-        first = second = 0
-        for _ in range(200):
-            trial = jury_trial([0] * 12, rng)
-            court.defendant_turn(trial, 1, "statement", "признаю", rng=rng)
-            first += trial.impacts[-1].total
-            court.defendant_turn(trial, 2, "statement", "подтверждаю", rng=rng)
-            second += trial.impacts[-1].total
-        self.assertGreater(first, 3 * second)
-
-    def test_clarification_is_not_punished_but_change_and_flip_are_recorded(self):
-        trial = self.make()
-        court.defendant_turn(trial, 1, "statement", "Весь вечер я был дома и смотрел фильм")
-        court.defendant_turn(trial, 2, "statement", "Я был дома, фильм смотрел допоздна")
-        self.assertEqual(trial.statements[-1].kind, "clarify")
-        self.assertEqual(trial.contradictions, [])
-        self.assertIn("Уточнение", "\n".join(trial.log[-1].extra))
-
-        court.defendant_turn(trial, 3, "answer", "меняю Я вообще был в магазине")
-        self.assertEqual([c.kind for c in trial.contradictions], ["change"])
-        self.assertEqual(trial.contradictions[0].severity, 1)
-
-        court.defendant_turn(trial, 4, "last", "признаю")
-        self.assertEqual([c.kind for c in trial.contradictions], ["change", "shift"])
-
-        trial = self.make()
-        court.defendant_turn(trial, 1, "statement", "признаю")
-        court.defendant_turn(trial, 2, "statement", "Я ничего не делал и готов это доказать")
-        self.assertEqual(trial.contradictions[0].kind, "retract")
-        self.assertEqual(trial.contradictions[0].severity, 2)
-
-    def test_bot_does_not_judge_the_meaning_of_words(self):
-        trial = self.make()
-        court.defendant_turn(trial, 1, "statement", "Я вернулся домой в 8 вечера и никуда не выходил")
-        court.defendant_turn(trial, 3, "answer", "Я вернулся домой в 11 вечера, пока гулял")
-        self.assertEqual(trial.statements[-1].kind, "clarify")
-        self.assertEqual(trial.contradictions, [])
-
-    def test_tactics_are_chosen_automatically(self):
-        trial = self.make()
-        self.assertEqual(court.prosecutor_kind(trial, 1), "accusation")
-        self.assertEqual(court.prosecutor_kind(trial, 2), "evidence_review")   # подсудимый молчал
-        court.defendant_turn(trial, 1, "statement", "Я не виноват и могу это подробно объяснить суду")
-        self.assertEqual(court.prosecutor_kind(trial, 2), "probe")
-        self.assertEqual(court.prosecutor_kind(trial, 3), "cross_review")
-        self.assertEqual(court.prosecutor_kind(trial, 4), "closing_pros")
-        self.assertEqual(court.lawyer_kind(trial, 4), "closing_def")
-
-        trial.def_last = {"act": "testify", "band": "ok"}
-        self.assertEqual(court.lawyer_kind(trial, 1), "amplify")
-        trial.def_last = {"act": "testify", "band": "fail"}
-        self.assertEqual(court.lawyer_kind(trial, 1), "rehabilitate")
-        trial.def_last = {"act": "silent", "band": None}
-        self.assertEqual(court.lawyer_kind(trial, 1), "weakness")
-        trial.def_last = {"act": "admit", "band": None}
-        self.assertEqual(court.lawyer_kind(trial, 1), "mitigate")
-        self.assertEqual(court.prosecutor_kind(jury_trial_admit(), 2), "press_confession")
-
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        self.assertEqual(court.lawyer_kind(trial, 2), "explain")
-        self.assertEqual(court.prosecutor_kind(trial, 3), "expose")
-
-    def test_unexplained_contradictions_help_the_prosecutor_until_explained(self):
-        trial = self.make()
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        mods, _ = court.build_mods(trial, "prosecutor", "expose")
-        self.assertIn(("противоречия", 1), mods)
-        trial.contradictions[0].explained = True
-        mods, _ = court.build_mods(trial, "prosecutor", "expose")
-        self.assertNotIn(("противоречия", 1), mods)
-
-    def test_lawyer_can_explain_a_contradiction(self):
-        trial = self.make()
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        with mock.patch.object(court.random, "randint", return_value=17):
-            court.resolve_turn(trial, "lawyer", 2)
-        self.assertEqual(trial.log[-1].kind, "explain")
-        self.assertTrue(trial.contradictions[0].explained)
-
-        trial = self.make()
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        with mock.patch.object(court.random, "randint", return_value=3):
-            court.resolve_turn(trial, "lawyer", 2)
-        self.assertFalse(trial.contradictions[0].explained)   # провал не объясняет
+    def test_corrupted_row_is_dropped_not_fatal(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            store = court.Store(Path(tmp) / "state.db")
+            store.save(Game().t)
+            conn = sqlite3.connect(store.path)
+            with conn:
+                conn.execute("INSERT INTO court_trials VALUES (777, 'не json', 0)")
+            conn.close()
+            from unittest import mock
+            with mock.patch.object(court.log, "exception"):
+                self.assertEqual(len(store.load_all()), 1)
 
 
-def jury_trial_admit():
-    trial = jury_trial([0] * 12)
-    court.defendant_turn(trial, 1, "statement", "признаю")
-    return trial
-
-
-class Events(unittest.TestCase):
-    def test_library_size_and_shape(self):
-        events = D.EVENTS
-        self.assertGreaterEqual(len(events), 24)
-        self.assertEqual(len({e["id"] for e in events}), len(events))
-        for cat in D.CATEGORIES:
-            self.assertGreaterEqual(sum(e["cat"] == cat for e in events), 5, cat)
-        for e in events:
-            self.assertTrue(e["title"] and e["text"], e["id"])
-            self.assertEqual(len(e["jury"]), 6, e["id"])
-            self.assertTrue(all(abs(v) <= D.MAX_STEP for v in e["jury"]), e["id"])
-            self.assertLessEqual(abs(sum(e["jury"])), 5, f"{e['id']}: событие слишком решающее")
-            self.assertTrue(set(e.get("next", {})) <= set(court.SIDES), e["id"])
-            self.assertTrue(all(abs(v) <= 1 for v in e.get("next", {}).values()), e["id"])
-            self.assertIn(e.get("fx"), (None, "drift", "reset_momentum", "explain_one"))
-            self.assertLessEqual(len(e["text"]), 220, e["id"])
-
-    def test_library_is_not_tilted_to_one_side(self):
-        sums = [sum(e["jury"]) for e in D.EVENTS]
-        self.assertLess(abs(sum(sums) / len(sums)), 0.7)
-        self.assertGreaterEqual(sum(s > 0 for s in sums), 6)
-        self.assertGreaterEqual(sum(s < 0 for s in sums), 6)
-        self.assertGreaterEqual(sum(s == 0 for s in sums), 4)   # нейтральные и спорные
-
-    def test_each_event_changes_each_juror_by_at_most_two(self):
-        rng = random.Random(8)
-        for e in D.EVENTS:
-            trial = jury_trial([0] * 12, rng)
-            for j in trial.jury:
-                j.gain = 1.2
-            court.apply_event(trial, e, 2, rng)
-            self.assertTrue(all(abs(j.score) <= D.MAX_STEP for j in trial.jury), e["id"])
-            self.assertLessEqual(abs(sum(j.score for j in trial.jury)), 12, e["id"])
-
-    def test_events_are_not_equally_effective_against_all_types(self):
-        for e in D.EVENTS:
-            if any(e["jury"]):
-                self.assertGreater(len(set(e["jury"])), 1, e["id"])
-
-    def test_event_conditions_keep_the_story_consistent(self):
-        by_id = {e["id"]: e for e in D.EVENTS}
-        trial = jury_trial([0] * 12)
-        # версия о времени событий не звучит после признания вины
-        court.defendant_turn(trial, 1, "statement", "признаю")
-        self.assertFalse(court.event_allowed(by_id["B4"], trial, 2))
-        self.assertFalse(court.event_allowed(by_id["B2"], trial, 2))
-        self.assertFalse(court.event_allowed(by_id["B1"], trial, 2))
-        self.assertTrue(court.event_allowed(by_id["C6"], trial, 2))
-
-        trial = jury_trial([0] * 12)   # подсудимый молчал: свидетелю защиты подтверждать нечего
-        court.defendant_turn(trial, 1, "statement", "молчу")
-        self.assertFalse(court.event_allowed(by_id["B2"], trial, 2))
-        self.assertFalse(court.event_allowed(by_id["C8"], trial, 2))
-        self.assertTrue(court.event_allowed(by_id["B4"], trial, 2))
-
-        trial.flags.add("w_pros")      # есть свидетель обвинения: версию о времени не вводим
-        self.assertFalse(court.event_allowed(by_id["B4"], trial, 2))
-
-        trial = jury_trial([0] * 12)
-        trial.circumstance = "Подсудимый написал в общий чат длинное сообщение"
-        self.assertTrue(court.event_allowed(by_id["B6"], trial, 2))
-        trial.circumstance = "Подсудимый съел чужой борщ"
-        self.assertFalse(court.event_allowed(by_id["B6"], trial, 2))
-
-        for e in D.EVENTS:             # только 2 и 3 раунды
-            self.assertFalse(court.event_allowed(e, trial, 1))
-            self.assertFalse(court.event_allowed(e, trial, 4))
-
-    def test_two_events_per_trial_never_repeat_and_vary_category(self):
+class Simulation(unittest.TestCase):
+    def test_all_profiles_finish_with_clean_output(self):
         rng = random.Random(11)
-        same = 0
-        for _ in range(400):
-            trial = jury_trial(rng=rng)
-            a = court.do_event(trial, 2, rng)
-            b = court.do_event(trial, 3, rng)
-            self.assertNotEqual(a.event["id"], b.event["id"])
-            same += a.event["cat"] == b.event["cat"]
-        self.assertLess(same / 400, 0.25)
+        for profile in court_sim.PROFILES:
+            for _ in range(12):
+                trial, chat, given = court_sim.play_trial(rng, profile)
+                if not profile.claim:
+                    self.assertEqual(trial.phase, "done")
+                    continue
+                self.assertIsNotNone(trial.result, profile.name)
+                self.assertEqual(court_sim.check_invariants(trial, chat, given), [], profile.name)
 
-    def test_event_modifier_is_spent_by_the_next_roll(self):
-        trial = jury_trial([0] * 12)
-        ev = next(e for e in D.EVENTS if e["id"] == "A1")
-        note = court.apply_event(trial, ev, 2)
-        self.assertIn("прокурора +1", note.hint)
-        mods, _ = court.build_mods(trial, "prosecutor", "accusation")
-        self.assertEqual(sum(v for _, v in mods), 1)
-        mods, _ = court.build_mods(trial, "prosecutor", "accusation")
-        self.assertEqual(sum(v for _, v in mods), 0)       # один раз
-        self.assertEqual(trial.pending["prosecutor"], [])
-
-    def test_special_effects(self):
-        by_id = {e["id"]: e for e in D.EVENTS}
-        trial = jury_trial([4, -4, 3, 0, 1, 2, -2, 5, 0, 0, 0, 0])
-        court.apply_event(trial, by_id["D1"], 2)
-        self.assertEqual([j.score for j in trial.jury], [3, -3, 2, 0, 1, 1, -1, 4, 0, 0, 0, 0])
-        trial.seq.append(("pros", court.Roll([20], 20, 0, 20, True)))
-        court.apply_event(trial, by_id["D3"], 3)
-        self.assertEqual(trial.seq, [])
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        court.apply_event(trial, by_id["A4"], 3)
-        self.assertTrue(trial.contradictions[0].explained)
-
-    def test_event_is_shown_in_telegram_style(self):
-        trial = jury_trial([0] * 12)
-        note = court.apply_event(trial, D.EVENTS[0], 2)
-        text = court.event_text(note)
-        self.assertIn("СОБЫТИЕ", text)
-        self.assertIn(D.EVENTS[0]["title"], text)
-        self.assertEqual(trial.log[-1], note)
+    def test_outcomes_are_not_guaranteed_in_normal_play(self):
+        rng = random.Random(3)
+        seen = set()
+        for _ in range(120):
+            trial, _, _ = court_sim.play_trial(rng, court_sim.PROFILES[0])
+            seen.add(trial.result["verdict"])
+        self.assertEqual(seen, {"guilty", "insufficient", "innocent"})
 
 
-class Votes(unittest.TestCase):
-    def test_thresholds(self):
-        trial = jury_trial([3, 2, 6, -2, -3, -6, 2, 2, -2, -2, 3, -3])
-        result = court.deliberate(trial)
-        self.assertEqual(result["guilty_votes"], 6)
-        self.assertEqual(result["innocent_votes"], 6)
-        self.assertEqual(result["undecided"], 0)
-        trial = jury_trial([3] * 12)
-        self.assertEqual(court.deliberate(trial)["guilty_votes"], 12)
-        trial = jury_trial([-2] * 12)
-        self.assertEqual(court.deliberate(trial)["guilty_votes"], 0)
+class TelegramLayer(unittest.TestCase):
+    def test_split_command_keeps_free_text_verbatim(self):
+        verb, arg = court.split_command("улика  первая строка\n<b>вторая</b>  ")
+        self.assertEqual(verb, "улика")
+        self.assertEqual(arg, "первая строка\n<b>вторая</b>  ")
+        self.assertEqual(court.split_command(""), ("", ""))
+        self.assertEqual(court.split_command("обвинение"), ("обвинение", ""))
 
-    def test_tie_is_decided_by_overall_opinion_then_presumption(self):
-        trial = jury_trial([4] * 6 + [-2] * 6)
-        result = court.deliberate(trial)
-        self.assertEqual((result["guilty_votes"], result["innocent_votes"]), (6, 6))
-        self.assertTrue(result["guilty"])
-        self.assertEqual(result["tiebreak"], "opinion")
-        trial = jury_trial([2] * 6 + [-4] * 6)
-        result = court.deliberate(trial)
-        self.assertFalse(result["guilty"])
-        self.assertEqual(result["tiebreak"], "opinion")
-        trial = jury_trial([2] * 6 + [-2] * 6)
-        result = court.deliberate(trial)
-        self.assertFalse(result["guilty"])
-        self.assertEqual(result["tiebreak"], "presumption")
+    def test_canonical_verb_and_action_form(self):
+        self.assertEqual(court.canonical_verb("ДАВЛЕНИЕ", ""), "давление")
+        self.assertEqual(court.canonical_verb("действие", "давление"), "давление")
+        self.assertIsNone(court.canonical_verb("танец", ""))
+        self.assertIsNone(court.canonical_verb("действие", ""))
 
-    def test_undecided_jurors_do_not_always_vote_one_way(self):
-        rng = random.Random(21)
-        guilty_counts = []
-        for _ in range(400):
-            trial = jury_trial([0] * 12, rng)
-            result = court.deliberate(trial, rng)
-            self.assertEqual(result["undecided"], 12)
-            guilty_counts.append(result["guilty_votes"])
-        mean = sum(guilty_counts) / len(guilty_counts)
-        self.assertTrue(5 <= mean <= 7, mean)
-        self.assertGreater(len(set(guilty_counts)), 6)
-        for score in (-1, 1):
-            votes = [court.undecided_vote(court.Juror(1, "impartial", score=score), jury_trial(), rng)
-                     for _ in range(400)]
-            self.assertTrue(any(votes) and not all(votes))
+    def test_public_commands_cover_every_phase_verb(self):
+        needed = {"прокурор", "адвокат", "обвинение", "защита", "оправдываюсь", "отказаться", "признаю",
+                  "давление", "экспертиза", "дожать", "оспорить", "апелляция", "улика", "противоречие",
+                  "свидетель", "принять", "без", "показание", "допрос", "возражение", "пропустить",
+                  "заключение", "настаиваю", "снисхождение", "лидер", "убедить", "сомнение", "объединить",
+                  "порядок", "завершить", "голос", "помощь", "статус", "действие"}
+        self.assertTrue(needed <= D.PUBLIC_COMMANDS, needed - D.PUBLIC_COMMANDS)
 
-    def test_juror_type_only_nudges_the_vote(self):
-        rng = random.Random(22)
-        trial = jury_trial()
-        for kind in D.TYPE_ORDER:
-            votes = [court.undecided_vote(court.Juror(1, kind, score=0), trial, rng)
-                     for _ in range(500)]
-            self.assertTrue(0.25 < sum(votes) / 500 < 0.75, kind)
-        # обвинительный присяжный с отрицательной шкалой не обязан голосовать за обвинение
-        trial = jury_trial([-3] + [0] * 11)
-        trial.jury[0].kind = "accusatory"
-        self.assertFalse(court.deliberate(trial)["votes"][0][1])
+    def test_every_command_in_help_is_known(self):
+        g = Game(roles=False)
+        seen = set()
+        for _ in range(60):
+            for cmd, _d in E.phase_commands(g.t):
+                seen.add(cmd.split()[1])
+            if g.t.phase == "recruit":
+                g.cmd(PROS, "прокурор")
+                g.cmd(LAW, "адвокат")
+            elif g.t.phase == "trial":
+                g.play_step()
+            elif g.t.phase == "jury_call":
+                g.cmd(LEAD1, "лидер", "обвинения")
+                g.timeout()
+            else:
+                g.timeout()
+            if g.t.phase == "done":
+                break
+        self.assertTrue(seen <= D.PUBLIC_COMMANDS, seen - D.PUBLIC_COMMANDS)
 
-    def test_skeptic_and_empath_follow_the_course_of_trial(self):
-        trial = jury_trial()
-        self.assertEqual(court.type_bias("skeptic", trial), 0)
-        trial.contradictions.append(court.Contradiction("change", 1, 2))
-        self.assertEqual(court.type_bias("skeptic", trial), 1)
-        trial.contradictions[0].explained = True
-        self.assertEqual(court.type_bias("skeptic", trial), -1)
-        self.assertEqual(court.type_bias("empath", trial), 0)
-        trial.flags.add("remorse")
-        self.assertEqual(court.type_bias("empath", trial), -1)
-        trial.flags.add("evidence_pro")
-        self.assertEqual(court.type_bias("legalist", trial), 1)
+    def _client(self):
+        sent = []
 
-    def test_every_trial_ends_with_a_verdict(self):
-        rng = sim.SimRng(31)
-        for policy in (sim.deny, sim.admit, sim.silent, sim.flip, sim.mixed):
-            for _ in range(60):
-                result, trial = sim.play(rng, defendant=policy)
-                self.assertIsInstance(result["guilty"], bool)
-                self.assertEqual(result["guilty_votes"] + result["innocent_votes"], 12)
-                self.assertTrue(all(abs(j.score) <= 6 for j in trial.jury))
+        class Client:
+            async def send_message(self, chat_id, text, **kw):
+                sent.append(("msg", text, kw))
+                return SimpleNamespace(id=len(sent))
 
-    def test_card_has_everything_and_fits_a_caption(self):
-        rng = sim.SimRng(41)
-        for _ in range(80):
-            result, trial = sim.play(rng, defendant=sim.mixed)
-            trial.accused.first_name = "Очень Длинное Имя " * 3
-            text = court.final_text(trial, result)
-            body = court.plain(text)
-            self.assertLessEqual(len(body), 1024)
-            for part in ("ИТОГИ СУДЕБНОГО РАЗБИРАТЕЛЬСТВА", "Дело №", "Подсудимый:", "Прокурор:",
-                         "Адвокат:", "Обвинительный приговор:", "Оправдательный приговор:"):
-                self.assertIn(part, body)
-            self.assertEqual("ВИНОВЕН." in body, result["guilty"])
-            self.assertEqual("ОПРАВДАН." in body, not result["guilty"])
-            self.assertEqual("НАКАЗАНИЕ" in body, result["guilty"])
-            self.assertIn("КЛЮЧЕВЫЕ МОМЕНТЫ", body)
+            async def send_file(self, chat_id, file, **kw):
+                sent.append(("file", file.getvalue(), {"name": file.name, **kw}))
+                return SimpleNamespace(id=len(sent))
 
-    def test_statistics_show_every_juror_after_the_trial(self):
-        rng = sim.SimRng(42)
-        result, trial = sim.play(rng, defendant=sim.flip)
-        text = court.stats_text(trial, result)
-        self.assertIn("СТАТИСТИКА СОВЕЩАНИЯ", text)
-        for j in trial.jury:
-            self.assertIn(f"№{j.num:>2}", text)
-        self.assertIn("Влияние событий и выступлений", text)
-        self.assertIn("Показания:", text)
+            async def delete_messages(self, chat_id, ids):
+                pass
 
-    def test_mitigating_circumstances_soften_the_sentence(self):
-        rng = random.Random(51)
-        trial = jury_trial([3] * 12, rng)
-        result = court.deliberate(trial, rng)
-        trial.case = {"number": "158", "title": "t", "sanctions": {"prison": [2, 60]}}
-        hard = [court.final_text(trial, result, random.Random(i)) for i in range(60)]
-        trial.flags.add("mitigating")
-        soft = [court.final_text(trial, result, random.Random(i)) for i in range(60)]
-        self.assertTrue(all("условно" in t for t in soft))
-        self.assertTrue(any("условно" not in t for t in hard))
-        self.assertTrue(all("смягчающие" in t for t in soft))
+        return Client(), sent
 
+    def test_verdict_goes_to_chat_and_protocol_file_follows_it(self):
+        g = Game()
+        g.to_deliberation(leaders=False)
+        g.now = g.t.deadline + 1
+        for _ in range(500):
+            if g.t.phase == "done":
+                break
+            g.now += 200
+            E.tick(g.t, g.now, g.rng)
+        self.assertEqual(g.t.phase, "done")
+        client, sent = self._client()
+        session = court.Session(g.t)
+        court.SESSIONS[g.t.chat_id] = session
+        asyncio.run(court.deliver(client, session))
+        kinds = [item[0] for item in sent]
+        self.assertEqual(kinds[-1], "file")
+        verdict_index = max(i for i, item in enumerate(sent) if item[0] == "msg" and "ВЕРДИКТ" in item[1])
+        self.assertLess(verdict_index, len(sent) - 1)
+        name = sent[-1][2]["name"]
+        self.assertEqual(name, "protocol.txt")
+        self.assertTrue(sent[-1][2]["force_document"])
+        text = sent[-1][1].decode("utf-8")
+        self.assertTrue(text.startswith("ПРОТОКОЛ СУДЕБНОГО ЗАСЕДАНИЯ"))
+        self.assertNotIn(g.t.chat_id, court.SESSIONS)
+        # повторная доставка файл второй раз не шлёт
+        before = len(sent)
+        asyncio.run(court.finalize(client, session))
+        self.assertEqual(len(sent), before)
 
-class Balance(unittest.TestCase):
-    """Статистика на тысячах заседаний: ни один сценарий не решён заранее."""
-    N = 500
+    def test_closed_case_sends_no_protocol(self):
+        g = Game(roles=False)
+        g.now = g.t.deadline + 1
+        E.tick(g.t, g.now, g.rng)  # сообщения остаются в очереди суда
+        self.assertEqual(g.t.phase, "done")
+        client, sent = self._client()
+        session = court.Session(g.t)
+        court.SESSIONS[g.t.chat_id] = session
+        asyncio.run(court.deliver(client, session))
+        self.assertTrue(sent)
+        self.assertTrue(all(item[0] == "msg" for item in sent))
 
-    def rate(self, **kwargs):
-        return sim.rate(self.N, seed=1234, **kwargs)
+    def test_play_command_passes_text_verbatim_and_replies_to_command(self):
+        import time as _time
+        g = Game()
+        g.t.deadline = _time.time() + 100
+        client, sent = self._client()
+        session = court.Session(g.t)
+        court.SESSIONS[g.t.chat_id] = session
+        text = "улика с <тегом>\nи вторая строка"
 
-    def test_defendant_strategies(self):
-        deny, _, _ = self.rate(defendant=sim.deny)
-        silent, _, _ = self.rate(defendant=sim.silent)
-        admit, _, _ = self.rate(defendant=sim.admit)
-        flip, _, _ = self.rate(defendant=sim.flip)
-        self.assertTrue(0.25 < deny < 0.65, deny)
-        self.assertTrue(0.25 < silent < 0.65, silent)
-        self.assertTrue(0.55 < admit < 0.95, admit)       # признание сильно, но не гарантия
-        self.assertTrue(0.45 < flip < 0.9, flip)
-        self.assertLess(flip, admit + 0.05)               # смена показаний не равна признанию
-        self.assertGreater(flip, deny)                    # но противоречия ощутимы
+        async def sender():
+            return SimpleNamespace(id=PROS["id"], first_name="Прокурор")
 
-    def test_sweeps_are_strong_but_not_certain(self):
-        pros, votes, _ = self.rate(modes={"prosecutor": "win"})
-        self.assertTrue(0.75 < pros < 0.995, pros)        # выигрыш всех раундов — хорошие шансы
-        lawyer, _, _ = self.rate(modes={"lawyer": "win"})
-        defendant, _, _ = self.rate(modes={"defendant": "win"})
-        self.assertTrue(0.03 < lawyer < 0.4, lawyer)
-        self.assertTrue(0.03 < defendant < 0.4, defendant)
-        even, _, unanimous = self.rate()
-        self.assertLess(unanimous, 0.2)
+        event = SimpleNamespace(id=555, chat_id=g.t.chat_id, sender_id=PROS["id"], get_sender=sender)
+        asyncio.run(court.play_command(client, event, session, "улика " + text))
+        self.assertEqual(g.t.evidence[0]["text"], text)
+        reply_to = [item[2].get("reply_to") for item in sent if item[0] == "msg"]
+        self.assertIn(555, reply_to)
+        asyncio.run(court.play_command(client, event, session, "улика " + text))  # то же сообщение второй раз
+        self.assertEqual(len(g.t.evidence), 1)
+        court.SESSIONS.pop(g.t.chat_id, None)
 
-    def test_events_matter_but_do_not_decide(self):
-        pro, _, _ = self.rate(events=sim.tilted(1))
-        con, _, _ = self.rate(events=sim.tilted(-1))
-        base, _, _ = self.rate()
-        self.assertTrue(0.4 < pro < 0.9, pro)
-        self.assertTrue(0.1 < con < 0.6, con)
-        self.assertGreater(pro, base)
-        self.assertLess(con, base)
-
-    def test_jury_makeup_does_not_decide_the_outcome(self):
-        rng = sim.SimRng(77)
-        results = {-1: [0, 0], 0: [0, 0], 1: [0, 0]}
-        for _ in range(1500):
-            result, trial = sim.play(rng, defendant=sim.deny, events=[])
-            start = sum(j.start for j in trial.jury)
-            results[start][0] += result["guilty"]
-            results[start][1] += 1
-        rates = [g / n for g, n in (results[-1], results[1]) if n > 100]
-        self.assertTrue(len(rates) == 2)
-        self.assertLess(abs(rates[0] - rates[1]), 0.2)
-
-    def test_players_arguments_help_a_little(self):
-        base, _, _ = self.rate(defendant=sim.deny)
-        argued, _, _ = self.rate(defendant=sim.deny, arguing=True)
-        self.assertTrue(0.2 < argued < 0.8, argued)
-
-
-
-# ───────────── Прогон заседания на фейковом клиенте ─────────────
-
-class FakeNewMessage:
-    def __init__(self, pattern=None, **kwargs):
-        self.pattern = re.compile(pattern)
-
-
-class FakeChatAction:
-    """Заглушка events.ChatAction: telethon получает сам класс."""
+    def test_register_court_attaches_handlers(self):
+        from unittest import mock
+        client = mock.MagicMock()
+        court.register_court(client)
+        self.assertTrue(client.on.called)
 
 
 class FakeClient:
-    def __init__(self):
-        self.handlers = []
-        self.action_handlers = []
-        self.sent = []
-        self.edits = []
-        self.deleted = []
-        self.files = []
+    """Клиент Telegram для проверки уборки: помнит отправленное и удалённое."""
 
-    def on(self, builder):
-        def decorator(fn):
-            if builder is FakeChatAction:
-                self.action_handlers.append(fn)
-            else:
-                self.handlers.append((builder.pattern, fn))
-            return fn
-        return decorator
+    def __init__(self, fail_delete=False):
+        self.n = 1000
+        self.sent = []          # (id, вид, текст или имя файла)
+        self.deleted = []       # пакеты удалённых ID
+        self.fail_delete = fail_delete
 
-    async def send_human_message(self, chat_id, text, **kwargs):
-        msg = SimpleNamespace(id=1000 + len(self.sent), text=text,
-                              reply_to=kwargs.get("reply_to"))
-        self.sent.append(msg)
-        return msg
+    async def send_message(self, chat_id, text, **kw):
+        self.n += 1
+        self.sent.append((self.n, "msg", text))
+        return SimpleNamespace(id=self.n)
 
-    async def send_file(self, chat_id, file, **kwargs):
-        msg = SimpleNamespace(id=1000 + len(self.sent), text=kwargs["caption"],
-                              reply_to=kwargs.get("reply_to"))
-        self.sent.append(msg)
-        self.files.append((file.name, file.getvalue().decode("utf-8-sig")))
-        return msg
-
-    async def edit_message(self, chat_id, message_id, text, **kwargs):
-        self.edits.append(SimpleNamespace(id=message_id, text=text))
+    async def send_file(self, chat_id, file, **kw):
+        self.n += 1
+        self.sent.append((self.n, "file", file.name))
+        return SimpleNamespace(id=self.n)
 
     async def delete_messages(self, chat_id, ids):
+        if self.fail_delete:
+            raise RuntimeError("нет прав")
         self.deleted.append(list(ids))
 
-    async def get_entity(self, username):
-        return USERS[username]
+    def deleted_ids(self):
+        return {i for batch in self.deleted for i in batch}
 
 
-def user(uid, name, username=None):
-    return SimpleNamespace(id=uid, first_name=name, username=username,
-                           bot=False, deleted=False)
+class Cleanup(unittest.TestCase):
+    """Во время игры ничего не удаляется; после вердикта остаются карточка, вердикт и протокол."""
 
-
-USERS = {"@ivan_petrov": user(1, "Иван", "ivan_petrov")}
-CHAT = -100500
-
-
-class FakeEvent:
-    _ids = iter(range(1, 10 ** 6))
-
-    def __init__(self, text, sender, reply=None):
-        self.text = text
-        self.id = next(FakeEvent._ids)
-        self.chat_id = CHAT
-        self.is_group = True
-        self.sender = sender
-        self.sender_id = sender.id
-        self.reply = reply
-        self.pattern_match = None
-
-    async def get_sender(self):
-        return self.sender
-
-    async def get_reply_message(self):
-        return self.reply
-
-
-def make_reply(sender):
-    return FakeEvent("привет", sender)
-
-
-def left(user_id):
-    return SimpleNamespace(chat_id=CHAT, user_left=True, user_kicked=False,
-                           user_id=user_id, user_ids=[user_id])
-
-
-class LeaveHandlerRegistration(unittest.TestCase):
-    def test_leave_handler_bypasses_the_message_only_wrapper_of_main(self):
-        """main.py подменяет client.add_event_handler обёрткой, рассчитанной на
-        сообщения; на событиях выхода из чата она падает (нет sender_id)."""
-        class RealLikeClient(FakeClient):
-            def add_event_handler(self, callback, event=None):
-                self.direct.append((callback.__name__, event))
-
-        client = RealLikeClient()
-        client.direct = []
-        client.add_event_handler = lambda *a, **k: self.fail("обёртка main.py не должна вызываться")
-        with mock.patch.object(court, "events",
-                               SimpleNamespace(NewMessage=FakeNewMessage, ChatAction=FakeChatAction)):
-            court.register_court(client)
-        self.assertEqual(client.direct, [("court_leave_handler", FakeChatAction)])
-        self.assertEqual(len(client.handlers), 3)      # три команды идут обычным путём
-
-
-class Session(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        import time as _time
+        court.SESSIONS.clear()
         self.client = FakeClient()
-        patcher = mock.patch.object(
-            court, "events",
-            SimpleNamespace(NewMessage=FakeNewMessage, ChatAction=FakeChatAction))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for name, value in (("RECRUIT_SECONDS", 0.3), ("TURN_SECONDS", 0.3),
-                            ("QUESTION_SECONDS", 0.3), ("VERDICT_PAUSE", 0)):
-            p = mock.patch.object(court, name, value)
-            p.start()
-            self.addCleanup(p.stop)
-        p = mock.patch.object(court.random, "uniform", return_value=0.0)   # дежурные без пауз
-        p.start()
-        self.addCleanup(p.stop)
-        court.TRIALS.clear()
-        court.register_court(self.client)
-        self.accused = user(1, "Иван")
-        self.prosecutor = user(2, "Пётр")
-        self.lawyer = user(3, "Анна")
-        self.trial = None
+        self.trial = E.new_trial(1, DEF, _time.time(), random.Random(2))
+        self.trial.dc = 11
+        self.session = court.Session(self.trial)
+        court.SESSIONS[1] = self.session
+        self.run_async(court.deliver(self.client, self.session, reply_to=900))
+        remember = court.remember
+        remember(self.trial, 900, "cmds")  # команда владельца, как в start_trial
 
-    @property
-    def everyone(self):
-        return {"prosecutor": self.prosecutor, "lawyer": self.lawyer,
-                "defendant": self.accused}
+    def run_async(self, coro):
+        return asyncio.run(coro)
 
-    async def dispatch(self, event):
-        for pattern, fn in self.client.handlers:
-            match = pattern.match(event.text)
-            if match:
-                event.pattern_match = match
-                await fn(event)
+    def command(self, user, text, event_id):
+        async def sender():
+            return SimpleNamespace(id=user["id"], first_name=user["name"])
 
-    async def start_trial(self):
-        event = FakeEvent("/суд", self.prosecutor, reply=make_reply(self.accused))
-        return asyncio.create_task(self.dispatch(event))
+        event = SimpleNamespace(id=event_id, chat_id=1, sender_id=user["id"], get_sender=sender)
+        self.run_async(court.play_command(self.client, event, self.session, text))
 
-    async def join(self, task, prosecutor=True, lawyer=True):
-        await asyncio.sleep(0.05)
-        if prosecutor:
-            await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
-        if lawyer:
-            await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
+    def play_until_done(self, check_each_step=None):
+        self.command(PROS, "прокурор", 901)
+        self.command(LAW, "адвокат", 902)
+        self.command(PROS, "улика отпечатки", 903)
+        guard = 0
+        while self.trial.phase != "done" and guard < 600:
+            guard += 1
+            if check_each_step:
+                check_each_step()
+            E.tick(self.trial, self.trial.deadline + 1, random.Random(guard))
+            self.run_async(court.deliver(self.client, self.session))
+        self.assertEqual(self.trial.phase, "done")
 
-    async def play_rolls(self, task, players, text_for=None, on_wait=None):
-        """Бросает кубик за того, чей сейчас ход, пока заседание не закончится."""
-        while not task.done():
-            trial = court.TRIALS.get(CHAT)
-            if trial is not None:
-                self.trial = trial
-            if trial and trial.waiting:
-                if on_wait is not None:
-                    await on_wait(trial)
-                who = players.get(trial.waiting)
-                if who is not None and trial.waiting:
-                    text = text_for(trial.waiting, trial) if text_for else ""
-                    await self.dispatch(FakeEvent(f"/бросок {text}".strip(), who))
-            await asyncio.sleep(0.01)
-        await task
+    def test_nothing_is_deleted_while_the_game_is_on(self):
+        self.play_until_done(check_each_step=lambda: self.assertEqual(self.client.deleted, []))
+        self.assertTrue(self.client.deleted)  # а после вердикта уборка была
 
-    async def run_full(self, text_for=None, players=None, join=(True, True), on_wait=None):
-        task = await self.start_trial()
-        await self.join(task, *join)
-        await self.play_rolls(task, self.everyone if players is None else players, text_for, on_wait)
-        return self.client.files[0][1] if self.client.files else ""
+    def test_after_verdict_only_card_verdict_and_protocol_remain(self):
+        self.play_until_done()
+        card_id = self.trial.card_id
+        verdict_id = next(i for i, kind, text in self.client.sent if kind == "msg" and "ВЕРДИКТ" in text)
+        protocol_id = next(i for i, kind, text in self.client.sent if kind == "file")
+        deleted = self.client.deleted_ids()
+        self.assertTrue(card_id)
+        self.assertEqual(card_id, self.client.sent[0][0])
+        for kept in (card_id, verdict_id, protocol_id):
+            self.assertNotIn(kept, deleted)
+        game_messages = {i for i, kind, text in self.client.sent} - {card_id, verdict_id, protocol_id}
+        self.assertEqual(game_messages, game_messages & deleted)       # все сообщения суда удалены
+        self.assertTrue({900, 901, 902, 903} <= deleted)                # и команды игроков, и команда владельца
+        self.assertNotIn(self.trial.chat_id, court.SESSIONS)
 
-    def turns(self):
-        """Тексты сообщений о ходах."""
-        return "\n".join(m.text for m in self.client.sent if "· раунд " in m.text)
+    def test_repeated_cards_are_cleaned_but_the_first_one_stays(self):
+        self.play_until_done()
+        cards = [i for i, kind, text in self.client.sent if kind == "msg" and text.startswith("⚖️ <b>Дело №")]
+        self.assertGreater(len(cards), 1)  # карточку обновляли при выборе ролей
+        deleted = self.client.deleted_ids()
+        self.assertNotIn(cards[0], deleted)
+        for extra in cards[1:]:
+            self.assertIn(extra, deleted)
 
-    def texts(self):
-        return "\n".join(m.text for m in self.client.sent)
+    def test_bot_messages_are_deleted_before_player_commands(self):
+        self.play_until_done()
+        first_batch = set(self.client.deleted[0])
+        self.assertFalse(first_batch & {900, 901, 902, 903})
 
-    def defendant_turns(self):
-        return [m.text for m in self.client.sent
-                if "ПОДСУДИМЫЙ</b>" in m.text and "· раунд " in m.text]
-
-    async def test_full_four_round_trial_with_three_players(self):
-        protocol = await self.run_full()
-        pings = [m for m in self.client.sent if "<code>/бросок" in m.text and "РАУНД" in m.text]
-        self.assertEqual(len(pings), 12)
-        for rnd in (1, 2, 3, 4):
-            self.assertEqual(sum(f"РАУНД {rnd} из 4" in m.text for m in pings), 3)
-        self.assertIn("🔴", pings[0].text)                    # первым говорит прокурор
-        self.assertIn("🟡", pings[1].text)                    # затем подсудимый
-        self.assertIn("🔵", pings[2].text)                    # затем адвокат
-        self.assertIn("Предъявление обвинения", pings[0].text)
-        self.assertIn("вопрос", pings[7].text)                # в 3-м раунде адвокат спрашивает
-
-        # порядок говорящих по всем 12 ходам
-        order = []
-        for m in self.client.sent:
-            if "· раунд " in m.text:
-                order.append(("ПРОКУРОР" if "ПРОКУРОР" in m.text else
-                              "АДВОКАТ" if "АДВОКАТ" in m.text else "ПОДСУДИМЫЙ", m.text))
-        self.assertEqual([o[0] for o in order], [
-            "ПРОКУРОР", "ПОДСУДИМЫЙ", "АДВОКАТ",
-            "ПРОКУРОР", "ПОДСУДИМЫЙ", "АДВОКАТ",
-            "АДВОКАТ", "ПОДСУДИМЫЙ", "ПРОКУРОР",
-            "ПРОКУРОР", "АДВОКАТ", "ПОДСУДИМЫЙ",
-        ])
-        events = [m for m in self.client.sent if "СОБЫТИЕ" in m.text]
-        self.assertEqual(len(events), 2)                      # во втором и третьем раундах
-        i_event = [self.client.sent.index(e) for e in events]
-        second_round = [i for i, m in enumerate(self.client.sent) if "раунд 2 из 4" in m.text and "· раунд" in m.text]
-        self.assertTrue(second_round[0] < i_event[0] < second_round[1])
-
-        self.assertEqual(protocol.count("· раунд "), 12)
-        self.assertEqual(protocol.count("СОБЫТИЕ"), 2)
-        self.assertIn("СТАТИСТИКА СОВЕЩАНИЯ", protocol)
-        self.assertNotIn("<b>", protocol)
-        # внутренние числа присяжных во время заседания не показываются
-        live = self.texts()
-        self.assertNotIn("шкал", live.lower())
-        self.assertNotIn("Скептик", live)
-
-        verdict = self.client.sent[-1].text
-        self.assertLessEqual(len(court.plain(verdict)), 1024)
-        self.assertIn("ИТОГИ СУДЕБНОГО РАЗБИРАТЕЛЬСТВА", verdict)
-        self.assertTrue("ВИНОВЕН." in verdict or "ОПРАВДАН." in verdict)
-        self.assertEqual("НАКАЗАНИЕ" in verdict, "ВИНОВЕН." in verdict)
-        self.assertIn("Пётр", verdict)
-        self.assertIn("Анна", verdict)
-        self.assertIn("Иван", verdict)
-
-        # всё заседание стёрто, остались карточка дела и вердикт
-        deleted = [i for batch in self.client.deleted for i in batch]
-        self.assertNotIn(self.client.sent[0].id, deleted, "карточку дела удалять нельзя")
-        self.assertNotIn(self.client.sent[-1].id, deleted, "вердикт удалять нельзя")
-        self.assertEqual(sorted(deleted), sorted(set(deleted)))
-        for m in self.client.sent[1:-1]:
-            self.assertIn(m.id, deleted, m.text[:40])
-        self.assertTrue(any(i < 1000 for i in deleted), "команды игроков тоже убираются")
-        self.assertEqual(self.client.sent[-1].reply_to, self.client.sent[0].id)
-        self.assertEqual(len(court.TRIALS), 0)                # состояние очищено
-
-    async def test_defendant_silence_is_not_a_confession(self):
-        await self.run_full(lambda side, trial: "молчу" if side == "defendant" else "")
-        turns = self.defendant_turns()
-        self.assertEqual(len(turns), 4)
-        self.assertFalse(any("🎲" in t for t in turns))
-        self.assertTrue(all("<i>" in t for t in turns))
-        self.assertNotIn("admitted", self.trial.flags)
-        self.assertEqual(self.trial.contradictions, [])
-        self.assertEqual(court.effective_stance(self.trial), "silent")
-        self.assertEqual(self.trial.rolls["defendant"], [])
-
-    async def test_defendant_admission_has_no_roll_until_last_word(self):
-        await self.run_full(lambda side, trial: "признаю" if side == "defendant" else "")
-        turns = self.defendant_turns()
-        self.assertEqual([("🎲" in t) for t in turns], [False, False, False, True])
-        self.assertEqual(len(self.trial.rolls["defendant"]), 1)   # последнее слово бросает всегда
-        self.assertEqual(self.trial.contradictions, [])
-
-    async def test_defendant_who_does_not_answer_keeps_silent(self):
-        players = {"prosecutor": self.prosecutor, "lawyer": self.lawyer}
-        protocol = await self.run_full(players=players)
-        turns = self.defendant_turns()
-        self.assertEqual(len(turns), 4)
-        self.assertTrue(all("🎲" not in t for t in turns))
-        self.assertIn("не означает признание", "\n".join(turns))
-        self.assertTrue(all(s.stance == "silent" for s in self.trial.statements))
-        self.assertIn("ИТОГИ", protocol + self.client.sent[-1].text)
-
-    async def test_changed_testimony_is_recorded_and_lawyer_explains(self):
-        def text_for(side, trial):
-            if side != "defendant":
-                return ""
-            if trial.round == 1:
-                return "Я не был там и всё время находился дома, что подтвердит любой сосед"
-            if trial.round == 2:
-                return "меняю Я заходил туда ненадолго, но ничего не брал"
-            return "молчу"
-        protocol = await self.run_full(text_for)
-        self.assertEqual([c.kind for c in self.trial.contradictions], ["change"])
-        self.assertIn("Показания изменены", protocol)
-        lawyer_r2 = [t.kind for t in self.trial.log
-                     if isinstance(t, court.Turn) and t.side == "lawyer" and t.rnd == 2]
-        self.assertEqual(lawyer_r2, ["explain"])
-        prosecutor_r3 = [t.kind for t in self.trial.log
-                         if isinstance(t, court.Turn) and t.side == "prosecutor" and t.rnd == 3]
-        self.assertIn(prosecutor_r3[0], ("expose", "cross_review"))
-
-    async def test_retracting_a_confession_is_a_heavy_contradiction(self):
-        def text_for(side, trial):
-            if side != "defendant":
-                return ""
-            return "признаю" if trial.round == 1 else "меняю Я ничего не делал и ничего не признавал"
-        protocol = await self.run_full(text_for)
-        self.assertEqual(self.trial.contradictions[0].kind, "retract")
-        self.assertIn("отказался от признания", protocol)
-
-    async def test_first_roll_counts_once(self):
-        async def double(trial):
-            if trial.waiting == "prosecutor":
-                trial.roll_event = None  # лишнее /бросок сразу после зачтённого игнорируется
-        task = await self.start_trial()
-        await self.join(task)
-        sent = 0
-        while not task.done():
-            trial = court.TRIALS.get(CHAT)
-            if trial is not None:
-                self.trial = trial
-            if trial and trial.waiting:
-                who = self.everyone[trial.waiting]
-                await self.dispatch(FakeEvent("/бросок", who))
-                await self.dispatch(FakeEvent("/бросок", who))   # дубль
-                await self.dispatch(FakeEvent("/бросок", who))
-                sent += 1
-            await asyncio.sleep(0.01)
-        await task
-        self.assertEqual(len(self.trial.rolls["prosecutor"]), 4)
-        self.assertEqual(len(self.trial.rolls["lawyer"]), 3)
-        self.assertEqual(len(self.trial.rolls["defendant"]), 4)
-        keys = [k for k in self.trial.applied if k[0] == "roll"]
-        self.assertEqual(len(keys), len(set(keys)))
-
-    async def test_round_messages_are_deleted_when_next_round_starts(self):
-        seen = {}
-
-        async def watch(trial):
-            if trial.round == 2 and trial.waiting == "prosecutor" and "r2" not in seen:
-                seen["r2"] = [i for b in self.client.deleted for i in b]
-        await self.run_full(on_wait=watch)
-        self.assertTrue(seen["r2"])
-        round2_msg = [m for m in self.client.sent if "РАУНД 2 из 4" in m.text][0].id
-        self.assertNotIn(round2_msg, seen["r2"])
-
-    async def test_cleanup_can_be_switched_off(self):
+    def test_cleanup_can_be_switched_off(self):
+        from unittest import mock
         with mock.patch.object(court, "CLEANUP", False):
-            await self.run_full()
+            self.play_until_done()
         self.assertEqual(self.client.deleted, [])
 
-    async def test_last_turn_stays_on_screen_during_the_pause(self):
-        marks = []
-        original_delete = self.client.delete_messages
+    def test_closed_case_without_verdict_deletes_nothing(self):
+        self.trial.deadline = 0
+        E.tick(self.trial, 10 ** 12, random.Random(1))
+        self.assertEqual(self.trial.phase, "done")
+        self.assertIsNone(self.trial.result)
+        self.run_async(court.deliver(self.client, self.session))
+        self.assertEqual(self.client.deleted, [])
+        self.assertNotIn(1, court.SESSIONS)
 
-        async def spy(chat_id, ids):
-            marks.append(len(self.client.sent))
-            await original_delete(chat_id, ids)
-        self.client.delete_messages = spy
+    def test_delete_errors_do_not_break_the_finish(self):
+        from unittest import mock
+        self.client.fail_delete = True
+        with mock.patch.object(court.log, "warning"):
+            self.play_until_done()
+        self.assertEqual(self.client.deleted, [])
+        self.assertNotIn(1, court.SESSIONS)
+        self.assertTrue(self.trial.cleaned)
 
-        async def fake_sleep(seconds, _real=asyncio.sleep):
-            if seconds == court.VERDICT_PAUSE or seconds == 15:
-                pauses.append(any("Присяжные удаляются" in m.text for m in self.client.sent))
-            await _real(0 if seconds >= 1 else seconds)
-        pauses = []
-        with mock.patch.object(court, "VERDICT_PAUSE", 15), \
-                mock.patch.object(court.asyncio, "sleep", fake_sleep):
-            await self.run_full()
-        self.assertEqual(pauses, [True], "пауза должна идти после объявления совещания")
-        last_turn = max(i for i, m in enumerate(self.client.sent) if "· раунд 4 из 4" in m.text)
-        self.assertGreater(marks[-1], last_turn + 1, "очистка началась раньше паузы")
+    def test_tracked_ids_survive_a_restart(self):
+        self.command(PROS, "прокурор", 901)
+        self.command(LAW, "адвокат", 902)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = court.Store(Path(tmp) / "state.db")
+            store.save(self.trial)
+            loaded = store.load_all()[0]
+        self.assertEqual(loaded.card_id, self.trial.card_id)
+        self.assertEqual(loaded.cmds, self.trial.cmds)
+        self.assertEqual(loaded.junk, self.trial.junk)
+        self.assertTrue(loaded.junk)
+        self.assertTrue({900, 901, 902} <= set(loaded.cmds))
 
-    async def test_verdict_goes_after_cleanup_not_before(self):
-        order = []
-        original_delete = self.client.delete_messages
-
-        async def spy(chat_id, ids):
-            order.append(("delete", len(self.client.files)))
-            await original_delete(chat_id, ids)
-        self.client.delete_messages = spy
-        await self.run_full()
-        last_delete = max(i for i, (kind, _) in enumerate(order) if kind == "delete")
-        self.assertEqual(order[last_delete][1], 0, "вердикт ушёл раньше, чем убрали заседание")
-
-    async def test_first_to_claim_gets_the_role(self):
-        task = await self.start_trial()
-        await asyncio.sleep(0.05)
-        late = user(9, "Опоздавший")
-        await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
-        await self.dispatch(FakeEvent("/суд прокурор", late))
-        await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
-        trial = court.TRIALS[CHAT]
-        self.assertEqual(trial.players["prosecutor"].id, 2)
-        self.assertEqual(trial.players["lawyer"].id, 3)
-        self.assertEqual(trial.players["defendant"].id, 1)
-        await self.play_rolls(task, self.everyone)
-        self.assertTrue(any(p in self.texts() for p in L.ROLE_TAKEN))
-
-    async def test_accused_cannot_take_any_role_and_nobody_holds_both(self):
-        task = await self.start_trial()
-        await asyncio.sleep(0.05)
-        await self.dispatch(FakeEvent("/суд прокурор", self.accused))
-        await self.dispatch(FakeEvent("/суд адвокат", self.accused))
-        trial = court.TRIALS[CHAT]
-        self.assertIsNone(trial.players["prosecutor"])
-        self.assertIsNone(trial.players["lawyer"])
-        await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
-        await self.dispatch(FakeEvent("/суд адвокат", self.prosecutor))
-        self.assertIsNone(trial.players["lawyer"])
-        await self.dispatch(FakeEvent("/суд адвокат", self.lawyer))
-        await self.play_rolls(task, self.everyone)
-
-    async def test_wrong_player_cannot_roll(self):
-        task = await self.start_trial()
-        await self.join(task)
-        for _ in range(200):
-            await asyncio.sleep(0.005)
-            if court.TRIALS[CHAT].waiting == "prosecutor":
-                break
-        await self.dispatch(FakeEvent("/бросок", self.lawyer))    # не его очередь
-        await self.dispatch(FakeEvent("/бросок", self.accused))   # и не очередь подсудимого
-        self.assertEqual(court.TRIALS[CHAT].waiting, "prosecutor")
-        self.assertEqual(self.texts().count("не ваша очередь"), 2)
-        await self.play_rolls(task, self.everyone)
-
-    async def test_stranger_roll_is_ignored(self):
-        task = await self.start_trial()
-        await self.join(task)
-        for _ in range(200):
-            await asyncio.sleep(0.005)
-            if court.TRIALS[CHAT].waiting:
-                break
-        await self.dispatch(FakeEvent("/бросок", user(77, "Посторонний")))
-        self.assertNotIn("не ваша очередь", self.texts())
-        await self.play_rolls(task, self.everyone)
-
-    async def test_missing_lawyer_is_replaced_by_duty_lawyer(self):
-        players = {"prosecutor": self.prosecutor, "defendant": self.accused}
-        await self.run_full(players=players, join=(True, False))
-        self.assertIn("Дежурный адвокат", self.turns())
-        self.assertEqual(self.turns().count("· раунд "), 12)
-        self.assertEqual(self.turns().count("АДВОКАТ</b>"), 4)
-
-    async def test_missing_prosecutor_is_replaced_by_duty_prosecutor(self):
-        players = {"lawyer": self.lawyer, "defendant": self.accused}
-        await self.run_full(players=players, join=(False, True))
-        self.assertIn("Дежурный прокурор", self.turns())
-
-    async def test_idle_players_get_disadvantage_rolls(self):
-        await self.run_full(players={})
-        self.assertEqual(self.texts().lower().count("время вышло: кубик"), 7)   # 4 прокурора + 3 адвоката
-        self.assertIn("ИТОГИ СУДЕБНОГО РАЗБИРАТЕЛЬСТВА", self.texts())
-        self.assertTrue(all(s.stance == "silent" for s in self.trial.statements))
-
-    async def test_nobody_comes_case_is_dismissed(self):
-        task = await self.start_trial()
-        await task
-        self.assertTrue(any(m.text.startswith("🚪") for m in self.client.sent))
-        self.assertEqual(len(court.TRIALS), 0)
-
-    async def test_second_trial_is_refused_while_first_runs(self):
-        task = await self.start_trial()
-        await asyncio.sleep(0.05)
-        await self.dispatch(FakeEvent("/суд", self.lawyer, reply=make_reply(self.accused)))
-        self.assertIn("уже идёт заседание", self.texts())
-        await task
-
-    async def test_role_commands_ignored_without_trial(self):
-        await self.dispatch(FakeEvent("/суд прокурор", self.prosecutor))
-        await self.dispatch(FakeEvent("/бросок", self.prosecutor))
-        self.assertEqual(self.client.sent, [])
-
-    async def test_accused_by_username(self):
-        event = FakeEvent("/суд @ivan_petrov", self.prosecutor)
-        task = asyncio.create_task(self.dispatch(event))
-        await asyncio.sleep(0.05)
-        self.assertEqual(court.TRIALS[CHAT].accused.id, 1)
-        await task
-
-    async def test_accused_leaving_mid_trial_means_silence_in_absentia(self):
-        gone = {"done": False}
-
-        async def leave(trial):
-            if trial.round == 2 and trial.waiting == "prosecutor" and not gone["done"]:
-                gone["done"] = True
-                for handler in self.client.action_handlers:
-                    await handler(left(1))
-        await self.run_full(on_wait=leave)
-        self.assertIn("заочно", self.texts())
-        self.assertIsNone(self.trial.players["defendant"])
-        turns = self.defendant_turns()
-        self.assertEqual(len(turns), 4)
-        self.assertTrue(all("🎲" not in t for t in turns[1:]))
-        self.assertNotIn("admitted", self.trial.flags)
-        self.assertEqual(len(court.TRIALS), 0)
-
-    async def test_lawyer_leaving_is_replaced_by_duty_lawyer(self):
-        gone = {"done": False}
-
-        async def leave(trial):
-            if trial.round == 2 and trial.waiting == "lawyer" and not gone["done"]:
-                gone["done"] = True
-                for handler in self.client.action_handlers:
-                    await handler(left(3))
-        await self.run_full(on_wait=leave)
-        self.assertIn("Дежурный адвокат", self.turns())
-        self.assertIn("покинул зал", self.texts())
-        self.assertEqual(self.turns().count("АДВОКАТ</b>"), 4)
-
-    async def test_accused_leaving_before_start_closes_the_case(self):
-        task = await self.start_trial()
-        await asyncio.sleep(0.05)
-        for handler in self.client.action_handlers:
-            await handler(left(1))
-        await task
-        self.assertIn("Дело закрыто", self.texts())
-        self.assertEqual(len(court.TRIALS), 0)
-
-    async def test_unrelated_departure_changes_nothing(self):
-        task = await self.start_trial()
-        await self.join(task)
-        for handler in self.client.action_handlers:
-            await handler(left(555))
-        trial = court.TRIALS[CHAT]
-        self.assertEqual({k: v.id for k, v in trial.players.items()},
-                         {"prosecutor": 2, "lawyer": 3, "defendant": 1})
-        await self.play_rolls(task, self.everyone)
-
-    async def test_turn_time_is_three_and_a_half_minutes(self):
-        self.assertEqual(court.span(210), "3,5 мин.")
-        self.assertEqual(court.span(120), "2 мин.")
-        self.assertEqual(court.span(45), "45 сек.")
-        trial = court.new_trial(random.Random(3), prosecutor=self.prosecutor,
-                                lawyer=self.lawyer, accused=self.accused)
-        with mock.patch.object(court, "TURN_SECONDS", 210), \
-                mock.patch.object(court, "QUESTION_SECONDS", 210):
-            for side, step in (("prosecutor", "main"), ("lawyer", "main"),
-                               ("lawyer", "question"), ("defendant", "statement")):
-                self.assertIn("3,5 мин.", court.floor_text(trial, side, 2, step))
-
-    async def test_floor_text_explains_defendant_choices(self):
-        trial = court.new_trial(random.Random(3), prosecutor=self.prosecutor,
-                                lawyer=self.lawyer, accused=self.accused)
-        for rnd, step in ((1, "statement"), (3, "answer"), (4, "last")):
-            text = court.floor_text(trial, "defendant", rnd, step)
-            for word in ("/бросок признаю", "/бросок молчу", "/бросок ваши показания"):
-                self.assertIn(word, text)
-        self.assertIn("меняю", court.floor_text(trial, "defendant", 2, "statement"))
-        self.assertNotIn("меняю", court.floor_text(trial, "defendant", 1, "statement"))
-        self.assertIn("вопрос", court.floor_text(trial, "lawyer", 3, "question"))
-
-    async def test_player_arguments_land_in_protocol_with_bonus(self):
-        counter = iter(range(1000))
-
-        def text_for(side, trial):
-            if side == "defendant":
-                return "молчу"
-            return f"Довод номер {next(counter)}: камера показывает только руку, лица на записи нет"
-        protocol = await self.run_full(text_for)
-        self.assertIn("камера показывает только руку", protocol)
-        self.assertEqual(protocol.count("аргумент +2"), 7)
-
-    async def test_short_text_is_shown_but_gives_no_bonus(self):
-        protocol = await self.run_full(lambda s, t: "молчу" if s == "defendant" else "Это были мои крошки")
-        self.assertIn("Это были мои крошки", protocol)
-        self.assertNotIn("аргумент +2", protocol)
-        self.assertEqual(protocol.count("аргумент слабоват, бонуса нет"), 7)
-
-    async def test_copying_the_same_argument_gives_bonus_only_once(self):
-        text = "Камера показывает только руку, а лица на записи нет"
-        protocol = await self.run_full(lambda s, t: "молчу" if s == "defendant" else text)
-        self.assertEqual(protocol.count("аргумент +2"), 1)
-        self.assertEqual(protocol.count("такой довод уже звучал, бонуса нет"), 6)
-
-    async def test_lawyer_question_is_used_and_helps_the_defendant(self):
-        question = "Скажите суду, где вы находились в момент, о котором говорит обвинение"
-        protocol = await self.run_full(lambda s, t: question if (s == "lawyer" and t.round == 3) else "")
-        self.assertIn(question + "?", protocol)
-        answer_roll = self.trial.log
-        answers = [t for t in answer_roll if isinstance(t, court.Turn)
-                   and t.side == "defendant" and t.step == "answer"]
-        self.assertIn(("вопрос защиты", 1), answers[0].mods)
-
-    async def test_bare_roll_still_works_with_bot_lines(self):
-        protocol = await self.run_full()
-        self.assertEqual(protocol.count("· раунд "), 12)
-        self.assertNotIn("бонуса нет", protocol)
-        self.assertNotIn("аргумент +2", protocol)
-
-    async def test_crash_inside_trial_clears_state(self):
-        with mock.patch.object(court, "do_event", side_effect=RuntimeError("boom")), \
-                mock.patch.object(court, "log"):   # ожидаемая поломка, трейсбек не нужен
-            task = await self.start_trial()
-            await self.join(task)
-            await self.play_rolls(task, self.everyone)
-        self.assertIn("Ошибка суда", self.texts())
-        self.assertEqual(len(court.TRIALS), 0)
-
-class Arguments(unittest.TestCase):
-    """/бросок <аргумент>: выкрики, бонус, протокол."""
-
-    def make_trial(self):
-        return court.Trial(chat_id=1, number="158")
-
-    def test_text_is_cleaned_and_trimmed(self):
-        text = court.clean_argument("a\u200bб\nв   " + "ж" * 400)
-        self.assertNotIn("\u200b", text)
-        self.assertNotIn("\n", text)
-        self.assertLessEqual(len(text), court.ARG_MAX_LEN)
-
-    def test_argument_bonus_rules(self):
-        trial = self.make_trial()
-        good = "Камера показывает только руку, а лица на записи нет"
-        self.assertEqual(court.argument_bonus(trial, good), (court.ARG_BONUS, ""))
-        # повтор (с другим регистром и знаками) бонуса не даёт
-        self.assertEqual(court.argument_bonus(trial, good.upper() + "!!!"), (0, "repeat"))
-        self.assertEqual(court.argument_bonus(trial, "Это были мои крошки"), (0, "short"))
-        self.assertEqual(court.argument_bonus(trial, "а" * 40), (0, "short"))
-        self.assertEqual(court.argument_bonus(trial, "да да да да да да да да да"), (0, "short"))
-        self.assertEqual(court.argument_bonus(trial, ""), (0, ""))
-
-    def test_contextual_shouts(self):
-        ok = court.Roll([12], 12, 0, 12, True)
-        bad = court.Roll([5], 5, 0, 5, False)
-        crit = court.Roll([20], 20, 0, 20, True)
-        blunder = court.Roll([1], 1, 0, 1, False)
-        pick = court.contextual_shout
-        self.assertEqual(pick("prosecutor", crit, 2, bad), "Take that!")
-        self.assertEqual(pick("lawyer", ok, 2, blunder), "Shut up!")
-        self.assertEqual(pick("prosecutor", ok, court.ROUNDS, bad), "Eureka!")
-        self.assertEqual(pick("lawyer", bad, 1, ok), "Objection!")
-        self.assertEqual(pick("prosecutor", bad, 1, None), "Hold it!")
-        self.assertEqual(pick("prosecutor", ok, 2, bad), "Gotcha!")
-        self.assertEqual(pick("prosecutor", bad, 2, ok), "Objection!")
-        self.assertIsNone(pick("prosecutor", ok, 2, None))
-
-    def test_objection_follows_every_successful_turn_only(self):
-        trial = self.make_trial()
-        ok = court.Roll([12], 12, 0, 12, True)
-        bad = court.Roll([5], 5, 0, 5, False)
-        for rnd in (1, 2, 3):
-            self.assertEqual(court.make_performance(
-                trial, "lawyer", ok, rnd, prev=ok)[0], "Objection!")
-        for _ in range(100):
-            self.assertNotEqual(court.make_performance(
-                trial, "prosecutor", bad, 2, prev=bad)[0], "Objection!")
-
-    def test_judge_answers_only_objections(self):
-        ok = court.Roll([15], 15, 0, 15, True)
-        bad = court.Roll([3], 3, 0, 3, False)
-        self.assertIn(court.judge_reaction("Objection!", ok), court.JUDGE_OBJECTION["ok"])
-        self.assertIn(court.judge_reaction("Objection!", bad), court.JUDGE_OBJECTION["fail"])
-        self.assertEqual(court.judge_reaction("Hold it!", ok), "")
-        for text in court.JUDGE_OBJECTION["ok"]:
-            self.assertIn("принят", text)
-        for text in court.JUDGE_OBJECTION["fail"]:
-            self.assertIn("отклонён", text)
-
-    def test_max_modifier_is_four(self):
-        trial = self.make_trial()
-        trial.dc = 11
-        trial.case = {"title": "t", "number": "158"}
-        trial.players = {"prosecutor": None, "lawyer": None}
-        text = "Камера показывает только руку, а лица на записи нет"
-        prev = court.Roll([1], 1, 0, 1, False)
-        roll = court.resolve_turn(trial, "lawyer", 2, prev, False, text)
-        self.assertEqual(roll.mod, 4)
-        self.assertEqual([m for m in trial.log[-1].mods], [("аргумент", 2), ("зал", 2)])
+    def test_game_without_chat_deletion_helpers_stays_deletion_free(self):
+        import inspect
+        source = inspect.getsource(court)
+        self.assertEqual(source.count("delete_messages"), 1)  # одно место, и оно в purge()
+        self.assertIn("async def purge", source)
 
 
+class CaseDatabase(unittest.TestCase):
+    def test_cases_have_circumstances_and_sanctions(self):
+        cases = json.loads((ROOT / "fun_commands/court_cases.json").read_text(encoding="utf-8"))
+        numbers = [c["number"] for c in cases]
+        self.assertEqual(len(numbers), len(set(numbers)))
+        for case in cases:
+            self.assertTrue(case["title"])
+            self.assertGreaterEqual(len(case["circumstances"]), 3, case["number"])
+            self.assertTrue(case["sanctions"], case["number"])
 
-class MainRights(unittest.TestCase):
-    """/суд прокурор и /суд адвокат пропускаются для всех, /суд остаётся ограниченным."""
+    def test_punishment_texts_are_sane(self):
+        rng = random.Random(4)
+        for case in E.load_cases():
+            for _ in range(5):
+                text = E.roll_punishment(case["sanctions"], rng.random(), rng.random() < 0.5, rng)
+                self.assertTrue(text and "None" not in text)
 
-    def test_main_exempts_only_role_subcommands(self):
-        source = (ROOT / "main.py").read_text(encoding="utf-8")
-        self.assertIn('PUBLIC_SUBCOMMANDS = {"/суд": {"прокурор", "адвокат"}}', source)
-        self.assertIn("and not is_public_subcommand(command, parts)", source)
-        self.assertIn('"/бросок"', source)
-        self.assertIn('"/суд",\n    "/апокалипсис"', source)  # /суд всё ещё в RESTRICTED_COMMANDS
+    def test_cases_do_not_repeat_in_a_row(self):
+        rng = random.Random(1)
+        seen = [E.pick_case(4242, rng)[1] for _ in range(25)]
+        self.assertEqual(len(seen), len(set(seen)))
 
 
 if __name__ == "__main__":

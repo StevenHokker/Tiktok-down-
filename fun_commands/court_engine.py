@@ -1,0 +1,2391 @@
+"""Движок суда без Telegram: состояние, шаги, броски d20, присяжные, вердикт.
+
+Движок ничего не отправляет и ничего не читает из сообщений: его кормят уже
+разобранными командами (handle) и временем (tick), а он складывает готовые
+сообщения в очередь trial.outbox. Поэтому tools/court_sim.py и тесты гоняют
+сотни заседаний без сети, а court.py только доставляет сообщения в чат.
+
+Свободный текст игроков движок не анализирует: улики, предметы экспертиз и
+противоречия хранятся дословно и попадают в чат и protocol.txt как есть.
+Исход любого действия решают команда, бросок d20, поправки и случайные события.
+
+Данные для protocol.txt записываются в момент шага (trial.log), а не
+восстанавливаются потом: сначала считает движок, потом тот же расчёт
+оформляется словами.
+"""
+import html
+import json
+import random
+import unicodedata
+from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime
+from pathlib import Path
+
+from fun_commands import court_data as D
+from fun_commands import court_lines as L
+from fun_commands import court_protocol as P
+
+CASES_FILE = Path(__file__).with_name("court_cases.json")
+PROTOCOL_NAME = "protocol.txt"
+MAX_LINES = 8            # строк в одном сообщении суда
+MAX_CHARS = 3500         # запас до лимита Telegram в 4096
+
+ACTORS = ("prosecutor", "lawyer", "defendant", "w_pros", "w_def")
+CAMP = {"prosecutor": "pros", "w_pros": "pros", "lawyer": "def", "defendant": "def", "w_def": "def"}
+TITLES = {
+    "prosecutor": "Прокурор", "lawyer": "Адвокат", "defendant": "Подсудимый",
+    "w_pros": "Свидетель обвинения", "w_def": "Свидетель защиты",
+}
+ICONS = {"prosecutor": "🔴", "lawyer": "🔵", "defendant": "🟡", "w_pros": "🟠", "w_def": "🟣"}
+CAMP_WORDS = {"pros": "обвинение", "def": "защита"}
+CAMP_GEN = {"pros": "обвинения", "def": "защиты"}
+LEADER_TITLES = {"obv": "лидер обвинительной группы", "def": "лидер оправдательной группы"}
+LEADER_SHORT = {"obv": "обвинения", "def": "оправдания"}
+LEADER_GEN = {"obv": "лидера обвинительной группы", "def": "лидера оправдательной группы"}
+
+
+class Reject(Exception):
+    """Команда не принята: текст ошибки уйдёт игроку, состояние не меняется."""
+
+
+# ───────────── Кубик ─────────────
+
+@dataclass
+class Roll:
+    natural: int
+    parts: list          # [(поправка, причина словами)]
+    raw_mod: int         # сумма поправок до предела
+    mod: int             # сумма поправок после предела
+    capped: bool
+    total: int
+    dc: int
+    band: str            # crit_ok, strong, ok, fail, crit_fail
+
+    @property
+    def success(self):
+        return self.band in ("crit_ok", "strong", "ok")
+
+
+def roll_d20(dc, parts=(), rng=random):
+    """d20 + поправки против порога. 20 — всегда успех, 1 — всегда провал.
+    Суммарная поправка не выходит за MOD_CAP."""
+    natural = rng.randint(1, 20)
+    parts = [(int(v), str(why)) for v, why in parts if v]
+    raw = sum(v for v, _ in parts)
+    mod = max(-D.MOD_CAP, min(D.MOD_CAP, raw))
+    total = natural + mod
+    if natural == 20:
+        band = "crit_ok"
+    elif natural == 1:
+        band = "crit_fail"
+    elif total >= dc + D.STRONG_MARGIN:
+        band = "strong"
+    elif total >= dc:
+        band = "ok"
+    else:
+        band = "fail"
+    return Roll(natural, parts, raw, mod, raw != mod, total, dc, band)
+
+
+# ───────────── База дел и наказание ─────────────
+
+_CASES = None
+_RECENT = {}
+
+
+def load_cases():
+    global _CASES
+    if _CASES is None:
+        data = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+        _CASES = [c for c in data if c.get("circumstances") and c.get("sanctions")]
+        if not _CASES:
+            raise RuntimeError("court_cases.json пуст")
+    return _CASES
+
+
+def pick_case(chat_id=0, rng=random):
+    """(статья, обстоятельство): без повторов подряд внутри чата."""
+    from collections import deque
+    cases = load_cases()
+    recent = _RECENT.setdefault(chat_id, deque(maxlen=30))
+    pool = [
+        (case, i) for case in cases for i in range(len(case["circumstances"]))
+        if (case["number"], i) not in recent
+    ] or [(case, i) for case in cases for i in range(len(case["circumstances"]))]
+    case, index = rng.choice(pool)
+    recent.append((case["number"], index))
+    return case, case["circumstances"][index]
+
+
+_MIN = {"fine": 5000, "compulsory": 60, "corrective": 2,
+        "restriction": 2, "forced": 2, "arrest": 1, "prison": 2}
+_LABELS = {
+    "corrective": "🛠 Исправительные работы",
+    "restriction": "🚧 Ограничение свободы",
+    "forced": "⛏ Принудительные работы",
+    "arrest": "🚔 Арест",
+    "prison": "⛓ Лишение свободы",
+}
+
+
+def _plural(n, one, few, many):
+    n = abs(n) % 100
+    if 11 <= n <= 14:
+        return many
+    n %= 10
+    if n == 1:
+        return one
+    if 2 <= n <= 4:
+        return few
+    return many
+
+
+def _duration(months):
+    years, rest = divmod(months, 12)
+    parts = []
+    if years:
+        parts.append(f"{years} {_plural(years, 'год', 'года', 'лет')}")
+    if rest:
+        parts.append(f"{rest} мес.")
+    return " ".join(parts) or "1 мес."
+
+
+def roll_punishment(sanctions, severity=0.5, soft=False, rng=random):
+    """Случайный вид наказания из санкции статьи; severity (0..1) сдвигает меру
+    к верхнему пределу. soft — лишение свободы можно дать условно."""
+    kinds = [k for k in sanctions if k != "life"]
+    if not kinds:
+        return "⚖️ Наказание на усмотрение суда"
+    kind = rng.choice(kinds)
+    spec = sanctions[kind]
+    lo, hi = (spec if isinstance(spec, (list, tuple)) else (None, spec))
+    lo = min(_MIN[kind], hi) if lo is None else lo
+    mode = lo + (hi - lo) * max(0.0, min(1.0, severity))
+    value = rng.triangular(lo, hi, mode)
+    if kind == "fine":
+        step = 1000 if hi >= 10000 else 1
+        value = max(lo, round(value / step) * step)
+        return f"💰 Штраф {int(value):,} ₽".replace(",", " ")
+    if kind == "compulsory":
+        value = max(lo, round(value / 10) * 10)
+        return f"🛠 Обязательные работы — {int(value)} ч."
+    months = max(lo, int(round(value)))
+    text = f"{_LABELS[kind]} — {_duration(months)}"
+    if kind == "prison" and soft:
+        probation = max(6, min(60, months))
+        text += f" условно, испытательный срок {_duration(probation)}"
+    return text
+
+
+# ───────────── Оформление ─────────────
+
+def esc(text):
+    return html.escape(str(text))
+
+
+def clean_name(raw):
+    raw = "".join(ch for ch in str(raw or "") if unicodedata.category(ch) not in ("Cf", "Cc", "Cs"))
+    return " ".join(raw.split()).strip()
+
+
+def person(user):
+    """{'id', 'name'} из пользователя Telegram или любой заглушки с id и именем."""
+    if user is None:
+        return None
+    if isinstance(user, dict):
+        return {"id": int(user["id"]), "name": user["name"]}
+    name = clean_name(
+        getattr(user, "first_name", None) or getattr(user, "title", None)
+        or getattr(user, "username", None) or ""
+    ) or "Безымянный"
+    return {"id": int(user.id), "name": name}
+
+
+def mention(p):
+    return f'<a href="tg://user?id={p["id"]}">{esc(p["name"])}</a>'
+
+
+def cap1(text):
+    """Первая буква заглавная, остальное как есть (str.capitalize портит #X1)."""
+    return text[:1].upper() + text[1:]
+
+
+def one_line(text):
+    """Текст игрока в одну строку для чата (в протоколе он остаётся как есть)."""
+    return " ".join(str(text).split())
+
+
+def span(seconds):
+    seconds = int(seconds)
+    if seconds < 120:
+        return f"{seconds} сек"
+    return f"{round(seconds / 60)} мин"
+
+
+def pack(blocks, max_lines=MAX_LINES, max_chars=MAX_CHARS):
+    """Склеивает блоки текста в сообщения не длиннее max_lines строк."""
+    out, cur = [], []
+
+    def size(lines):
+        return len("\n".join(lines))
+
+    for block in blocks:
+        lines = str(block).split("\n")
+        for start in range(0, len(lines), max_lines):
+            chunk = lines[start:start + max_lines]
+            if cur and (len(cur) + len(chunk) > max_lines or size(cur + chunk) > max_chars):
+                out.append("\n".join(cur))
+                cur = []
+            cur += chunk
+    if cur:
+        out.append("\n".join(cur))
+    return out
+
+
+# ───────────── Состояние ─────────────
+
+def _zero_pts():
+    return {"pros": 0, "def": 0}
+
+
+@dataclass
+class Trial:
+    chat_id: int
+    case_no: str = ""
+    number: str = ""
+    title: str = ""
+    circumstance: str = ""
+    sanctions: dict = field(default_factory=dict)
+    dc: int = 11
+    defendant: dict = None
+    prosecutor: dict = None
+    lawyer: dict = None
+    phase: str = "recruit"        # recruit → trial → jury_call → deliberation → voting → done
+    rnd: int = 0
+    queue: list = field(default_factory=list)
+    cur: dict = None
+    sid: int = 0
+    deadline: float = 0.0
+    created: float = 0.0
+    seen: list = field(default_factory=list)
+    # материалы дела
+    evidence: list = field(default_factory=list)
+    experts: list = field(default_factory=list)
+    contras: list = field(default_factory=list)
+    witnesses: dict = field(default_factory=lambda: {"w_pros": None, "w_def": None})
+    invites: list = field(default_factory=list)
+    invite_count: dict = field(default_factory=lambda: {"prosecutor": 0, "lawyer": 0})
+    no_witness: list = field(default_factory=list)
+    testimony: dict = field(default_factory=dict)
+    # баллы и поправки
+    pts: dict = field(default_factory=dict)
+    round_bonus: dict = field(default_factory=dict)
+    oneshot: dict = field(default_factory=dict)
+    flags: dict = field(default_factory=dict)
+    last_exam: dict = None
+    prelim: dict = None
+    npc_used: list = field(default_factory=list)
+    # присяжные
+    jurors: list = field(default_factory=list)
+    leaders: dict = field(default_factory=lambda: {"obv": None, "def": None})
+    volunteers: dict = field(default_factory=lambda: {"obv": [], "def": []})
+    actions_left: dict = field(default_factory=lambda: {"obv": 0, "def": 0})
+    finished: list = field(default_factory=list)
+    npc_due: dict = field(default_factory=lambda: {"obv": 0.0, "def": 0.0})
+    cohesion: dict = field(default_factory=lambda: {"obv": 0, "def": 0})
+    last_event: str = ""
+    last_actor: str = ""
+    votes: dict = field(default_factory=dict)
+    result: dict = None
+    # выходные данные
+    log: list = field(default_factory=list)
+    pending: list = field(default_factory=list)
+    outbox: list = field(default_factory=list)
+    verdict_text: str = ""
+    protocol: str = ""
+    sent: bool = False
+    # Учёт сообщений для уборки после вердикта (заполняет слой Telegram).
+    card_id: int = 0                                 # карточка дела: сообщение о начале суда
+    junk: list = field(default_factory=list)         # сообщения суда, уберутся после вердикта
+    cmds: list = field(default_factory=list)         # команды игроков, уберутся после вердикта
+    keep: list = field(default_factory=list)         # вердикт и protocol.txt остаются
+    cleaned: bool = False
+
+
+def to_json(trial):
+    data = asdict(trial)
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def from_json(text):
+    data = json.loads(text)
+    known = {f.name for f in fields(Trial)}
+    return Trial(**{k: v for k, v in data.items() if k in known})
+
+
+# ───────────── Вывод в чат ─────────────
+
+def say(trial, text, solo=False, reply=False):
+    """Кладёт блок текста в очередь. Подряд идущие блоки при flush_out склеиваются
+    в сообщения до MAX_LINES строк; solo-блок всегда уходит отдельным сообщением."""
+    trial.pending.append({"text": text, "solo": solo, "reply": reply})
+
+
+def flush_out(trial, reply_first=False):
+    """Упаковывает накопленное в готовые сообщения trial.outbox."""
+    groups, run = [], []
+    for item in trial.pending:
+        if item["solo"]:
+            if run:
+                groups.append(("run", run))
+                run = []
+            groups.append(("solo", [item]))
+        else:
+            run.append(item)
+    if run:
+        groups.append(("run", run))
+    trial.pending = []
+
+    first = True
+    for kind, items in groups:
+        texts = pack([i["text"] for i in items])
+        for text in texts:
+            reply = bool(items[0]["reply"]) or (reply_first and first)
+            trial.outbox.append({"text": text, "reply": reply})
+            first = False
+
+
+def take_outbox(trial):
+    out, trial.outbox = trial.outbox, []
+    return out
+
+
+# ───────────── Участники ─────────────
+
+def person_of(trial, actor):
+    if actor == "prosecutor":
+        return trial.prosecutor
+    if actor == "lawyer":
+        return trial.lawyer
+    if actor == "defendant":
+        return trial.defendant
+    return trial.witnesses.get(actor)
+
+
+def is_npc(trial, actor):
+    """Дежурный: прокурор или адвокат без человека. Бросает кубик секретарь."""
+    return actor in ("prosecutor", "lawyer") and person_of(trial, actor) is None
+
+
+def who(trial, actor):
+    """Имя для чата: ссылка на игрока или название дежурного."""
+    p = person_of(trial, actor)
+    if p is None:
+        return f"дежурный {TITLES[actor].lower()}"
+    return f"{TITLES[actor].lower()} {mention(p)}"
+
+
+def nm(trial, actor):
+    """«Прокурор <ссылка>» или «Дежурный прокурор» для сообщений чата."""
+    p = person_of(trial, actor)
+    if p is None:
+        return f"Дежурный {TITLES[actor].lower()}"
+    return f"{TITLES[actor]} {mention(p)}"
+
+
+def plain_who(trial, actor):
+    p = person_of(trial, actor)
+    if p is None:
+        return f"дежурный {TITLES[actor].lower()} (кубик за него бросает секретарь)"
+    return f"{p['name']}"
+
+
+def role_ids(trial):
+    """id всех, кто занят в процессе (роли несовместимы друг с другом)."""
+    ids = set()
+    for actor in ACTORS:
+        p = person_of(trial, actor)
+        if p:
+            ids.add(p["id"])
+    for inv in trial.invites:
+        if inv["status"] == "pending":
+            ids.add(inv["user"]["id"])
+    return ids
+
+
+def actor_of(trial, user_id):
+    for actor in ACTORS:
+        p = person_of(trial, actor)
+        if p and p["id"] == user_id:
+            return actor
+    return None
+
+
+def leader_camp(trial, user_id):
+    for camp in ("obv", "def"):
+        p = trial.leaders.get(camp)
+        if p and p["id"] == user_id:
+            return camp
+    return None
+
+
+# ───────────── Поправки, баллы, журнал ─────────────
+
+def add_oneshot(trial, actor, value, why):
+    trial.oneshot.setdefault(actor, []).append([value, why])
+
+
+def mods_for(trial, actor, extra=(), oneshot=True):
+    """Поправки к броску игрока: преимущество раунда от судьи, разовые бонусы и
+    штрафы (списываются на этом броске), плюс пояснения конкретного действия."""
+    parts = [(v, why) for v, why in trial.round_bonus.get(actor, [])]
+    if oneshot:
+        parts += [(v, why) for v, why in trial.oneshot.pop(actor, [])]
+    parts += list(extra)
+    return parts
+
+
+def throw(trial, actor, rng, extra=(), dc=None, oneshot=True):
+    """Бросок игрока с учётом всех поправок. Критические исходы оставляют след
+    на следующем броске этого же игрока."""
+    parts = mods_for(trial, actor, extra, oneshot)
+    roll = roll_d20(trial.dc if dc is None else dc, parts, rng)
+    if roll.band == "crit_ok":
+        if CAMP.get(actor) == "pros":
+            trial.flags["pros_crits"] = trial.flags.get("pros_crits", 0) + 1
+        add_oneshot(trial, actor, D.CRIT_OK_NEXT, "за предыдущий критический успех")
+    elif roll.band == "crit_fail":
+        add_oneshot(trial, actor, D.CRIT_FAIL_NEXT, "за предыдущий критический провал")
+    return roll
+
+
+def award(trial, camp, n):
+    trial.pts.setdefault(str(trial.rnd), {"pros": 0, "def": 0})[camp] += n
+
+
+def round_pts(trial, rnd):
+    return trial.pts.get(str(rnd), {"pros": 0, "def": 0})
+
+
+def total_pts(trial):
+    pros = sum(v["pros"] for v in trial.pts.values())
+    deff = sum(v["def"] for v in trial.pts.values())
+    return pros, deff
+
+
+def pts_phrase(camp, n):
+    word = CAMP_WORDS[camp]
+    if n > 0:
+        return f"{word} получает {n} {_plural(n, 'балл', 'балла', 'баллов')}"
+    if n < 0:
+        return f"{word} теряет {abs(n)} {_plural(n, 'балл', 'балла', 'баллов')}"
+    return f"{word} баллов не получает"
+
+
+def record(trial, sec, head, lines):
+    trial.log.append({"sec": sec, "head": head, "lines": list(lines)})
+
+
+def head_of(trial, title, what):
+    return f"[Раунд {trial.rnd} | {title} — {what}]"
+
+
+def log_block(trial, title, what, rolls=(), extra=(), changes=(), before=(), after=(), sec="trial"):
+    """Записывает блок шага в протокол в момент шага."""
+    block = P.step_block(head_of(trial, title, what), list(rolls), extra, changes, before, after)
+    block["sec"] = sec
+    trial.log.append(block)
+
+
+def mark(roll):
+    return f"🎲 {roll.natural} — {D.BAND_WORDS[roll.band]}"
+
+
+# ───────────── Создание дела ─────────────
+
+def new_trial(chat_id, defendant, now, rng=random, case=None, circumstance=None):
+    """Новое дело: основа без улик (их стороны представят сами)."""
+    trial = Trial(chat_id=chat_id, created=now)
+    if case is None:
+        case, circumstance = pick_case(chat_id, rng)
+    trial.number = case["number"]
+    trial.title = case["title"]
+    trial.sanctions = case["sanctions"]
+    trial.circumstance = circumstance
+    trial.case_no = datetime.fromtimestamp(now).strftime("%y%m%d-%H%M")
+    trial.dc = rng.randint(*D.DC_RANGE)
+    trial.defendant = person(defendant) if not isinstance(defendant, dict) else defendant
+    trial.deadline = now + D.RECRUIT_SECONDS
+    say(trial, card_text(trial), solo=True, reply=True)
+    flush_out(trial)
+    return trial
+
+
+def card_text(trial):
+    def seat(actor, command):
+        p = person_of(trial, actor)
+        return mention(p) if p else f"свободно: /суд {command}"
+
+    return "\n".join([
+        f"⚖️ <b>Дело № {esc(trial.case_no)} · ст. {esc(trial.number)} УК РФ</b>",
+        f"<i>{esc(trial.title)}</i>",
+        f"📄 {esc(trial.circumstance)}",
+        f"🟡 Подсудимый: {mention(trial.defendant)}",
+        f"🔴 Прокурор: {seat('prosecutor', 'прокурор')}",
+        f"🔵 Адвокат: {seat('lawyer', 'адвокат')}",
+        f"⏳ На выбор ролей {span(D.RECRUIT_SECONDS)}. Улик пока нет: их представят стороны.",
+    ])
+
+
+def claim_role(trial, user, side, now, rng):
+    p = person(user)
+    actor = "prosecutor" if side == "прокурор" else "lawyer"
+    if trial.phase != "recruit":
+        raise Reject("🙅 Роли уже розданы.")
+    if person_of(trial, actor) is not None:
+        raise Reject("🙅 " + rng.choice(L.ROLE_TAKEN))
+    if p["id"] == trial.defendant["id"]:
+        pool = L.PROSECUTOR_IS_ACCUSED if actor == "prosecutor" else L.LAWYER_IS_ACCUSED
+        raise Reject("🙅 " + rng.choice(pool))
+    other = "lawyer" if actor == "prosecutor" else "prosecutor"
+    if person_of(trial, other) and person_of(trial, other)["id"] == p["id"]:
+        raise Reject("🙅 " + rng.choice(L.BOTH_ROLES))
+    if actor == "prosecutor":
+        trial.prosecutor = p
+    else:
+        trial.lawyer = p
+    if trial.prosecutor and trial.lawyer:
+        begin(trial, now, rng)
+    else:
+        say(trial, card_text(trial), solo=True)
+
+
+def end_recruit(trial, now, rng):
+    """Время набора вышло: пустые роли займут дежурные, а если нет ни одной стороны — дело закрыто."""
+    if trial.prosecutor is None and trial.lawyer is None:
+        say(trial, "🚪 " + rng.choice(L.NO_SHOW), solo=True)
+        trial.phase = "done"
+        return
+    begin(trial, now, rng)
+
+
+def begin(trial, now, rng):
+    trial.phase = "trial"
+    lines = ["🔔 " + rng.choice(L.OPENING)]
+    for actor in ("prosecutor", "lawyer"):
+        if person_of(trial, actor) is None:
+            lines.append(f"🧑‍⚖️ На роль {TITLES[actor].lower()}а никто не вызвался: суд назначил дежурного, "
+                         f"кубик за него бросит секретарь.")
+            trial.npc_used.append(actor)
+    say(trial, "\n".join(lines))
+    start_round(trial, 1, now)
+    advance(trial, now, rng)
+
+
+# ───────────── Раунды и шаги ─────────────
+
+def mk(trial, kind, actor, opt=False, **extra):
+    trial.sid += 1
+    secs = D.OPTIONAL_SECONDS if opt else D.STEP_SECONDS
+    step = {"sid": trial.sid, "kind": kind, "actor": actor, "opt": opt, "secs": secs, "rnd": trial.rnd}
+    step.update(extra)
+    return step
+
+
+def start_round(trial, rnd, now):
+    trial.rnd = rnd
+    trial.flags["r2_mode"] = trial.flags.get("r2_mode") if rnd > 2 else None
+    say(trial, f"⚖️ <b>Раунд {rnd} из {D.ROUNDS} · {L.ROUND_TITLES[rnd]}</b>")
+    if rnd == 1:
+        trial.queue = [mk(trial, "charge", "prosecutor"), mk(trial, "statement", "defendant"),
+                       mk(trial, "defense", "lawyer")]
+    elif rnd == 2:
+        trial.queue = [mk(trial, "choice", "prosecutor"), mk(trial, "statement", "defendant"),
+                       mk(trial, "counter", "lawyer")]
+    elif rnd == 3:
+        trial.queue = [mk(trial, "wcall", "both", secs=D.WITNESS_SECONDS)]
+    else:
+        trial.queue = [mk(trial, "closing", "prosecutor"), mk(trial, "closing", "lawyer"),
+                       mk(trial, "last", "defendant")]
+
+
+def build_cross(trial):
+    """Очередь допроса третьего раунда: свидетелей без компенсаций, только то, что есть."""
+    q = []
+    for actor in ("w_pros", "w_def"):
+        if trial.witnesses.get(actor):
+            q.append(mk(trial, "testify", actor))
+    q.append(mk(trial, "exam", "prosecutor", target="defendant", label="допрос подсудимого"))
+    if trial.witnesses.get("w_def"):
+        q.append(mk(trial, "exam", "prosecutor", target="w_def", label="допрос свидетеля защиты"))
+    q.append(mk(trial, "midlaw", "lawyer", opt=True))
+    if trial.witnesses.get("w_pros"):
+        q.append(mk(trial, "exam", "lawyer", target="w_pros", label="допрос свидетеля обвинения"))
+    q.append(mk(trial, "exam", "prosecutor", target="defendant", label="дополнительные вопросы подсудимому",
+                opt=True, extra=True))
+    if trial.witnesses.get("w_pros"):
+        q.append(mk(trial, "exam", "prosecutor", target="w_pros", own=True,
+                    label="дополнительный допрос своего свидетеля", opt=True))
+    if trial.witnesses.get("w_def"):
+        q.append(mk(trial, "exam", "lawyer", target="w_def", own=True,
+                    label="дополнительный допрос своего свидетеля", opt=True))
+    trial.queue = q
+
+
+def step_commands(trial, step):
+    """[(команда, что делает)] для текущего шага. Из них же берётся список допустимых слов."""
+    kind = step["kind"]
+    if kind == "charge":
+        return [("/суд обвинение", "выдвинуть обвинение")]
+    if kind == "defense":
+        return [("/суд защита", "выступить в защиту")]
+    if kind == "statement":
+        return [("/суд оправдываюсь", "оправдываться (бросок d20)"),
+                ("/суд отказаться", "отказаться от показаний"),
+                ("/суд признаю", "признать вину")]
+    if kind == "choice":
+        return [("/суд давление", "продолжить давление (бросок d20)"),
+                ("/суд экспертиза <предмет>", "запросить экспертизу")]
+    if kind == "second":
+        return [("/суд дожать", "второе действие (бросок d20)"), ("/суд пропустить", "не использовать")]
+    if kind == "counter":
+        if trial.flags.get("r2_mode") == "expert":
+            return [("/суд оспорить", "оспорить экспертизу (бросок d20)"),
+                    ("/суд апелляция", "апелляция и повторная проверка (бросок d20)"),
+                    ("/суд защита", "обычная защита")]
+        return [("/суд экспертиза <предмет>", "запросить свою экспертизу"), ("/суд защита", "обычная защита")]
+    if kind == "testify":
+        return [("/суд показание", "дать показания")]
+    if kind == "exam":
+        out = [("/суд допрос", step["label"] + " (бросок d20)")]
+        if step["opt"]:
+            out.append(("/суд пропустить", "не использовать"))
+        return out
+    if kind == "midlaw":
+        return [("/суд возражение", "возразить против вопросов прокурора"),
+                ("/суд допрос", "задать свои вопросы"), ("/суд пропустить", "не использовать")]
+    if kind == "closing":
+        return [("/суд заключение", "заключительная речь")]
+    if kind == "last":
+        return [("/суд настаиваю", "настаивать на невиновности (бросок d20)"),
+                ("/суд признаю", "признать вину"), ("/суд снисхождение", "просить снисхождения"),
+                ("/суд отказаться", "отказаться от последнего слова")]
+    return []
+
+
+def allowed_verbs(trial, step):
+    return {cmd.split()[1] for cmd, _ in step_commands(trial, step)}
+
+
+def free_commands(trial):
+    out = []
+    if trial.phase == "trial" and 1 <= trial.rnd <= 3:
+        out.append(("/суд улика <текст>", "представить улику (сторонам, до 3 на сторону)"))
+    if trial.phase == "trial" and trial.rnd in (2, 3):
+        out.append(("/суд противоречие <текст>", "заявить противоречие (сторонам, до 2 на сторону)"))
+    return out
+
+
+def prompt(trial, step):
+    actor = step["actor"]
+    p = person_of(trial, actor)
+    head = f"{ICONS[actor]} {TITLES[actor]} {mention(p)}, ваш ход ({span(step['secs'])}):"
+    lines = [head] + [f"• <code>{esc(c)}</code> — {esc(d)}" for c, d in step_commands(trial, step)]
+    return "\n".join(lines)
+
+
+def advance(trial, now, rng):
+    """Ведёт процесс вперёд до ближайшего шага, где нужен человек. Дежурные,
+    ушедший подсудимый и шаги без участников отрабатываются сами."""
+    for _ in range(400):
+        if trial.phase != "trial":
+            return
+        if trial.cur is None:
+            if not trial.queue:
+                end_round(trial, now, rng)
+                continue
+            trial.cur = trial.queue.pop(0)
+        step = trial.cur
+        kind, actor = step["kind"], step["actor"]
+
+        if kind == "wcall":
+            open_witness_call(trial, step, now)
+            return
+
+        # Свидетель, которого уже нет, просто не даёт показаний.
+        if actor in ("w_pros", "w_def") and not trial.witnesses.get(actor):
+            record(trial, "trial", head_of(trial, TITLES[actor], "показания"),
+                   ["Свидетель покинул зал: показаний нет, обе стороны остаются в прежнем положении."])
+            trial.cur = None
+            continue
+
+        if actor == "defendant" and trial.flags.get("defendant_gone"):
+            do_step(trial, step, "отказаться", "", now, rng, auto="подсудимый покинул зал")
+            continue
+
+        if is_npc(trial, actor):
+            verb = npc_verb(trial, step)
+            if verb is None:
+                skip_step(trial, step, "дежурному нечего делать на этом шаге", penalty=False)
+                trial.cur = None
+                continue
+            do_step(trial, step, verb, "", now, rng, auto="дежурный")
+            continue
+
+        trial.deadline = now + step["secs"]
+        say(trial, prompt(trial, step))
+        return
+
+
+def npc_verb(trial, step):
+    kind = step["kind"]
+    table = {"charge": "обвинение", "defense": "защита", "choice": "давление", "second": "дожать",
+             "counter": "защита", "exam": "допрос", "closing": "заключение"}
+    if kind in table:
+        return table[kind]
+    if kind == "midlaw":
+        return "возражение" if (trial.last_exam and trial.last_exam.get("points", 0) > 0) else "пропустить"
+    return None
+
+
+def skip_step(trial, step, why, penalty=True):
+    """Шаг пропущен: броска нет, баллов нет. За пропуск основного хода — штраф на следующий бросок."""
+    actor = step["actor"]
+    lines_change = ["баллы не изменились"]
+    if penalty and actor in ("prosecutor", "lawyer"):
+        add_oneshot(trial, actor, D.SKIP_PENALTY, "за пропущенный ход")
+        lines_change.append(f"следующий бросок {TITLES[actor].lower()}а получит {D.SKIP_PENALTY} за пропуск")
+    log_block(trial, TITLES[actor], "ход пропущен",
+              before=[f"Причина: {why}. Бросок не делался."], changes=lines_change)
+    if why.startswith("время"):
+        say(trial, f"⏱ {TITLES[actor]}: {why}. Ход пропущен"
+                   + (", штраф к следующему броску." if penalty and actor in ("prosecutor", "lawyer") else "."))
+
+
+# ───────────── Действия шагов ─────────────
+
+def clean_input(raw):
+    """Текст игрока дословно. Меняются только переводы строк и нулевые символы."""
+    return (raw or "").replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").strip()
+
+
+def check_text(arg, verb):
+    text = clean_input(arg)
+    if not text:
+        raise Reject(f"❌ Нужен текст: <code>/суд {verb} ваш текст</code>")
+    if len(text) > D.INPUT_LIMIT:
+        raise Reject(
+            f"❌ Текст слишком длинный: {len(text)} из {D.INPUT_LIMIT} символов. "
+            f"Сократите его и отправьте команду заново: суд ничего не обрезает."
+        )
+    return text
+
+
+def level_of(roll):
+    """Уровень результата экспертизы: 0 низкий, 1 средний, 2 высокий."""
+    if roll.band == "crit_fail":
+        return 0
+    if roll.band == "crit_ok":
+        return 2
+    diff = roll.total - roll.dc
+    if diff <= D.EXPERT_LOW:
+        return 0
+    if diff >= D.EXPERT_HIGH:
+        return 2
+    return 1
+
+
+def expert_weight(x):
+    """Вес экспертизы 0..3: качество и сила (каждое 0..2) сводятся в шкалу, оспаривание вычитает.
+    Шкала не обрезает сумму, поэтому оспорить можно и безупречную экспертизу."""
+    base = D.EXPERT_SCALE[x["quality"] + x["force"]]
+    return max(0, min(D.EXPERT_CAP, base + x["adj"]))
+
+
+FORCE_TEXT = {
+    0: "дала результат с низкой доказательной силой и почти не усиливает позицию {party}",
+    1: "дала результат со средней доказательной силой и может учитываться как вспомогательный довод {party}",
+    2: "дала результат с высокой доказательной силой и может быть использована в качестве аргумента {party}",
+}
+PARTY = {"pros": "обвинения", "def": "защиты"}
+
+
+def conclusion(x):
+    force = max(0, min(2, x["force"] + (x["adj"] if x["adj"] < 0 else 0)))
+    text = FORCE_TEXT[force].format(party=PARTY[x["camp"]])
+    return f"экспертиза по запросу «{esc(one_line(x['subject']))}» {text}."
+
+
+def wrote_by(p):
+    return p["name"] if p else "дежурный (кубик бросал секретарь)"
+
+
+def make_expert(trial, actor, text, rng):
+    camp = CAMP[actor]
+    xid = f"X{len(trial.experts) + 1}"
+    r_quality = throw(trial, actor, rng)
+    r_force = throw(trial, actor, rng, oneshot=False)
+    x = {"id": xid, "actor": actor, "camp": camp, "author": person_of(trial, actor), "subject": text,
+         "quality": level_of(r_quality), "force": level_of(r_force), "adj": 0,
+         "round": trial.rnd, "counted": False, "q_band": r_quality.band}
+    trial.experts.append(x)
+    weight = expert_weight(x)
+    log_block(
+        trial, TITLES[actor], f"экспертиза #{xid}",
+        [("Бросок на качество проведения", r_quality), ("Бросок на доказательную силу", r_force)],
+        changes=[
+            f"качество проведения - {D.LEVEL_QUALITY[x['quality']]}, доказательная сила - {D.LEVEL_FORCE[x['force']]}",
+            f"вес экспертизы {weight} из {D.EXPERT_CAP}: баллы {CAMP_GEN[camp]} судья засчитает в конце раунда",
+        ],
+        before=[f"Предмет экспертизы (дословно, ввёл: {wrote_by(x['author'])}):", text],
+    )
+    say(trial, "\n".join([
+        f"🔬 {nm(trial, actor)} запросил экспертизу #{xid}: «{esc(one_line(text))}»",
+        f"Качество проведения: {D.LEVEL_QUALITY[x['quality']]}. Доказательная сила: {D.LEVEL_FORCE[x['force']]}.",
+        f"Заключение: {conclusion(x)}",
+    ]))
+    return x
+
+
+def find_expert(trial, xid):
+    for x in trial.experts:
+        if x["id"] == xid:
+            return x
+    return None
+
+
+def speech_result(trial, actor, phrase, roll, rng, extra=""):
+    say(trial, "\n".join([
+        f"{ICONS[actor]} {nm(trial, actor)} {phrase}. {mark(roll)}.",
+        "🧑‍⚖️ " + rng.choice(L.JUDGE_SPEECH[roll.band]) + (" " + extra if extra else ""),
+    ]))
+
+
+def finish(trial):
+    trial.cur = None
+
+
+def h_speech(trial, step, verb, arg, rng, auto, extra_parts=(), what=None, phrase=None):
+    actor, kind = step["actor"], step["kind"]
+    what = what or {"charge": "обвинение", "defense": "защита", "closing": "заключительная речь"}[kind]
+    phrase = phrase or {"charge": "выдвинул обвинение", "defense": "выступил в защиту",
+                        "closing": "произнёс заключительную речь"}[kind]
+    roll = throw(trial, actor, rng, extra_parts)
+    camp = CAMP[actor]
+    n = D.POINTS[roll.band]
+    award(trial, camp, n)
+    log_block(trial, TITLES[actor], what, [("Бросок", roll)],
+              changes=[pts_phrase(camp, n)] + (["следующий бросок получит штраф за критический провал"]
+                                                if roll.band == "crit_fail" else
+                                                ["следующий бросок получит бонус за критический успех"]
+                                                if roll.band == "crit_ok" else []),
+              before=[f"Действие совершил: {plain_who(trial, actor)}."] if auto else ())
+    speech_result(trial, actor, phrase, roll, rng)
+    finish(trial)
+
+
+def h_statement(trial, step, verb, arg, rng, auto):
+    actor = "defendant"
+    name = mention(trial.defendant)
+    why = {"время": "подсудимый не ответил в срок: суд считает это молчанием, а не признанием",
+           "подсудимый покинул зал": "подсудимый покинул зал: заседание идёт заочно, это молчание, а не признание"}.get(auto, "")
+    if verb == "оправдываюсь":
+        roll = throw(trial, actor, rng)
+        n = D.POINTS[roll.band]
+        award(trial, "def", n)
+        log_block(trial, "Подсудимый", "оправдывается", [("Бросок", roll)], changes=[pts_phrase("def", n)])
+        say(trial, f"🟡 Подсудимый {name} оправдывается. {mark(roll)}.\n🧑‍⚖️ " + rng.choice(L.JUDGE_SPEECH[roll.band]))
+    elif verb == "признаю":
+        first = trial.flags.get("admitted", 0) == 0
+        n = D.ADMIT_POINTS if first else D.ADMIT_REPEAT_POINTS
+        trial.flags["admitted"] = trial.flags.get("admitted", 0) + 1
+        trial.flags["mitigating"] = True
+        award(trial, "pros", n)
+        changes = [pts_phrase("pros", n), "суд учтёт признание как смягчающее обстоятельство при наказании"]
+        if first:
+            add_oneshot(trial, "lawyer", D.ADMIT_LAWYER_PENALTY, "защищать признавшегося подсудимого труднее")
+            changes.append(f"следующий бросок адвоката получит {D.ADMIT_LAWYER_PENALTY}")
+        log_block(trial, "Подсудимый", "признаёт вину", changes=changes,
+                  before=["Бросок не нужен: признание вины - выбор подсудимого, а не проверка."])
+        say(trial, f"🟡 Подсудимый {name} признал вину. Обвинение получило преимущество, "
+                   f"но признание ещё не приговор: решать будут присяжные.")
+    else:
+        trial.flags["silent"] = trial.flags.get("silent", 0) + 1
+        log_block(trial, "Подсудимый", "отказ от показаний",
+                  before=[why] if why else (),
+                  changes=["баллов никто не получил: молчание не доказательство вины и обвинение не усиливает",
+                           f"но на допросе третьего раунда порог для вопросов прокурора ниже на {abs(D.SILENCE_RESIST)}, "
+                           f"а последнее слово даётся труднее ({D.SILENCE_LAST_WORD})"])
+        say(trial, f"🟡 Подсудимый {name} отказался от показаний"
+                   + (" (не ответил в срок)" if auto == "время" else "")
+                   + ". Молчание не доказательство вины, но оно оставляет следы в допросе.")
+    finish(trial)
+
+
+def h_choice(trial, step, verb, arg, rng, auto):
+    actor = "prosecutor"
+    if verb == "давление":
+        roll = throw(trial, actor, rng)
+        n = D.POINTS[roll.band]
+        award(trial, "pros", n)
+        trial.flags["r2_mode"] = "pressure"
+        trial.flags["pressure_ok"] = roll.success
+        changes = [pts_phrase("pros", n)]
+        if roll.success:
+            changes.append(f"обычная защита адвоката в этом раунде получит {D.PRESSURE_LAWYER_PENALTY}")
+        else:
+            changes.append("давление не удалось: адвокат не получает ни бонуса, ни штрафа")
+        if roll.band != "crit_fail":
+            trial.queue.insert(0, mk(trial, "second", actor, opt=True, first=roll.band, mode="pressure"))
+            changes.append("открыто второе действие прокурора")
+        else:
+            changes.append("критический провал лишает прокурора второго действия")
+        log_block(trial, TITLES[actor], "давление", [("Бросок", roll)], changes=changes)
+        speech_result(trial, actor, "продолжил давление", roll, rng,
+                      "Защита чувствует нажим." if roll.success else "")
+    else:
+        text = check_text(arg, "экспертиза")
+        x = make_expert(trial, actor, text, rng)
+        trial.flags["r2_mode"] = "expert"
+        trial.flags["x_pros"] = x["id"]
+        if x["q_band"] != "crit_fail":
+            trial.queue.insert(0, mk(trial, "second", actor, opt=True, first=x["q_band"], mode="expert",
+                                     xid=x["id"]))
+            say(trial, "➕ У прокурора открыто второе действие: уточнить экспертизу.")
+    finish(trial)
+
+
+def h_second(trial, step, verb, arg, rng, auto):
+    actor = "prosecutor"
+    if verb == "пропустить":
+        log_block(trial, TITLES[actor], "второе действие не использовано",
+                  changes=["ничего не изменилось, штрафа за отказ нет"])
+        say(trial, "➖ Прокурор не стал использовать второе действие.")
+        finish(trial)
+        return
+    mode, first = step["mode"], step["first"]
+    roll = throw(trial, actor, rng)
+    if mode == "pressure":
+        if first in ("ok", "strong", "crit_ok"):
+            n = D.SECOND_BOOST_POINTS.get(roll.band, 0)
+            what = "второе действие: усилить давление"
+            note = "преимущество усилено" if n else "усилить не удалось"
+        else:
+            n = {"ok": D.SECOND_FIX_POINTS, "strong": D.SECOND_FIX_POINTS,
+                 "crit_ok": D.SECOND_FIX_POINTS + 1}.get(roll.band, 0)
+            what = "второе действие: исправить неудачу"
+            note = "неудача исправлена частично" if n else "исправить не удалось"
+        if roll.band == "crit_fail":
+            n = D.SECOND_FAIL_PENALTY
+            note = "второе действие провалено, прокурор теряет балл"
+        award(trial, "pros", n)
+        log_block(trial, TITLES[actor], what, [("Бросок", roll)],
+                  changes=[pts_phrase("pros", n), note],
+                  before=["Это дополнительное действие, а не переброс: первый результат остаётся в силе."])
+        speech_result(trial, actor, "дожимает", roll, rng, cap1(note) + ".")
+    else:
+        x = find_expert(trial, step["xid"])
+        changes = []
+        if roll.band in ("ok", "strong"):
+            x["force"] = min(2, x["force"] + 1)
+            changes.append(f"доказательная сила экспертизы #{x['id']} выросла до уровня: {D.LEVEL_FORCE[x['force']]}")
+        elif roll.band == "crit_ok":
+            x["force"] = min(2, x["force"] + 1)
+            x["quality"] = min(2, x["quality"] + 1)
+            changes.append(f"качество и доказательная сила экспертизы #{x['id']} выросли: "
+                           f"{D.LEVEL_QUALITY[x['quality']]} и {D.LEVEL_FORCE[x['force']]}")
+        elif roll.band == "crit_fail":
+            x["quality"] = max(0, x["quality"] - 1)
+            changes.append(f"дополнительная проверка нашла ошибки: качество экспертизы #{x['id']} теперь "
+                           f"{D.LEVEL_QUALITY[x['quality']]}")
+        else:
+            changes.append("дополнительная проверка ничего не изменила")
+        log_block(trial, TITLES[actor], f"второе действие: уточнить экспертизу #{x['id']}", [("Бросок", roll)],
+                  changes=changes, before=["Это дополнительное действие, а не переброс: первый результат остаётся в силе."])
+        speech_result(trial, actor, f"уточняет экспертизу #{x['id']}", roll, rng, cap1(changes[0]) + ".")
+    finish(trial)
+
+
+def h_counter(trial, step, verb, arg, rng, auto):
+    actor = "lawyer"
+    mode = trial.flags.get("r2_mode")
+    if verb == "экспертиза":
+        text = check_text(arg, "экспертиза")
+        make_expert(trial, actor, text, rng)
+    elif verb == "защита":
+        extra, note = (), ""
+        if trial.flags.get("pressure_ok"):
+            extra = [(D.PRESSURE_LAWYER_PENALTY, "за удачное давление прокурора в этом раунде")]
+        h_speech(trial, step, verb, arg, rng, auto, extra_parts=extra, what="обычная защита",
+                 phrase="продолжил обычную защиту")
+        return
+    else:
+        x = find_expert(trial, trial.flags.get("x_pros"))
+        appeal = verb == "апелляция"
+        dc = trial.dc + (D.APPEAL_DC if appeal else D.CHALLENGE_DC)
+        roll = throw(trial, actor, rng, dc=dc)
+        table = D.APPEAL_CUT if appeal else D.CHALLENGE_CUT
+        cut = table.get(roll.band, 0)
+        label = "апелляция и повторная проверка" if appeal else "оспаривание экспертизы"
+        changes = []
+        if cut:
+            x["adj"] -= cut
+            changes.append(f"вес экспертизы #{x['id']} снижен: теперь {expert_weight(x)} из {D.EXPERT_CAP}")
+        else:
+            changes.append(f"экспертиза #{x['id']} остаётся в силе")
+        if appeal and not roll.success:
+            add_oneshot(trial, actor, D.APPEAL_FAIL_PENALTY, "за неудачную апелляцию")
+            changes.append(f"следующий бросок адвоката получит {D.APPEAL_FAIL_PENALTY} за неудачную апелляцию")
+        trial.flags.setdefault("appeals", []).append({"id": x["id"], "kind": label, "band": roll.band, "cut": cut})
+        log_block(trial, TITLES[actor], label, [("Бросок", roll)], changes=changes,
+                  before=[f"Предмет: экспертиза #{x['id']}. Порог повышен на {D.APPEAL_DC}: апелляция труднее."]
+                  if appeal else [f"Предмет: экспертиза #{x['id']}."])
+        speech_result(trial, actor, f"подал {'апелляцию' if appeal else 'возражение'} на экспертизу #{x['id']}", roll, rng,
+                      ("Вес экспертизы снижен." if cut else "Экспертиза остаётся в силе."))
+    finish(trial)
+
+
+def h_testify(trial, step, verb, arg, rng, auto):
+    actor = step["actor"]
+    camp = CAMP[actor]
+    roll = throw(trial, actor, rng)
+    n = D.POINTS[roll.band]
+    award(trial, camp, n)
+    trial.testimony[actor] = roll.band
+    resist = D.WITNESS_RESIST[roll.band]
+    log_block(trial, TITLES[actor], "показания", [("Бросок", roll)],
+              changes=[pts_phrase(camp, n),
+                       ("свидетеля теперь сложнее допросить (порог +1)" if resist > 0
+                        else "свидетеля теперь проще допросить (порог -1)")],
+              before=[f"Свидетель: {person_of(trial, actor)['name']}."])
+    say(trial, f"{ICONS[actor]} {nm(trial, actor)} дал показания. {mark(roll)}.")
+    finish(trial)
+
+
+def target_resist(trial, target):
+    if target == "defendant":
+        if trial.flags.get("silent"):
+            return D.SILENCE_RESIST, f"подсудимый отказывался от показаний: его проще разговорить (порог {D.SILENCE_RESIST:+d})"
+        return 0, ""
+    band = trial.testimony.get(target)
+    if band is None:
+        return 0, ""
+    r = D.WITNESS_RESIST[band]
+    return r, ("свидетель дал уверенные показания: допросить его труднее (порог +1)" if r > 0
+               else "показания свидетеля были неудачными: поймать его проще (порог -1)")
+
+
+def h_exam(trial, step, verb, arg, rng, auto):
+    actor, target = step["actor"], step["target"]
+    camp = CAMP[actor]
+    if verb == "пропустить":
+        log_block(trial, TITLES[actor], step["label"] + " не проводился",
+                  changes=["ничего не изменилось, штрафа за отказ нет"])
+        say(trial, f"➖ {TITLES[actor]} отказался от этапа: {step['label']}.")
+        finish(trial)
+        return
+    own = step.get("own", False)
+    if own:
+        roll = throw(trial, actor, rng)
+        n = D.REEXAM_POINTS[roll.band]
+        award(trial, camp, n)
+        log_block(trial, TITLES[actor], step["label"], [("Бросок", roll)],
+                  changes=[pts_phrase(camp, n)])
+        say(trial, f"{ICONS[actor]} {nm(trial, actor)}: {step['label']}. {mark(roll)}.")
+        finish(trial)
+        return
+    resist, note = target_resist(trial, target)
+    roll = throw(trial, actor, rng, dc=trial.dc + resist)
+    n = D.POINTS[roll.band]
+    changes, chat_extra = [], ""
+    if roll.success:
+        pending = [c for c in trial.contras if c["camp"] == camp and not c["revealed"] and c["stage"] == "trial"]
+        if pending:
+            c = pending[0]
+            c["revealed"] = True
+            n += D.CONTRADICTION_REVEAL
+            changes.append(f"выявлено заявленное ранее противоречие #{c['id']}")
+            chat_extra = f" Выявлено противоречие #{c['id']}."
+    award(trial, camp, n)
+    changes.insert(0, pts_phrase(camp, n))
+    if actor == "prosecutor":
+        trial.last_exam = {"points": max(0, n), "target": target}
+    log_block(trial, TITLES[actor], step["label"], [("Бросок", roll)], extra=[note], changes=changes)
+    say(trial, f"{ICONS[actor]} {nm(trial, actor)}: {step['label']}. {mark(roll)}.{chat_extra}")
+    finish(trial)
+
+
+def h_midlaw(trial, step, verb, arg, rng, auto):
+    actor = "lawyer"
+    if verb == "пропустить":
+        log_block(trial, TITLES[actor], "возражения и дополнительный допрос не использованы",
+                  changes=["ничего не изменилось, штрафа за отказ нет"])
+        say(trial, "➖ Адвокат не стал возражать и не задавал дополнительных вопросов.")
+        finish(trial)
+        return
+    if verb == "возражение":
+        last = trial.last_exam
+        if not last or last.get("points", 0) <= 0:
+            raise Reject("❌ Возражать не против чего: у прокурора пока нет удачных вопросов.")
+        roll = throw(trial, actor, rng)
+        cut = D.OBJECTION_CUT.get(roll.band, 0)
+        removed = min(cut, last["points"])
+        award(trial, "pros", -removed)
+        last["points"] -= removed
+        log_block(trial, TITLES[actor], "возражение", [("Бросок", roll)],
+                  changes=[f"возражение принято, обвинение теряет {removed} {_plural(removed, 'балл', 'балла', 'баллов')}"
+                           if removed else "судья отклонил возражение, ничего не изменилось"])
+        say(trial, f"🔵 {nm(trial, actor)} заявил возражение. {mark(roll)}. "
+                   + ("Возражение принято." if removed else "Возражение отклонено."))
+    else:
+        roll = throw(trial, actor, rng)
+        n = D.REEXAM_POINTS[roll.band]
+        award(trial, "def", n)
+        log_block(trial, TITLES[actor], "дополнительный допрос", [("Бросок", roll)], changes=[pts_phrase("def", n)])
+        say(trial, f"🔵 {nm(trial, actor)} задал дополнительные вопросы. {mark(roll)}.")
+    finish(trial)
+
+
+def h_last(trial, step, verb, arg, rng, auto):
+    actor = "defendant"
+    name = mention(trial.defendant)
+    if verb == "настаиваю":
+        extra = [(D.SILENCE_LAST_WORD, "подсудимый отказывался от показаний")] if trial.flags.get("silent") else []
+        roll = throw(trial, actor, rng, extra)
+        n = D.POINTS[roll.band]
+        award(trial, "def", n)
+        log_block(trial, "Подсудимый", "последнее слово: настаивает на невиновности", [("Бросок", roll)],
+                  changes=[pts_phrase("def", n)])
+        say(trial, f"🟡 Подсудимый {name} настаивает на невиновности. {mark(roll)}.")
+    elif verb == "признаю":
+        n = D.ADMIT_POINTS if trial.flags.get("admitted", 0) == 0 else D.ADMIT_REPEAT_POINTS
+        trial.flags["admitted"] = trial.flags.get("admitted", 0) + 1
+        trial.flags["mitigating"] = True
+        award(trial, "pros", n)
+        log_block(trial, "Подсудимый", "последнее слово: признаёт вину",
+                  changes=[pts_phrase("pros", n), "суд учтёт признание как смягчающее обстоятельство"],
+                  before=["Бросок не нужен: это выбор подсудимого."])
+        say(trial, f"🟡 Подсудимый {name} в последнем слове признал вину.")
+    elif verb == "снисхождение":
+        trial.flags["mitigating"] = True
+        award(trial, "pros", 1)
+        log_block(trial, "Подсудимый", "последнее слово: просит снисхождения",
+                  changes=[pts_phrase("pros", 1) + ": просьба допускает вину",
+                           "суд учтёт просьбу как смягчающее обстоятельство"],
+                  before=["Бросок не нужен: это выбор подсудимого."])
+        say(trial, f"🟡 Подсудимый {name} попросил снисхождения.")
+    else:
+        why = "не ответил в срок" if auto == "время" else ("покинул зал" if auto else "сам отказался")
+        log_block(trial, "Подсудимый", "последнее слово: отказ", changes=["ничего не изменилось"],
+                  before=[f"Подсудимый {why}: последнее слово не использовано."])
+        say(trial, f"🟡 Подсудимый {name} отказался от последнего слова.")
+    finish(trial)
+
+
+HANDLERS = {
+    "charge": h_speech, "defense": h_speech, "closing": h_speech, "statement": h_statement,
+    "choice": h_choice, "second": h_second, "counter": h_counter, "testify": h_testify,
+    "exam": h_exam, "midlaw": h_midlaw, "last": h_last,
+}
+
+
+def do_step(trial, step, verb, arg, now, rng, auto=""):
+    """Выполняет действие шага. Ошибка (Reject) до первого изменения оставляет шаг на месте."""
+    HANDLERS[step["kind"]](trial, step, verb, arg, rng, auto)
+    trial.cur = None
+
+
+# ───────────── Оценка судьи ─────────────
+
+def count_materials(trial):
+    """Улики и экспертизы, ещё не учтённые судьёй, дают баллы лагерям. Возвращает строки для протокола."""
+    notes = []
+    for camp in ("pros", "def"):
+        items = [e for e in trial.evidence if e["camp"] == camp and not e["counted"]]
+        if items:
+            raw = sum(e["weight"] for e in items)
+            got = min(raw, D.EVIDENCE_CAP)
+            for e in items:
+                e["counted"] = True
+            award(trial, camp, got)
+            ids = ", ".join(f"#{e['id']} ({D.WEIGHT_WORDS[e['weight']]})" for e in items)
+            line = f"улики {CAMP_GEN[camp]}: {ids}: {got} {_plural(got, 'балл', 'балла', 'баллов')}"
+            if raw > got:
+                line += f"; бонус упёрся в предел {D.EVIDENCE_CAP}, лишнее не засчиталось"
+            notes.append(line)
+        exps = [x for x in trial.experts if x["camp"] == camp and not x["counted"]]
+        if exps:
+            raw = sum(expert_weight(x) for x in exps)
+            got = min(raw, D.EXPERT_CAP)
+            for x in exps:
+                x["counted"] = True
+            award(trial, camp, got)
+            ids = ", ".join(f"#{x['id']} (вес {expert_weight(x)})" for x in exps)
+            line = f"экспертизы {CAMP_GEN[camp]}: {ids}: {got} {_plural(got, 'балл', 'балла', 'баллов')}"
+            if raw > got:
+                line += f"; бонус упёрся в предел {D.EXPERT_CAP}, лишнее не засчиталось"
+            notes.append(line)
+    return notes
+
+
+def end_round(trial, now, rng):
+    rnd = trial.rnd
+    notes = count_materials(trial)
+    pts = round_pts(trial, rnd)
+    pros, deff = pts["pros"], pts["def"]
+    diff = pros - deff
+    lead = "pros" if diff > 0 else "def" if diff < 0 else None
+    size = "big" if abs(diff) >= D.ADV_BIG else "small" if abs(diff) >= D.ADV_SMALL else None
+
+    lines = [f"Баллы раунда: обвинение {pros}, защита {deff}."]
+    lines += [f"Учтено: {n}." for n in notes]
+    contras = [c for c in trial.contras if c["stage"] == "trial" and not c["revealed"]]
+    if rnd in (2, 3) and contras:
+        lines.append("Заявленные, но не раскрытые противоречия: "
+                     + ", ".join(f"#{c['id']} ({CAMP_WORDS[c['camp']]})" for c in contras)
+                     + ": баллов не дают, пока не выявлены в допросе.")
+
+    changes, chat = [], []
+    if rnd < 4:
+        trial.round_bonus = {}
+        if lead and size:
+            win = D.ADV_BONUS[size]
+            lose = D.ADV_TRAILING[size]
+            names = {"pros": ["prosecutor"], "def": ["lawyer", "defendant"]}
+            for actor in names[lead]:
+                trial.round_bonus.setdefault(actor, []).append([win, f"за преимущество из {rnd}-го раунда"])
+            if lose:
+                for actor in names["def" if lead == "pros" else "pros"]:
+                    trial.round_bonus.setdefault(actor, []).append([lose, f"за отставание в {rnd}-м раунде"])
+            changes.append(
+                f"преимущество у {CAMP_GEN[lead]}: {signed_n(win)} ко всем броскам {CAMP_GEN[lead]} "
+                f"в раунде {rnd + 1}"
+                + (f", {signed_n(lose)} противоположной стороне" if lose else ""))
+            chat.append(f"Преимущество у {CAMP_GEN[lead]} ({'значительное' if size == 'big' else 'небольшое'}): "
+                        f"на следующий раунд {CAMP_WORDS[lead]} получает бонус"
+                        + (", соперник получает штраф." if lose else "."))
+        else:
+            changes.append(f"раунд прошёл почти вничью: поправок на раунд {rnd + 1} нет")
+            chat.append("Раунд прошёл почти вничью: поправок на следующий раунд нет.")
+    else:
+        total_p, total_d = total_pts(trial)
+        balance = total_p - total_d
+        label = next(text for edge, text in D.PRELIM_STEPS if balance >= edge)
+        trial.prelim = {"balance": balance, "label": label}
+        changes.append(f"предварительная оценка процесса: {label} (всего баллов: обвинение {total_p}, защита {total_d})")
+        chat.append(f"Предварительная оценка судьи: {label}.")
+
+    log_block(trial, "Судья", "оценка раунда", before=lines, changes=changes)
+    say(trial, f"🧑‍⚖️ <b>Судья оценил раунд {rnd}.</b> " + " ".join(chat))
+
+    if rnd < 4:
+        start_round(trial, rnd + 1, now)
+    else:
+        start_jury_call(trial, now, rng)
+
+
+def signed_n(n):
+    return f"+{n}" if n >= 0 else f"{n}"
+
+
+# ───────────── Свидетели ─────────────
+
+WSIDE = {"prosecutor": "w_pros", "lawyer": "w_def"}
+
+
+def settled(trial, side):
+    return bool(trial.witnesses[WSIDE[side]]) or side in trial.no_witness or is_npc(trial, side)
+
+
+def open_witness_call(trial, step, now):
+    trial.deadline = now + step["secs"]
+    if not trial.flags.get("wc_said"):
+        trial.flags["wc_said"] = True
+        say(trial, "\n".join([
+            "🧑‍⚖️ Каждая сторона может вызвать одного свидетеля из участников чата. Это необязательно.",
+            "• <code>/суд свидетель @имя</code> (или ответом на сообщение) — пригласить",
+            "• <code>/суд принять</code> или <code>/суд отказаться</code> — ответ приглашённого",
+            "• <code>/суд без свидетеля</code> — обойтись без него",
+            f"Без свидетеля никто не штрафуется. Время: {span(step['secs'])}.",
+        ]))
+    if all(settled(trial, s) for s in ("prosecutor", "lawyer")):
+        close_witness_call(trial, now, quiet=True)
+
+
+def close_witness_call(trial, now, quiet=False):
+    for inv in trial.invites:
+        if inv["status"] == "pending":
+            inv["status"] = "expired"
+    names = []
+    for actor, side in (("w_pros", "обвинения"), ("w_def", "защиты")):
+        p = trial.witnesses.get(actor)
+        names.append(f"свидетель {side} — {p['name']}" if p else f"свидетеля {side} нет")
+    log_block(trial, "Суд", "вызов свидетелей",
+              before=[f"Итог: {'; '.join(names)}."]
+              + [f"Приглашение для {inv['user']['name']} ({CAMP_WORDS['pros' if inv['side'] == 'prosecutor' else 'def']}): "
+                 f"{ {'declined': 'отказ', 'expired': 'нет ответа в срок', 'accepted': 'принято'}[inv['status']] }."
+                 for inv in trial.invites],
+              changes=["отсутствие свидетеля не даёт другой стороне ни бонусов, ни штрафов"])
+    mentions = []
+    for actor, side in (("w_pros", "обвинения"), ("w_def", "защиты")):
+        p = trial.witnesses.get(actor)
+        mentions.append(f"{ICONS[actor]} Свидетель {side}: {mention(p)}" if p else f"{ICONS[actor]} Свидетеля {side} нет")
+    say(trial, "\n".join(["🧑‍⚖️ Вызов свидетелей окончен."] + mentions
+                         + ["Допрос начинается; отсутствие свидетеля ничего не меняет в расчётах."]))
+    trial.flags["wc_said"] = False
+    trial.cur = None
+    build_cross(trial)
+
+
+def cmd_invite(trial, user_id, target, now):
+    actor = actor_of(trial, user_id)
+    if actor not in ("prosecutor", "lawyer"):
+        raise Reject("⛔ Свидетелей вызывают только прокурор и адвокат.")
+    if not (trial.cur and trial.cur["kind"] == "wcall"):
+        raise Reject("❌ Свидетелей можно вызывать только в начале третьего раунда.")
+    wactor = WSIDE[actor]
+    if trial.witnesses[wactor]:
+        raise Reject("❌ У вашей стороны уже есть свидетель.")
+    if any(i["status"] == "pending" and i["side"] == actor for i in trial.invites):
+        raise Reject("⏳ Ваше приглашение ещё ждёт ответа. Подождите или дождитесь отказа.")
+    if trial.invite_count[actor] >= D.MAX_INVITES:
+        raise Reject(f"❌ Больше {D.MAX_INVITES} приглашений от одной стороны не бывает.")
+    if target is None:
+        raise Reject("❌ Укажите участника: <code>/суд свидетель @имя</code> или ответьте командой на его сообщение.")
+    if target.get("bot"):
+        raise Reject("❌ Ботов в свидетели не вызывают.")
+    if target["id"] in role_ids(trial):
+        raise Reject("❌ Этот участник уже занят в процессе: роли нельзя совмещать, "
+                     "и один человек не бывает свидетелем обеих сторон.")
+    if actor_of(trial, target["id"]) or leader_camp(trial, target["id"]):
+        raise Reject("❌ Этот участник уже занят в процессе.")
+    if actor in trial.no_witness:
+        trial.no_witness.remove(actor)
+    trial.invite_count[actor] += 1
+    person_t = {"id": target["id"], "name": target["name"]}
+    trial.invites.append({"side": actor, "user": person_t, "status": "pending",
+                          "until": now + D.INVITE_SECONDS})
+    say(trial, f"📨 {nm(trial, actor)} зовёт свидетеля {'обвинения' if actor == 'prosecutor' else 'защиты'}: "
+               f"{mention(person_t)}.\n"
+               f"{mention(person_t)}, ответьте: <code>/суд принять</code> или <code>/суд отказаться</code> "
+               f"({span(D.INVITE_SECONDS)}). Свидетель поддерживает позицию позвавшей стороны.")
+
+
+def cmd_invite_answer(trial, user_id, verb, now):
+    inv = next((i for i in trial.invites if i["status"] == "pending" and i["user"]["id"] == user_id), None)
+    if inv is None:
+        return False
+    side = inv["side"]
+    if verb == "принять":
+        inv["status"] = "accepted"
+        trial.witnesses[WSIDE[side]] = inv["user"]
+        say(trial, f"✅ Приглашение принято: свидетелем {'обвинения' if side == 'prosecutor' else 'защиты'} "
+                   f"будет {mention(inv['user'])}.")
+    else:
+        inv["status"] = "declined"
+        say(trial, f"🙅 Приглашение отклонено: {mention(inv['user'])} свидетелем не будет. "
+                   f"{nm(trial, side)} может позвать другого.")
+    return True
+
+
+def cmd_no_witness(trial, user_id):
+    actor = actor_of(trial, user_id)
+    if actor not in ("prosecutor", "lawyer"):
+        raise Reject("⛔ Это решение принимают прокурор и адвокат.")
+    if not (trial.cur and trial.cur["kind"] == "wcall"):
+        raise Reject("❌ Сейчас нет вызова свидетелей.")
+    if trial.witnesses[WSIDE[actor]]:
+        raise Reject("❌ Ваш свидетель уже принял приглашение.")
+    if actor not in trial.no_witness:
+        trial.no_witness.append(actor)
+    for inv in trial.invites:
+        if inv["side"] == actor and inv["status"] == "pending":
+            inv["status"] = "expired"
+    say(trial, f"➖ {nm(trial, actor)} обойдётся без свидетеля. Это никого не штрафует.")
+
+
+def expire_invites(trial, now):
+    for inv in trial.invites:
+        if inv["status"] == "pending" and now >= inv["until"]:
+            inv["status"] = "expired"
+            say(trial, f"⌛ Приглашение для {mention(inv['user'])} осталось без ответа. "
+                       f"{nm(trial, inv['side'])} может позвать другого.")
+
+
+# ───────────── Улики и противоречия ─────────────
+
+def cmd_evidence(trial, user_id, arg, rng):
+    actor = actor_of(trial, user_id)
+    if actor not in ("prosecutor", "lawyer"):
+        raise Reject("⛔ Улики представляют только прокурор и адвокат.")
+    if trial.phase != "trial" or trial.rnd not in (1, 2, 3):
+        raise Reject("❌ Улики принимаются только в раундах 1-3.")
+    text = check_text(arg, "улика")
+    camp = CAMP[actor]
+    if len([e for e in trial.evidence if e["camp"] == camp]) >= D.MAX_EVIDENCE:
+        raise Reject(f"❌ Каждая сторона может представить не больше {D.MAX_EVIDENCE} улик.")
+    eid = f"E{len(trial.evidence) + 1}"
+    roll = roll_d20(trial.dc, mods_for(trial, actor, oneshot=False), rng)
+    weight = D.EVIDENCE_POINTS[roll.band]
+    author = person_of(trial, actor)
+    trial.evidence.append({"id": eid, "camp": camp, "author": author, "text": text, "weight": weight,
+                           "band": roll.band, "round": trial.rnd, "counted": False})
+    log_block(trial, TITLES[actor], f"улика #{eid}", [("Бросок на доказательную значимость", roll)],
+              changes=[f"улика признана {D.WEIGHT_INSTR[weight]}: {weight} из {D.EVIDENCE_CAP} возможных баллов "
+                       f"{CAMP_GEN[camp]}, судья засчитает их в конце раунда"],
+              before=[f"Улика #{eid} (сторона: {CAMP_WORDS[camp]}, представил: {wrote_by(author)}). Текст дословно:", text])
+    say(trial, f"📎 Улика #{eid} приобщена от {CAMP_GEN[camp]} ({mention(author)}): «{esc(one_line(text))}»\n"
+               f"{mark(roll)}: суд счёл её {D.WEIGHT_INSTR[weight]}.")
+
+
+def cmd_contradiction_trial(trial, user_id, arg):
+    actor = actor_of(trial, user_id)
+    if actor not in ("prosecutor", "lawyer"):
+        raise Reject("⛔ Противоречия в процессе заявляют только прокурор и адвокат.")
+    if trial.rnd not in (2, 3):
+        raise Reject("❌ Противоречия заявляют во 2-м и 3-м раундах: их раскрывают в допросе.")
+    text = check_text(arg, "противоречие")
+    camp = CAMP[actor]
+    if len([c for c in trial.contras if c["camp"] == camp and c["stage"] == "trial"]) >= D.MAX_CONTRADICTIONS:
+        raise Reject(f"❌ Каждая сторона может заявить не больше {D.MAX_CONTRADICTIONS} противоречий.")
+    cid = f"C{len(trial.contras) + 1}"
+    author = person_of(trial, actor)
+    trial.contras.append({"id": cid, "camp": camp, "author": author, "text": text, "revealed": False,
+                          "stage": "trial", "round": trial.rnd})
+    log_block(trial, TITLES[actor], f"противоречие #{cid}",
+              before=[f"Противоречие #{cid} (сторона: {CAMP_WORDS[camp]}, заявил: {wrote_by(author)}). Текст дословно:", text],
+              changes=["бросок не нужен: смысл текста суд не оценивает",
+                       "баллов даёт только после того, как будет выявлено удачным вопросом в допросе"])
+    say(trial, f"⚠️ Противоречие #{cid} заявлено от {CAMP_GEN[camp]}: «{esc(one_line(text))}»\n"
+               f"Выявить его можно удачным допросом в 3-м раунде.")
+
+
+# ───────────── Присяжные ─────────────
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def sign_of(camp):
+    return 1 if camp == "obv" else -1
+
+
+def juror_label(j):
+    return f"Присяжный №{j['num']} ({', '.join(P.trait_words(j))})"
+
+
+def make_jury(trial, rng):
+    """Семь ботов с закрытыми чертами. Начальная склонность идёт от итога процесса,
+    личной предвзятости и случайного разброса. Игрокам она не показывается."""
+    pros, deff = total_pts(trial)
+    balance = clamp(pros - deff, -D.BALANCE_CAP, D.BALANCE_CAP)
+    jurors = []
+    for i in range(1, D.BOT_JURORS + 1):
+        traits = {t: rng.randint(1, 5) for t in D.TRAITS}
+        bias_dir = rng.choice((-1, 0, 0, 1))
+        bias = bias_dir * D.BIAS_UNIT * traits["biased"] / 3
+        base = balance * D.BALANCE_SCALE * (1 + 0.12 * (traits["impressionable"] - 3))
+        if base > 0:
+            base *= 1 - 0.1 * (traits["skeptic"] - 3)
+        s = clamp(base + bias + rng.gauss(0, D.NOISE), -D.LEAN_LIMIT, D.LEAN_LIMIT)
+        conf = clamp(1.0 + 0.5 * abs(s) + 0.35 * (traits["principled"] - 3), 0.0, D.CONF_MAX)
+        jurors.append({"num": i, "traits": traits, "bias_dir": bias_dir, "s": s, "s0": s, "conf": conf,
+                       "conf0": conf, "rel": {"obv": rng.choice((-1, 0, 0, 1)), "def": rng.choice((-1, 0, 0, 1))},
+                       "heat": 0})
+    return jurors
+
+
+def vote_of(j):
+    guilty_at = D.GUILTY_AT + D.SKEPTIC_STEP * (j["traits"]["skeptic"] - 3)
+    if j["s"] >= guilty_at:
+        return "guilty"
+    if j["s"] <= D.INNOCENT_AT:
+        return "innocent"
+    return "insufficient"
+
+
+def susceptibility(j):
+    t = j["traits"]
+    return clamp(1 + 0.22 * (t["impressionable"] - 3) + 0.12 * (t["credulous"] - 3)
+                 - 0.22 * (t["principled"] - 3) - 0.1 * (t["skeptic"] - 3), 0.4, 1.8)
+
+
+def resist_factor(j):
+    return 1 / (1 + 0.3 * j["conf"]) * max(0.5, 1 - 0.08 * j["heat"])
+
+
+def shift(j, delta):
+    """Двигает присяжного и обновляет его уверенность: движение к центру её подтачивает."""
+    before = j["s"]
+    j["s"] = clamp(before + delta, -D.LEAN_LIMIT, D.LEAN_LIMIT)
+    moved = j["s"] - before
+    if moved * before < 0:
+        j["conf"] = max(0.0, j["conf"] - 0.6 * min(1.0, abs(moved)))
+    elif moved * before > 0:
+        j["conf"] = min(D.CONF_MAX, j["conf"] + 0.2 * min(1.0, abs(moved)))
+    return moved
+
+
+def snapshot(trial):
+    return {j["num"]: j["s"] for j in trial.jurors}
+
+
+def moved_lines(trial, before, skip=()):
+    """Строки протокола: кто из присяжных заметно сдвинулся. Остальные одной фразой."""
+    lines, quiet = [], 0
+    for j in trial.jurors:
+        if j["num"] in skip:
+            continue
+        delta = j["s"] - before[j["num"]]
+        if abs(delta) >= 0.8:
+            lines.append(f"{juror_label(j)}: {P.move_words(delta)} {P.direction_words(delta)}.")
+        else:
+            quiet += 1
+    if quiet:
+        lines.append(f"Остальные присяжные ({quiet}) почти не изменили мнения.")
+    return lines
+
+
+def reason_words(j, d, band, delta):
+    t = j["traits"]
+    small = abs(delta) < 0.8
+    if band == "crit_fail":
+        return "нажим вызвал раздражение, и присяжный отодвинулся от этой стороны"
+    if band == "fail":
+        return "довод не нашёл отклика"
+    if small and t["skeptic"] >= 4:
+        return "скептичный присяжный не поверил давлению без новой улики"
+    if small and t["principled"] >= 4:
+        return "принципиальный присяжный не стал менять мнение под нажимом"
+    if small and j["bias_dir"] * d < 0 and t["biased"] >= 4:
+        return "предвзятость к другой стороне мешала согласиться"
+    if small and j["conf"] >= 3:
+        return "присяжный был слишком уверен в своей позиции"
+    if not small and t["impressionable"] >= 4:
+        return "впечатлительный присяжный откликнулся сильнее обычного"
+    if not small and t["credulous"] >= 4:
+        return "доверчивый присяжный легко поверил"
+    return "обычная реакция на довод"
+
+
+# ───────────── Старт совещания ─────────────
+
+def start_jury_call(trial, now, rng):
+    trial.phase = "jury_call"
+    trial.cur = None
+    trial.queue = []
+    trial.deadline = now + D.JURY_CALL_SECONDS
+    say(trial, "\n".join([
+        "🏛 Прения окончены. Дело уходит к присяжным: девять человек, из них два лидера-игрока и семь ботов.",
+        f"Набор лидеров ({span(D.JURY_CALL_SECONDS)}), участникам процесса лидерами быть нельзя:",
+        "• <code>/суд лидер обвинения</code> — убеждать коллегию, что доказательств хватает для приговора",
+        "• <code>/суд лидер оправдания</code> — убеждать, что подсудимый невиновен или доказательств мало",
+        "Желающих больше двух на позицию — выбор случайный. Пустые места займут боты.",
+    ]), solo=True)
+
+
+def cmd_leader(trial, user, arg, now):
+    uid = user["id"]
+    if trial.phase != "jury_call":
+        raise Reject("❌ Набор лидеров сейчас не идёт.")
+    if uid in role_ids(trial) or actor_of(trial, uid):
+        raise Reject("⛔ Участники процесса не могут быть присяжными: роли несовместимы.")
+    word = (arg or "").strip().lower()
+    if word.startswith("обвин"):
+        camp = "obv"
+    elif word.startswith(("оправд", "защит")):
+        camp = "def"
+    else:
+        raise Reject("❌ Укажите позицию: <code>/суд лидер обвинения</code> или <code>/суд лидер оправдания</code>.")
+    other = "def" if camp == "obv" else "obv"
+    if any(v["id"] == uid for v in trial.volunteers[other]):
+        raise Reject("❌ Вы уже записались лидером другой группы. Одному человеку достаточно одной позиции.")
+    if any(v["id"] == uid for v in trial.volunteers[camp]):
+        raise Reject("✔ Вы уже записаны на эту позицию.")
+    trial.volunteers[camp].append({"id": uid, "name": user["name"]})
+    say(trial, f"🙋 {mention(user)} претендует на роль {LEADER_GEN[camp]}"
+               f" ({len(trial.volunteers[camp])} {_plural(len(trial.volunteers[camp]), 'желающий', 'желающих', 'желающих')}).")
+
+
+def close_jury_call(trial, now, rng):
+    lines = []
+    for camp in ("obv", "def"):
+        pool = trial.volunteers[camp]
+        if pool:
+            chosen = rng.choice(pool)
+            trial.leaders[camp] = chosen
+            tail = f" (выбран случайно из {len(pool)})" if len(pool) > 1 else ""
+            lines.append(f"{'🔴' if camp == 'obv' else '🔵'} {LEADER_TITLES[camp].capitalize()}: {mention(chosen)}{tail}")
+        else:
+            lines.append(f"{'🔴' if camp == 'obv' else '🔵'} {LEADER_TITLES[camp].capitalize()}: бот (желающих не нашлось)")
+    say(trial, "\n".join(["🏛 Лидеры коллегии определены:"] + lines))
+    start_deliberation(trial, now, rng)
+
+
+def materials_lines(trial):
+    """Материалы для лидеров: ссылки по ID. Тексты игроков идут как есть, в одну строку."""
+    lines = []
+    for e in trial.evidence:
+        lines.append(f"#{e['id']} улика {CAMP_GEN[e['camp']]}, {D.WEIGHT_WORDS[e['weight']]}: «{esc(one_line(e['text']))}»")
+    for x in trial.experts:
+        lines.append(f"#{x['id']} экспертиза {CAMP_GEN[x['camp']]} «{esc(one_line(x['subject']))}»: "
+                     f"качество {D.LEVEL_QUALITY[x['quality']]}, сила {D.LEVEL_FORCE[x['force']]}, "
+                     f"итоговая значимость: {D.WEIGHT_WORDS[expert_weight(x)]}")
+    for c in trial.contras:
+        state = "выявлено" if c["revealed"] else "заявлено, не раскрыто"
+        lines.append(f"#{c['id']} противоречие {CAMP_GEN[c['camp']]} ({state}): «{esc(one_line(c['text']))}»")
+    for a in trial.flags.get("appeals", []):
+        lines.append(f"экспертиза #{a['id']}: {a['kind']}, {D.BAND_WORDS[a['band']]}")
+    for actor, title in (("w_pros", "обвинения"), ("w_def", "защиты")):
+        p = trial.witnesses.get(actor)
+        if p:
+            band = trial.testimony.get(actor)
+            lines.append(f"свидетель {title}: {esc(p['name'])}" + (f", показания: {D.BAND_WORDS[band]}" if band else ""))
+    return lines or ["Ни улик, ни экспертиз, ни противоречий стороны не представили."]
+
+
+def start_deliberation(trial, now, rng):
+    trial.phase = "deliberation"
+    trial.jurors = make_jury(trial, rng)
+    trial.actions_left = {"obv": D.LEADER_ACTIONS, "def": D.LEADER_ACTIONS}
+    trial.finished = []
+    trial.deadline = now + D.DELIBERATION_SECONDS
+    for camp in ("obv", "def"):
+        trial.npc_due[camp] = now + rng.uniform(*D.NPC_GAP)
+    # Протокол: состав коллегии словами
+    pros, deff = total_pts(trial)
+    lines = [
+        "Коллегия: девять присяжных. Лидеры групп - "
+        + "; ".join(leader_name_plain(trial, c) for c in ("obv", "def")) + ". Остальные семь - боты.",
+        f"Предварительная оценка судьи: {trial.prelim['label']}.",
+        "Скрытое состояние ботов перед совещанием (игроки его не видели):",
+    ]
+    for j in trial.jurors:
+        lines.append(f"{juror_label(j)}: {P.lean_words(j['s0'], j['conf0'])}.")
+    trial.log.append({"sec": "jury", "head": "[Совещание | Состав коллегии]", "lines": lines})
+    mats = materials_lines(trial)
+    say(trial, "📂 <b>Материалы дела для лидеров</b> (ссылайтесь на ID):\n" + "\n".join(mats), solo=True)
+    say(trial, "\n".join([
+        f"🧑‍⚖️ Предварительная оценка судьи: {trial.prelim['label']}.",
+        f"🗳 Закрытое совещание ({span(D.DELIBERATION_SECONDS)}): у каждого лидера {D.LEADER_ACTIONS} действия.",
+        "<code>/суд убедить N</code> · <code>/суд сомнение N</code> · <code>/суд объединить</code> · "
+        "<code>/суд противоречие текст</code> · <code>/суд порядок</code>",
+        "N — номер присяжного от 1 до 7. Закончить раньше: <code>/суд завершить</code>.",
+    ]), solo=True)
+    if rng.random() < D.START_EVENT_CHANCE:
+        run_event(trial, rng, "в начале совещания")
+    npc_catchup(trial, now, rng)
+
+
+# ───────────── Случайные события ─────────────
+
+EVENT_KINDS = ("dispute", "scandal", "argument", "split", "reconcile", "drawn_out", "agreement", "trust_loss")
+
+
+def pick_by(trial, rng, key, n):
+    pool = sorted(trial.jurors, key=lambda j: -(j["traits"][key] + rng.random() * 2))
+    return pool[:n]
+
+
+def run_event(trial, rng, when=""):
+    kinds = [k for k in EVENT_KINDS if k != trial.last_event]
+    kind = rng.choice(kinds)
+    trial.last_event = kind
+    before = snapshot(trial)
+    a = b = None
+    camp_word = ""
+    if kind == "dispute":
+        a, b = pick_by(trial, rng, "conflict", 2)
+        for j in (a, b):
+            j["heat"] = min(3, j["heat"] + 1)
+        for j in trial.jurors:
+            if j["traits"]["conflict"] >= 4:
+                j["heat"] = min(3, j["heat"] + 1)
+                shift(j, 0.5 * (1 if j["s"] >= 0 else -1))
+        what = "спор довёл конфликтных присяжных до ожесточения: они крепче вцепились в свои позиции"
+    elif kind == "scandal":
+        a, b = pick_by(trial, rng, "conflict", 2)
+        for j in (a, b):
+            j["heat"] = min(3, j["heat"] + 2)
+            j["conf"] = max(0.0, j["conf"] - 0.5)
+            for camp in ("obv", "def"):
+                j["rel"][camp] = max(-2, j["rel"][camp] - 1)
+        what = "двое присяжных рассорились: их доверие к обоим лидерам упало, уверенность пошатнулась"
+    elif kind == "argument":
+        a = pick_by(trial, rng, "impressionable", 1)[0]
+        lead = trial.prelim["balance"] if trial.prelim else 0
+        d = 1 if lead > 0 else -1 if lead < 0 else rng.choice((-1, 1))
+        if rng.random() < 0.3:
+            d = -d
+        for j in trial.jurors:
+            shift(j, d * 0.45 * (0.8 + 0.1 * j["traits"]["impressionable"]))
+        shift(a, d * 0.8)
+        what = f"довод прозвучал {'в пользу обвинения' if d > 0 else 'в пользу оправдания'}: впечатлительные присяжные поддались сильнее"
+        b = a
+    elif kind == "split":
+        for j in trial.jurors:
+            if abs(j["s"]) >= 1:
+                shift(j, 0.4 * (1 if j["s"] > 0 else -1))
+            j["heat"] = min(3, j["heat"] + (1 if j["traits"]["conflict"] >= 3 else 0))
+        what = "коллегия разделилась на лагеря: определившиеся присяжные отошли от середины"
+    elif kind == "reconcile":
+        for j in trial.jurors:
+            j["heat"] = max(0, j["heat"] - 1)
+            j["s"] *= 0.95
+        what = "обстановка разрядилась: раздражение спало, позиции чуть смягчились"
+    elif kind == "drawn_out":
+        for j in trial.jurors:
+            j["s"] *= 0.94 if j["traits"]["principled"] >= 4 else 0.86
+            j["conf"] = max(0.0, j["conf"] - 0.3)
+        what = "усталость сделала присяжных осторожнее: уверенность упала, позиции сместились к середине"
+    elif kind == "agreement":
+        pos = [j for j in trial.jurors if j["s"] > 0.5]
+        neg = [j for j in trial.jurors if j["s"] < -0.5]
+        if pos and neg:
+            a, b = rng.choice(pos), rng.choice(neg)
+            mid = (a["s"] + b["s"]) / 2
+            a["s"], b["s"] = (a["s"] + mid) / 2, (b["s"] + mid) / 2
+            what = "двое присяжных с противоположными взглядами сошлись ближе к середине"
+        else:
+            what = "попытка найти общий язык ничего не изменила: спорить было не с кем"
+            a = b = None
+            kind = "reconcile"
+    else:
+        camp = trial.last_actor or rng.choice(("obv", "def"))
+        for j in trial.jurors:
+            j["rel"][camp] = max(-2, j["rel"][camp] - 1)
+        camp_word = LEADER_SHORT[camp]
+        what = f"присяжные потеряли доверие к лидеру {camp_word}: он слишком давил"
+    text = rng.choice(L.EVENT_TEXTS[kind])
+    num_a = a["num"] if a else 0
+    num_b = b["num"] if b and b is not a else (a["num"] if a else 0)
+    text = text.format(a=num_a, b=num_b, camp=camp_word)
+    say(trial, "🎲 Событие" + (f" {when}" if when else "") + f": {text}")
+    lines = [f"Событие в совещательной комнате: {text}", f"Что изменилось: {what}."] + moved_lines(trial, before)
+    trial.log.append({"sec": "jury", "head": "[Совещание | Случайное событие]", "lines": lines})
+
+
+def maybe_event(trial, rng):
+    if rng.random() < D.EVENT_CHANCE:
+        run_event(trial, rng)
+
+
+# ───────────── Действия лидеров ─────────────
+
+def leader_label(trial, camp):
+    p = trial.leaders.get(camp)
+    icon = "🔴" if camp == "obv" else "🔵"
+    return f"{icon} {LEADER_TITLES[camp].capitalize()} {mention(p)}" if p else f"{icon} Бот — {LEADER_TITLES[camp]}"
+
+
+def leader_name_plain(trial, camp):
+    p = trial.leaders.get(camp)
+    return f"{LEADER_TITLES[camp].capitalize()} {p['name']}" if p else f"Бот — {LEADER_TITLES[camp]}"
+
+
+def do_leader(trial, camp, verb, num, text, now, rng):
+    """Одно тактическое действие лидера. Проверки допустимости сделаны до вызова."""
+    d = sign_of(camp)
+    key = f"leader_{camp}"
+    roll = throw(trial, key, rng, dc=D.DELIB_DC)
+    band = roll.band
+    before = snapshot(trial)
+    plain = leader_name_plain(trial, camp)
+    head = f"[Совещание | {plain} — {verb}]"
+    lines_after, chat = [], []
+    target = next((j for j in trial.jurors if j["num"] == num), None) if num else None
+
+    if verb == "убедить":
+        power = D.PERSUADE_POWER[band]
+        if power > 0:
+            f = susceptibility(target)
+            if target["bias_dir"] * d < 0:
+                f *= 0.7
+            if target["s"] * d < -1:
+                f /= 1 + 0.2 * trial.cohesion["def" if camp == "obv" else "obv"]
+            delta = d * power * f * resist_factor(target) * (1 + 0.15 * target["rel"][camp])
+            target["rel"][camp] = min(2, target["rel"][camp] + 1)
+        elif power < 0:
+            delta = d * power * 0.7 * susceptibility(target)
+            target["rel"][camp] = max(-2, target["rel"][camp] - 1)
+            target["heat"] = min(3, target["heat"] + 1)
+        else:
+            delta = 0.0
+        moved = shift(target, delta)
+        lines_after.append(f"{juror_label(target)}: {P.move_words(moved)}"
+                           + (" " + P.direction_words(moved) if abs(moved) >= 0.25 else "")
+                           + f" ({reason_words(target, d, band, moved)}).")
+        lines_after += moved_lines(trial, before, skip=(num,))
+        chat.append(f"🗣 {leader_label(trial, camp)} убеждает присяжного №{num}. {mark(roll)}.")
+        chat.append(f"Присяжный №{num} {L.REACTIONS[band]}.")
+        what = f"убеждает присяжного №{num}"
+    elif verb == "сомнение":
+        f = D.DOUBT_POWER[band]
+        if f > 0:
+            shrink = clamp(f * (1 + 0.2 * (target["traits"]["skeptic"] - 3)), 0.0, 0.8)
+            target["s"] *= 1 - shrink
+            cut = {"crit_ok": 1.5, "strong": 1.2, "ok": 0.8}[band] * (1 + 0.1 * (target["traits"]["skeptic"] - 3))
+            target["conf"] = max(0.0, target["conf"] - cut)
+        elif band == "crit_fail":
+            target["conf"] = min(D.CONF_MAX, target["conf"] + 0.5)
+            target["heat"] = min(3, target["heat"] + 1)
+        moved = target["s"] - before[num]
+        lines_after.append(f"{juror_label(target)}: " + (
+            "уверенность в позиции заметно пошатнулась" if f > 0 and band in ("strong", "crit_ok")
+            else "засомневался" if f > 0
+            else "упёрся и стал увереннее" if band == "crit_fail" else "остался при своём") + ".")
+        lines_after += moved_lines(trial, before, skip=(num,))
+        chat.append(f"🗣 {leader_label(trial, camp)} ставит под сомнение позицию присяжного №{num}. {mark(roll)}.")
+        chat.append(f"Присяжный №{num} {L.REACTIONS[band]}.")
+        what = f"ставит под сомнение позицию присяжного №{num}"
+    elif verb == "объединить":
+        f = D.UNITE_POWER[band]
+        names = []
+        if f > 0:
+            for j in trial.jurors:
+                if j["s"] * d >= 0.5:
+                    j["conf"] = min(D.CONF_MAX, j["conf"] + f * 2)
+                    shift(j, d * f * 0.5)
+                    names.append(j["num"])
+            trial.cohesion[camp] = min(3, trial.cohesion[camp] + (2 if band == "crit_ok" else 1))
+        lines_after.append(
+            ("Сторонники лидера сплотились и стали упорнее: присяжные " + ", ".join(f"№{n}" for n in names) + ".")
+            if names else ("Сплотить сторонников не удалось." if f == 0 else "Сплачивать было некого."))
+        chat.append(f"🗣 {leader_label(trial, camp)} сплачивает сторонников. {mark(roll)}.")
+        chat.append("Сторонники лидера стали упорнее." if names else "Сплотить группу не получилось.")
+        what = "объединяет сторонников"
+    elif verb == "противоречие":
+        cid = f"C{len(trial.contras) + 1}"
+        trial.contras.append({"id": cid, "camp": "pros" if camp == "obv" else "def", "author": trial.leaders.get(camp),
+                              "text": text, "revealed": band in ("ok", "strong", "crit_ok"), "stage": "jury", "round": 0})
+        power = D.CONTRA_POWER[band]
+        for j in trial.jurors:
+            f = (0.7 + 0.15 * j["traits"]["skeptic"]) * (1 - 0.08 * (j["traits"]["principled"] - 3)) / (1 + 0.3 * j["conf"])
+            shift(j, d * power * f)
+        lines_after.append(f"Противоречие #{cid} (дословно, указал: {leader_name_plain(trial, camp)}):")
+        lines_after.append(text)
+        lines_after += moved_lines(trial, before)
+        chat.append(f"🗣 {leader_label(trial, camp)} указывает коллегии на противоречие #{cid}: «{esc(one_line(text))}». {mark(roll)}.")
+        chat.append("Коллегия обсуждает довод." if band in ("ok", "strong", "crit_ok") else "Довод не произвёл впечатления.")
+        what = f"выявляет противоречие #{cid}"
+    else:  # порядок
+        cut = D.ORDER_HEAT_CUT[band]
+        for j in trial.jurors:
+            j["heat"] = max(0, j["heat"] - cut)
+        if band == "crit_fail":
+            for j in rng.sample(trial.jurors, 2):
+                j["heat"] = min(3, j["heat"] + 1)
+                j["rel"][camp] = max(-2, j["rel"][camp] - 1)
+        if cut:
+            add_oneshot(trial, key, D.SECOND_ORDER_BONUS, "за удачный призыв к порядку")
+        lines_after.append("Присяжные успокоились: раздражение спало." if cut else
+                           "Призыв к порядку не подействовал." if band == "fail" else
+                           "Призыв к порядку только раззадорил часть присяжных.")
+        chat.append(f"🗣 {leader_label(trial, camp)} призывает к порядку. {mark(roll)}.")
+        chat.append("В комнате стало тише." if cut else "Шум не утих.")
+        what = "призывает к порядку"
+
+    trial.actions_left[camp] -= 1
+    trial.last_actor = camp
+    left = trial.actions_left[camp]
+    chat.append(f"Осталось действий у лидера: {left}.")
+    say(trial, "\n".join(chat))
+    first = lines_after[0].rstrip(".") if lines_after else "ничего существенного"
+    block = P.step_block(head, [("Бросок", roll)], [], [first], before=[f"Действие: {plain} {what}."],
+                         after=lines_after[1:])
+    block["sec"] = "jury"
+    trial.log.append(block)
+    maybe_event(trial, rng)
+
+
+def cmd_leader_action(trial, user_id, verb, arg, now, rng):
+    camp = leader_camp(trial, user_id)
+    if trial.phase != "deliberation":
+        raise Reject("❌ Совещание сейчас не идёт.")
+    if camp is None:
+        raise Reject("⛔ Действовать на совещании могут только лидеры групп.")
+    if verb == "завершить":
+        if camp not in trial.finished:
+            trial.finished.append(camp)
+        say(trial, f"✋ {leader_label(trial, camp)} закончил с доводами.")
+        return
+    if camp in trial.finished or trial.actions_left[camp] <= 0:
+        raise Reject("❌ У вас не осталось действий.")
+    num, text = None, ""
+    if verb in ("убедить", "сомнение"):
+        try:
+            num = int((arg or "").split()[0].lstrip("№#"))
+        except (ValueError, IndexError):
+            raise Reject(f"❌ Укажите номер присяжного: <code>/суд {verb} 3</code> (от 1 до {D.BOT_JURORS}).")
+        if not 1 <= num <= D.BOT_JURORS:
+            raise Reject(f"❌ Присяжные бывают с номерами от 1 до {D.BOT_JURORS}.")
+    elif verb == "противоречие":
+        text = check_text(arg, "противоречие")
+    do_leader(trial, camp, verb, num, text, now, rng)
+
+
+def npc_leader_act(trial, camp, now, rng):
+    d = sign_of(camp)
+    juniors = trial.jurors
+    r = rng.random()
+    if r < 0.55:
+        pool = [j for j in juniors if j["s"] * d < 1] or juniors
+        do_leader(trial, camp, "убедить", rng.choice(pool)["num"], "", now, rng)
+    elif r < 0.75:
+        pool = [j for j in juniors if j["s"] * d < -1] or juniors
+        do_leader(trial, camp, "сомнение", rng.choice(pool)["num"], "", now, rng)
+    elif r < 0.9:
+        do_leader(trial, camp, "объединить", None, "", now, rng)
+    else:
+        do_leader(trial, camp, "порядок", None, "", now, rng)
+
+
+def npc_catchup(trial, now, rng):
+    """Боты-лидеры действуют по расписанию, пока есть действия."""
+    for camp in ("obv", "def"):
+        if trial.leaders.get(camp) is None and trial.actions_left[camp] > 0 and now >= trial.npc_due[camp]:
+            npc_leader_act(trial, camp, now, rng)
+            trial.npc_due[camp] = now + rng.uniform(*D.NPC_GAP)
+
+
+def deliberation_over(trial, now):
+    if now >= trial.deadline:
+        return True
+    for camp in ("obv", "def"):
+        if trial.actions_left[camp] > 0 and camp not in trial.finished:
+            return False
+    return True
+
+
+# ───────────── Голосование и вердикт ─────────────
+
+def end_deliberation(trial, now, rng):
+    trial.phase = "voting"
+    trial.deadline = now + D.VOTE_SECONDS
+    bots = {str(j["num"]): vote_of(j) for j in trial.jurors}
+    trial.votes = {"bots": bots, "obv": None, "def": None}
+    lines = ["Итоги совещания по каждому присяжному (от начала к концу):"]
+    for j in trial.jurors:
+        total = j["s"] - j["s0"]
+        lines.append(
+            f"{juror_label(j)}: перед совещанием {P.lean_words(j['s0'], j['conf0'])}; за совещание "
+            f"{P.move_words(total)}{(' ' + P.direction_words(total)) if abs(total) >= 0.25 else ''}; "
+            f"в итоге проголосует: {D.VOTE_TITLES[bots[str(j['num'])]]}.")
+    trial.log.append({"sec": "jury", "head": "[Совещание | Итоги]", "lines": lines})
+    # Боты-лидеры голосуют сразу по своей позиции.
+    if trial.leaders["obv"] is None:
+        trial.votes["obv"] = "guilty"
+    if trial.leaders["def"] is None:
+        trial.votes["def"] = "innocent" if (trial.prelim and trial.prelim["balance"] <= -2) else "insufficient"
+    humans = [c for c in ("obv", "def") if trial.leaders[c] is not None]
+    if not humans:
+        say(trial, "🔔 Совещание окончено. Присяжные приступают к голосованию.")
+        finish_trial(trial, now, rng)
+        return
+    say(trial, "\n".join([
+        "🔔 Совещание окончено. Семь присяжных проголосовали втайне.",
+        f"Лидеры, ваш голос ({span(D.VOTE_SECONDS)}):",
+        "<code>/суд голос виновен</code> · <code>/суд голос невиновен</code> · "
+        "<code>/суд голос недостаточно</code>",
+        "Кто не проголосует вовремя, тот воздержится.",
+    ]), solo=True)
+
+
+def cmd_vote(trial, user_id, arg, now, rng):
+    camp = leader_camp(trial, user_id)
+    if trial.phase != "voting":
+        raise Reject("❌ Голосование сейчас не идёт.")
+    if camp is None:
+        raise Reject("⛔ Голосуют только лидеры групп: боты уже проголосовали.")
+    if trial.votes.get(camp):
+        raise Reject("✔ Вы уже проголосовали.")
+    word = (arg or "").strip().lower()
+    vote = D.VOTE_WORDS.get(word) or D.VOTE_WORDS.get(word.split()[0] if word else "")
+    if vote is None:
+        raise Reject("❌ Варианты: <code>/суд голос виновен</code>, <code>невиновен</code> или <code>недостаточно</code>.")
+    trial.votes[camp] = vote
+    say(trial, f"🗳 {leader_label(trial, camp)} проголосовал. Решение будет объявлено после подсчёта.")
+    if all(trial.votes.get(c) or trial.leaders[c] is None for c in ("obv", "def")):
+        finish_trial(trial, now, rng)
+
+
+def finish_trial(trial, now, rng):
+    votes = list(trial.votes["bots"].values())
+    abstain = 0
+    for camp in ("obv", "def"):
+        v = trial.votes.get(camp)
+        if v:
+            votes.append(v)
+        else:
+            abstain += 1
+    g, i, n = (votes.count(k) for k in ("guilty", "innocent", "insufficient"))
+    verdict = "guilty" if g >= 5 else "innocent" if i >= 5 else "insufficient"
+
+    vote_lines = ["Голоса ботов: " + ", ".join(
+        f"№{num} - {D.VOTE_TITLES[v]}" for num, v in trial.votes["bots"].items()) + "."]
+    for camp in ("obv", "def"):
+        v = trial.votes.get(camp)
+        vote_lines.append(f"{leader_name_plain(trial, camp)}: "
+                          + (f"голос - {D.VOTE_TITLES[v]}." if v else "не проголосовал вовремя и воздержался."))
+    vote_lines.append(f"Итог: виновен {g}, невиновен {i}, недостаточно доказательств {n}"
+                      + (f", воздержались {abstain}" if abstain else "") + ".")
+    vote_lines.append("Правило: для обвинительного вердикта нужно не меньше 5 голосов «виновен», "
+                      "для оправдательного - не меньше 5 голосов «невиновен», иначе дело завершается "
+                      "выводом «недостаточно доказательств».")
+    trial.log.append({"sec": "end", "head": "[Голосование]", "lines": vote_lines})
+
+    punishment = ""
+    if verdict == "guilty":
+        mitig = bool(trial.flags.get("mitigating"))
+        severity = (D.SEVERITY_BASE + D.SEVERITY_PER_VOTE * (g - 5)
+                    + D.SEVERITY_PER_CRIT * trial.flags.get("pros_crits", 0)
+                    - (D.MITIGATING_CUT if mitig else 0))
+        severity = clamp(severity, 0.0, 1.0)
+        soft = g <= D.SOFT_VOTES or mitig
+        punishment = roll_punishment(trial.sanctions, severity, soft, rng)
+        reason = (f"тяжесть выбрана по числу голосов «виновен» ({g})"
+                  + (", смягчающее обстоятельство (признание или просьба о снисхождении) снизило наказание"
+                     if mitig else "")
+                  + (", лишение свободы условное" if soft else ""))
+        trial.log.append({"sec": "end", "head": "[Наказание]",
+                          "lines": [f"Наказание из санкции статьи {trial.number}: {_strip_html(punishment)}.",
+                                    f"Что повлияло: {reason}."]})
+    title = {"guilty": "ВИНОВЕН", "innocent": "ОПРАВДАН", "insufficient": "НЕДОСТАТОЧНО ДОКАЗАТЕЛЬСТВ"}[verdict]
+    icon = {"guilty": "🔴", "innocent": "🟢", "insufficient": "🟠"}[verdict]
+    flavor = rng.choice({"guilty": L.VERDICT_GUILTY, "innocent": L.VERDICT_INNOCENT,
+                         "insufficient": L.VERDICT_INSUFFICIENT}[verdict])
+    lines = [
+        f"⚖️ <b>ВЕРДИКТ · дело № {esc(trial.case_no)}</b> · ст. {esc(trial.number)} УК РФ",
+        f"Подсудимый: {mention(trial.defendant)}",
+        f"Голоса: виновен {g} · невиновен {i} · недостаточно доказательств {n}"
+        + (f" · воздержались {abstain}" if abstain else ""),
+        f"{icon} <b>{title}</b>",
+    ]
+    if punishment:
+        lines.append(f"Наказание: {punishment}")
+    lines.append(f"<i>{esc(flavor)}</i>")
+    trial.verdict_text = "\n".join(lines)
+    trial.result = {"verdict": verdict, "guilty": g, "innocent": i, "insufficient": n, "abstain": abstain,
+                    "punishment": punishment}
+    trial.log.append({"sec": "end", "head": "[Вердикт]",
+                      "lines": [f"Решение: {title}.", flavor]})
+    trial.phase = "done"
+    say(trial, trial.verdict_text, solo=True)
+    trial.protocol = build_protocol(trial)
+
+
+def _strip_html(text):
+    return text.replace("<b>", "").replace("</b>", "")
+
+
+# ───────────── protocol.txt ─────────────
+
+def build_protocol(trial):
+    created = datetime.fromtimestamp(trial.created).strftime("%d.%m.%Y %H:%M")
+    header = [
+        f"Дело № {trial.case_no} · ст. {trial.number} УК РФ - «{trial.title}»",
+        f"Дата заседания: {created}",
+        "Обстоятельства дела:",
+        trial.circumstance,
+        "",
+        f"Подсудимый: {trial.defendant['name']}",
+        f"Прокурор: {plain_who(trial, 'prosecutor')}",
+        f"Адвокат: {plain_who(trial, 'lawyer')}",
+    ]
+    for actor, title in (("w_pros", "Свидетель обвинения"), ("w_def", "Свидетель защиты")):
+        p = trial.witnesses.get(actor)
+        header.append(f"{title}: {p['name']}" if p else f"{title}: нет")
+    for camp in ("obv", "def"):
+        header.append(f"{LEADER_TITLES[camp].capitalize()}: {leader_name_plain(trial, camp).split(' ', 3)[-1] if trial.leaders.get(camp) else 'бот'}")
+    header.append(f"Порог дела: {trial.dc} (столько нужно набрать на d20 с поправками, чтобы действие удалось).")
+
+    summary = []
+    for e in trial.evidence:
+        summary.append(f"#{e['id']} - улика {CAMP_GEN[e['camp']]}, представил {wrote_by(e['author'])}; "
+                       f"суд счёл её {D.WEIGHT_INSTR[e['weight']]}.")
+    for x in trial.experts:
+        summary.append(f"#{x['id']} - экспертиза {CAMP_GEN[x['camp']]}, запросил {wrote_by(x['author'])}; "
+                       f"качество {D.LEVEL_QUALITY[x['quality']]}, сила {D.LEVEL_FORCE[x['force']]}, "
+                       f"итоговый вес {expert_weight(x)} из {D.EXPERT_CAP}.")
+    for c in trial.contras:
+        state = "выявлено" if c["revealed"] else "заявлено, но не раскрыто"
+        place = "в процессе" if c["stage"] == "trial" else "на совещании"
+        summary.append(f"#{c['id']} - противоречие {CAMP_GEN[c['camp']]} ({place}), {state}.")
+    return P.render(trial, header, summary)
+
+
+# ───────────── Команды игроков ─────────────
+
+LEADER_VERBS = {"убедить", "сомнение", "объединить", "противоречие", "порядок", "завершить"}
+
+
+def _turn_message(trial, step):
+    return f"⏳ Сейчас ход: {nm(trial, step['actor'])}. Ваша команда пока не нужна."
+
+
+def wc_check(trial, now, rng):
+    step = trial.cur
+    if trial.phase == "trial" and step and step["kind"] == "wcall":
+        if all(settled(trial, s) for s in ("prosecutor", "lawyer")) or now >= trial.deadline:
+            close_witness_call(trial, now)
+            advance(trial, now, rng)
+
+
+def _trial_cmd(trial, user, canon, arg, now, rng, target):
+    uid = user["id"]
+    if canon == "улика":
+        return cmd_evidence(trial, uid, arg, rng)
+    if canon == "противоречие":
+        return cmd_contradiction_trial(trial, uid, arg)
+    if canon == "свидетель":
+        cmd_invite(trial, uid, target, now)
+        return
+    if canon == "без":
+        if not (arg or "").lower().startswith("свидетел"):
+            raise Reject("❌ Нужно так: <code>/суд без свидетеля</code>.")
+        cmd_no_witness(trial, uid)
+        wc_check(trial, now, rng)
+        return
+    if canon in ("принять", "отказаться") and any(
+            i["status"] == "pending" and i["user"]["id"] == uid for i in trial.invites):
+        cmd_invite_answer(trial, uid, canon, now)
+        wc_check(trial, now, rng)
+        return
+    step = trial.cur
+    if step is None or step["kind"] == "wcall":
+        raise Reject("❌ Сейчас эта команда не нужна. Команды этой фазы: <code>/суд помощь</code>.")
+    p = person_of(trial, step["actor"])
+    if p is None or p["id"] != uid:
+        if actor_of(trial, uid) or uid == trial.defendant["id"]:
+            raise Reject(_turn_message(trial, step))
+        raise Reject("⛔ Это действие доступно только участникам процесса.")
+    if canon not in allowed_verbs(trial, step):
+        cmds = ", ".join(f"<code>{esc(c)}</code>" for c, _ in step_commands(trial, step))
+        raise Reject(f"❌ На этом шаге доступно: {cmds}.")
+    do_step(trial, step, canon, arg, now, rng)
+    advance(trial, now, rng)
+
+
+def _dispatch(trial, user, verb, arg, now, rng, target):
+    canon = D.ALIASES.get((verb or "").strip().lower())
+    if canon == "действие":
+        parts = (arg or "").split(None, 1)
+        canon = D.ALIASES.get(parts[0].lower()) if parts else None
+        arg = parts[1] if len(parts) > 1 else ""
+        if canon in (None, "действие"):
+            raise Reject("❌ Не знаю такого действия. Что доступно сейчас: <code>/суд помощь</code>.")
+    if canon is None:
+        raise Reject("❓ Не знаю такой команды. Что доступно сейчас: <code>/суд помощь</code>.")
+    if canon == "помощь":
+        say(trial, help_text(trial), solo=True, reply=True)
+        return
+    if canon == "статус":
+        say(trial, status_text(trial, now), solo=True, reply=True)
+        return
+    ph = trial.phase
+    if ph == "done":
+        raise Reject("🏁 Заседание уже окончено.")
+    if ph == "recruit":
+        if canon in ("прокурор", "адвокат"):
+            return claim_role(trial, user, canon, now, rng)
+        raise Reject("❌ Сейчас идёт набор ролей: <code>/суд прокурор</code> или <code>/суд адвокат</code>.")
+    if ph == "trial":
+        return _trial_cmd(trial, user, canon, arg, now, rng, target)
+    if ph == "jury_call":
+        if canon == "лидер":
+            return cmd_leader(trial, user, arg, now)
+        raise Reject("❌ Сейчас набор лидеров: <code>/суд лидер обвинения</code> или <code>/суд лидер оправдания</code>.")
+    if ph == "deliberation":
+        if canon in LEADER_VERBS:
+            return cmd_leader_action(trial, user["id"], canon, arg, now, rng)
+        raise Reject("❌ Идёт совещание присяжных. Команды этой фазы: <code>/суд помощь</code>.")
+    if ph == "voting":
+        if canon == "голос":
+            return cmd_vote(trial, user["id"], arg, now, rng)
+        raise Reject("❌ Идёт голосование. Команда лидеров: <code>/суд голос виновен|невиновен|недостаточно</code>.")
+
+
+def handle(trial, user, verb, arg, now, rng=random, msg_id=None, target=None):
+    """Команда /суд <verb> <arg> от user ({'id', 'name'}). Все ответы суда уходят в trial.outbox.
+    Отклонённая команда состояние не меняет: игроку приходит понятная ошибка."""
+    mark_n = len(trial.pending)
+    try:
+        if msg_id is not None:
+            if msg_id in trial.seen:
+                return
+            trial.seen.append(msg_id)
+            del trial.seen[:-D.SEEN_KEEP]
+        _dispatch(trial, user, verb, arg, now, rng, target)
+    except Reject as e:
+        del trial.pending[mark_n:]
+        say(trial, str(e), solo=True, reply=True)
+    flush_out(trial, reply_first=True)
+
+
+# ───────────── Время, выход игроков, возобновление ─────────────
+
+def timeout_step(trial, step, now, rng):
+    kind = step["kind"]
+    actor = step["actor"]
+    if kind in ("statement", "last"):
+        do_step(trial, step, "отказаться", "", now, rng, auto="время")
+    elif kind == "testify":
+        log_block(trial, TITLES[actor], "показания", before=["Свидетель не явился к даче показаний в срок."],
+                  changes=["баллов никто не получил"])
+        say(trial, f"⏱ {nm(trial, actor)} не дал показаний вовремя: стороны остаются в прежнем положении.")
+        trial.cur = None
+    elif kind in ("second", "midlaw") or (kind == "exam" and step["opt"]):
+        say(trial, f"⏱ {TITLES[actor]} не ответил вовремя: необязательное действие пропущено без штрафа.")
+        do_step(trial, step, "пропустить", "", now, rng)
+    else:
+        skip_step(trial, step, "время хода вышло", penalty=True)
+        trial.cur = None
+    advance(trial, now, rng)
+
+
+def tick(trial, now, rng=random):
+    """Периодическая проверка таймеров и дежурных игроков."""
+    ph = trial.phase
+    if ph == "recruit" and now >= trial.deadline:
+        end_recruit(trial, now, rng)
+    elif ph == "trial":
+        expire_invites(trial, now)
+        step = trial.cur
+        if step is None:
+            advance(trial, now, rng)
+        elif step["kind"] == "wcall":
+            wc_check(trial, now, rng)
+        elif now >= trial.deadline:
+            timeout_step(trial, step, now, rng)
+    elif ph == "jury_call" and now >= trial.deadline:
+        close_jury_call(trial, now, rng)
+    elif ph == "deliberation":
+        npc_catchup(trial, now, rng)
+        if deliberation_over(trial, now):
+            end_deliberation(trial, now, rng)
+    elif ph == "voting" and now >= trial.deadline:
+        finish_trial(trial, now, rng)
+    flush_out(trial)
+
+
+def leave(trial, user_id, now, rng=random):
+    """Участник покинул чат: его роль занимает дежурный или бот, суд продолжается."""
+    if trial.phase == "done":
+        return
+    ph = trial.phase
+    if trial.defendant["id"] == user_id:
+        if ph == "recruit":
+            say(trial, "🏃 Подсудимый покинул зал до начала заседания. Дело закрыто.", solo=True)
+            trial.phase = "done"
+        else:
+            trial.flags["defendant_gone"] = True
+            say(trial, "🏃 Подсудимый покинул зал. Заседание идёт заочно: его ходы считаются молчанием, не признанием.")
+            log_block(trial, "Подсудимый", "покинул зал", changes=["дальше его ходы засчитываются как отказ от показаний"])
+    actor = actor_of(trial, user_id)
+    if actor in ("prosecutor", "lawyer"):
+        setattr(trial, actor, None)
+        if ph == "recruit":
+            say(trial, "🚪 " + TITLES[actor] + " покинул зал, роль снова свободна.\n" + card_text(trial), solo=True)
+        else:
+            trial.npc_used.append(actor)
+            say(trial, f"🚪 {TITLES[actor]} покинул зал. Его место занимает дежурный: кубик бросает секретарь.")
+            log_block(trial, TITLES[actor], "покинул зал", changes=["дальше за него действует дежурный"])
+    elif actor in ("w_pros", "w_def"):
+        trial.witnesses[actor] = None
+        say(trial, f"🚪 {TITLES[actor]} покинул зал: показаний не будет, расчёты не меняются.")
+    camp = leader_camp(trial, user_id)
+    if camp:
+        trial.leaders[camp] = None
+        say(trial, f"🚪 {LEADER_TITLES[camp].capitalize()} покинул зал, его заменяет бот.")
+    for inv in trial.invites:
+        if inv["status"] == "pending" and inv["user"]["id"] == user_id:
+            inv["status"] = "declined"
+    for camp_key in trial.volunteers:
+        trial.volunteers[camp_key] = [v for v in trial.volunteers[camp_key] if v["id"] != user_id]
+    if trial.phase == "trial":
+        wc_check(trial, now, rng)
+        advance(trial, now, rng)
+    flush_out(trial)
+
+
+def resume(trial, now, rng=random):
+    """Бот перезапустился: таймерам даётся запас, текущий ход напоминается."""
+    if trial.phase == "done":
+        return
+    trial.deadline = max(trial.deadline, now + D.RESUME_GRACE)
+    for inv in trial.invites:
+        if inv["status"] == "pending":
+            inv["until"] = max(inv["until"], now + D.RESUME_GRACE)
+    for camp in ("obv", "def"):
+        trial.npc_due[camp] = max(trial.npc_due[camp], now + D.NPC_GAP[0])
+    say(trial, "🔁 Заседание возобновлено после перезапуска бота: состояние сохранено, таймеры продлены.")
+    if trial.phase == "trial" and trial.cur and trial.cur["kind"] != "wcall":
+        say(trial, prompt(trial, trial.cur))
+    flush_out(trial)
+
+
+# ───────────── Справка и статус ─────────────
+
+def phase_commands(trial):
+    ph = trial.phase
+    if ph == "recruit":
+        return [("/суд прокурор", "занять место прокурора"), ("/суд адвокат", "занять место адвоката")]
+    if ph == "trial":
+        step = trial.cur
+        if step and step["kind"] == "wcall":
+            out = [("/суд свидетель @имя", "позвать свидетеля (прокурор и адвокат)"),
+                   ("/суд принять", "согласиться быть свидетелем (приглашённый)"),
+                   ("/суд отказаться", "отказаться (приглашённый)"),
+                   ("/суд без свидетеля", "обойтись без свидетеля")]
+        else:
+            out = step_commands(trial, step) if step else []
+        return out + free_commands(trial)
+    if ph == "jury_call":
+        return [("/суд лидер обвинения", "стать лидером обвинительной группы"),
+                ("/суд лидер оправдания", "стать лидером оправдательной группы")]
+    if ph == "deliberation":
+        return [("/суд убедить N", "убедить присяжного №N"), ("/суд сомнение N", "поколебать присяжного №N"),
+                ("/суд объединить", "сплотить сторонников"), ("/суд противоречие <текст>", "указать противоречие"),
+                ("/суд порядок", "призвать к порядку"), ("/суд завершить", "закончить досрочно")]
+    if ph == "voting":
+        return [("/суд голос виновен", "голос за обвинение"), ("/суд голос невиновен", "голос за оправдание"),
+                ("/суд голос недостаточно", "недостаточно доказательств")]
+    return []
+
+
+def help_text(trial):
+    if trial.phase == "done":
+        return "🏁 Заседание окончено. Новое дело запускает владелец командой /суд."
+    head = {"recruit": "Набор ролей.", "jury_call": "Набор лидеров присяжных.",
+            "deliberation": "Совещание присяжных (команды лидеров).", "voting": "Голосование лидеров."}.get(trial.phase)
+    if trial.phase == "trial":
+        step = trial.cur
+        if step and step["kind"] == "wcall":
+            head = "Вызов свидетелей."
+        elif step:
+            head = f"Сейчас ход: {nm(trial, step['actor'])}."
+    lines = [f"📖 {head} Команды этой фазы:"]
+    lines += [f"• <code>{esc(c)}</code> — {esc(d)}" for c, d in phase_commands(trial)]
+    lines.append("• <code>/суд статус</code> — где мы сейчас")
+    return "\n".join(lines)
+
+
+def status_text(trial, now):
+    ph = trial.phase
+    title = {"recruit": "набор ролей", "jury_call": "набор лидеров присяжных",
+             "deliberation": "совещание присяжных", "voting": "голосование", "done": "заседание окончено",
+             "trial": f"раунд {trial.rnd} из {D.ROUNDS}"}[ph]
+    lines = [f"⚖️ <b>Дело № {esc(trial.case_no)}</b> · ст. {esc(trial.number)} · {title}"]
+    if ph == "trial" and trial.cur:
+        if trial.cur["kind"] == "wcall":
+            lines.append("Идёт вызов свидетелей.")
+        else:
+            lines.append(f"Сейчас ход: {nm(trial, trial.cur['actor'])}.")
+    if ph != "done":
+        lines.append(f"Осталось времени на этом шаге: {span(max(0, trial.deadline - now))}")
+    ev = {c: len([e for e in trial.evidence if e["camp"] == c]) for c in ("pros", "def")}
+    lines.append(f"Улики: обвинение {ev['pros']}, защита {ev['def']} · экспертизы: {len(trial.experts)} "
+                 f"· противоречия: {len(trial.contras)}")
+    if ph == "deliberation":
+        lines.append(f"Действий у лидеров: обвинение {trial.actions_left['obv']}, оправдание {trial.actions_left['def']}")
+    return "\n".join(lines)

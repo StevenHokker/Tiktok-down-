@@ -103,8 +103,11 @@ RESTRICTED_COMMANDS = {
 }
 
 # Подкоманды ограниченных команд, которыми пользуются все участники:
-# владелец открывает суд, а роли прокурора и адвоката занимают сами участники.
-PUBLIC_SUBCOMMANDS = {"/суд": {"прокурор", "адвокат"}}
+# владелец открывает суд, а дальше играют сами участники (роли, ходы, присяжные).
+# Список слов лежит рядом с остальными настройками суда.
+from fun_commands.court_data import PUBLIC_COMMANDS as COURT_PUBLIC_COMMANDS
+
+PUBLIC_SUBCOMMANDS = {"/суд": set(COURT_PUBLIC_COMMANDS)}
 
 
 def is_public_subcommand(command, parts):
@@ -132,7 +135,6 @@ COMMAND_RIGHTS_DB = Path(__file__).with_name("command_rights.db")
 KNOWN_COMMANDS = {
     "/pidor",
     "/суд",
-    "/бросок",
     "/судьба",
     "/апокалипсис",
     "/проклятие",
@@ -1092,6 +1094,13 @@ async def main():
 
     from internals.members_cache import start_members_refresher
     start_members_refresher(client)
+
+    # Суд, не успевший закончиться до перезапуска, продолжается с того же места.
+    try:
+        from fun_commands.court import resume_trials
+        await resume_trials(client)
+    except Exception:
+        log.exception("Не удалось возобновить суд после перезапуска")
 
     from tools.auto_backup import start_auto_backup
     start_auto_backup()
