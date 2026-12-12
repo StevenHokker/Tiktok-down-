@@ -500,8 +500,21 @@ def log_block(trial, title, what, rolls=(), extra=(), changes=(), before=(), aft
     trial.log.append(block)
 
 
-def mark(roll):
-    return f"🎲 {roll.natural} — {D.BAND_WORDS[roll.band]}"
+def mark(roll, label=""):
+    """Бросок в чате в духе D&D: что выпало, поправки, порог, исход.
+    «🎲 d20: 11 + 2 = 13 (+2 за преимущество раунда) против порога 12 — Успех»; 20 и 1 — криты."""
+    head = f"🎲 {label} (d20)" if label else "🎲 d20"
+    if roll.natural == 20:
+        return f"{head}: 20 — ✨ КРИТИЧЕСКИЙ УСПЕХ (натуральная 20: успех при любых поправках)"
+    if roll.natural == 1:
+        return f"{head}: 1 — 💥 КРИТИЧЕСКИЙ ПРОВАЛ (натуральная 1: провал при любых поправках)"
+    calc = f"{roll.natural}"
+    if roll.mod:
+        calc += f" {'+' if roll.mod > 0 else '−'} {abs(roll.mod)} = {roll.total}"
+        why = ", ".join(f"{P.signed(v)} {esc(w)}" for v, w in roll.parts)
+        calc += f" ({why}{'; предел поправок ±' + str(D.MOD_CAP) if roll.capped else ''})"
+    word = {"strong": "👍 Уверенный успех", "ok": "🙂 Успех", "fail": "😬 Провал"}[roll.band]
+    return f"{head}: {calc} против порога {roll.dc} — {word}"
 
 
 # ───────────── Создание дела ─────────────
@@ -825,6 +838,8 @@ def make_expert(trial, actor, text, rng):
     )
     say(trial, "\n".join([
         f"🔬 {nm(trial, actor)} запросил экспертизу #{xid}: «{esc(one_line(text))}»",
+        mark(r_quality, "Качество") + ".",
+        mark(r_force, "Сила") + ".",
         f"Качество проведения: {D.LEVEL_QUALITY[x['quality']]}. Доказательная сила: {D.LEVEL_FORCE[x['force']]}.",
         f"Заключение: {conclusion(x)}",
     ]))

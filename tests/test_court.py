@@ -1,5 +1,6 @@
 """Тесты суда: механика (court_engine), подача в чат, protocol.txt и слой Telegram (court)."""
 import asyncio
+import copy
 import json
 import random
 import re
@@ -989,7 +990,7 @@ class ChatVersusProtocol(unittest.TestCase):
 
     def test_chat_has_no_formulas_or_hidden_numbers(self):
         for text in self.chat:
-            for token in ("против порога", "Что повлияло", "Что изменилось", "->", "балл"):
+            for token in ("Что повлияло", "Что изменилось", "->", "балл"):
                 self.assertNotIn(token, text, text)
 
     def test_every_chat_message_is_at_most_eight_lines(self):
@@ -1403,6 +1404,47 @@ class Cleanup(unittest.TestCase):
         source = inspect.getsource(court)
         self.assertEqual(source.count("delete_messages"), 1)  # одно место, и оно в purge()
         self.assertIn("async def purge", source)
+
+
+def _rng_with(value):
+    rng = FixedRng()
+    rng.queue = [value]
+    return rng
+
+
+class DiceLineInChat(unittest.TestCase):
+    """Бросок в чате в духе D&D: что выпало, поправки, порог, исход."""
+
+    def test_normal_roll_shows_calc_and_threshold(self):
+        line = E.mark(E.roll_d20(12, [(2, "за преимущество раунда")], _rng_with(11)))
+        self.assertIn("11 + 2 = 13", line)
+        self.assertIn("против порога 12", line)
+        self.assertIn("+2 за преимущество раунда", line)
+        self.assertIn("Успех", line)
+
+    def test_roll_without_mods(self):
+        line = E.mark(E.roll_d20(12, [], _rng_with(8)))
+        self.assertIn("8 против порога 12", line)
+        self.assertIn("Провал", line)
+
+    def test_strong_success(self):
+        self.assertIn("Уверенный успех", E.mark(E.roll_d20(11, [], _rng_with(17))))
+
+    def test_natural_20_and_1_are_critical(self):
+        self.assertIn("КРИТИЧЕСКИЙ УСПЕХ", E.mark(E.roll_d20(25, [(-4, "штраф")], _rng_with(20))))
+        self.assertIn("КРИТИЧЕСКИЙ ПРОВАЛ", E.mark(E.roll_d20(5, [(4, "бонус")], _rng_with(1))))
+
+    def test_cap_is_mentioned(self):
+        line = E.mark(E.roll_d20(11, [(3, "а"), (3, "б")], _rng_with(9)))
+        self.assertIn("предел поправок ±4", line)
+
+    def test_evidence_message_has_roll(self):
+        saved = copy.deepcopy(E._RECENT)
+        self.addCleanup(lambda: (E._RECENT.clear(), E._RECENT.update(saved)))   # не сдвигаем выбор дел в других тестах
+        g = Game()
+        out = "\n".join(g.cmd(LAW, "улика", "говно вышло погулять", dice=14))
+        self.assertIn("говно вышло погулять", out)
+        self.assertIn("14 против порога 11", out)
 
 
 class CaseDatabase(unittest.TestCase):
