@@ -941,7 +941,7 @@ class Voting(unittest.TestCase):
 
     def test_four_guilty_votes_do_not_convict(self):
         g = self.verdict_with(["guilty"] * 2 + ["insufficient"] * 5)
-        self.assertEqual(g.t.result["verdict"], "insufficient")
+        self.assertEqual(g.t.result["verdict"], "innocent")
         self.assertEqual(g.t.result["punishment"], "")
 
     def test_five_innocent_votes_acquit(self):
@@ -950,7 +950,7 @@ class Voting(unittest.TestCase):
 
     def test_mixed_votes_mean_insufficient_evidence(self):
         g = self.verdict_with(["guilty"] * 3 + ["innocent"] * 3 + ["insufficient"], ("недостаточно", "недостаточно"))
-        self.assertEqual(g.t.result["verdict"], "insufficient")
+        self.assertEqual(g.t.result["verdict"], "innocent")
 
     def test_leader_who_does_not_vote_abstains(self):
         g = Game()
@@ -1152,7 +1152,7 @@ class Simulation(unittest.TestCase):
         for _ in range(120):
             trial, _, _ = court_sim.play_trial(rng, court_sim.PROFILES[0])
             seen.add(trial.result["verdict"])
-        self.assertEqual(seen, {"guilty", "insufficient", "innocent"})
+        self.assertEqual(seen, {"guilty", "innocent"})
 
 
 class TelegramLayer(unittest.TestCase):

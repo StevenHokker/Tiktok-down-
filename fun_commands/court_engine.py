@@ -2162,7 +2162,7 @@ def finish_trial(trial, now, rng):
         else:
             abstain += 1
     g, i, n = (votes.count(k) for k in ("guilty", "innocent", "insufficient"))
-    verdict = "guilty" if g >= 5 else "innocent" if i >= 5 else "insufficient"
+    verdict = "guilty" if g >= 5 else "innocent"   # недостаточно доказательств = оправдание
 
     vote_lines = ["Голоса ботов: " + ", ".join(
         f"№{num} - {D.VOTE_TITLES[v]}" for num, v in trial.votes["bots"].items()) + "."]
@@ -2173,8 +2173,8 @@ def finish_trial(trial, now, rng):
     vote_lines.append(f"Итог: виновен {g}, невиновен {i}, недостаточно доказательств {n}"
                       + (f", воздержались {abstain}" if abstain else "") + ".")
     vote_lines.append("Правило: для обвинительного вердикта нужно не меньше 5 голосов «виновен», "
-                      "для оправдательного - не меньше 5 голосов «невиновен», иначе дело завершается "
-                      "выводом «недостаточно доказательств».")
+                      "во всех остальных случаях подсудимый оправдан: голоса «недостаточно доказательств» "
+                      "засчитываются в пользу подсудимого.")
     trial.log.append({"sec": "end", "head": "[Голосование]", "lines": vote_lines})
 
     punishment = ""
@@ -2195,8 +2195,8 @@ def finish_trial(trial, now, rng):
                                     f"Что повлияло: {reason}."]})
     title = {"guilty": "ВИНОВЕН", "innocent": "ОПРАВДАН", "insufficient": "НЕДОСТАТОЧНО ДОКАЗАТЕЛЬСТВ"}[verdict]
     icon = {"guilty": "🔴", "innocent": "🟢", "insufficient": "🟠"}[verdict]
-    flavor = rng.choice({"guilty": L.VERDICT_GUILTY, "innocent": L.VERDICT_INNOCENT,
-                         "insufficient": L.VERDICT_INSUFFICIENT}[verdict])
+    flavor = rng.choice(L.VERDICT_GUILTY if verdict == "guilty" else
+                        L.VERDICT_INNOCENT if i >= 5 else L.VERDICT_INSUFFICIENT)
     lines = [
         f"⚖️ <b>ВЕРДИКТ · дело № {esc(trial.case_no)}</b> · ст. {esc(trial.number)} УК РФ",
         f"Подсудимый: {mention(trial.defendant)}",

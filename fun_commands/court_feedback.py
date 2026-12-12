@@ -71,11 +71,9 @@ def report(trial, before, index):
     r = trial.pts.get(str(trial.rnd), {"pros": 0, "def": 0})
     lines.append(f"🏆 Раунд {trial.rnd}: обвинение {r['pros']} : {r['def']} защита "
                  f"(всего {after['pros']} : {after['def']})")
-    if changed:
-        # у возражения минус получает обвинение, у остальных ходов меняется одна сторона
-        lines.append(reaction(*changed[0]))
-    else:
-        lines.append(reaction("pros", 0))
+    said = trial.pending[index]["text"] if len(trial.pending) > index else ""
+    if "👥" not in said:     # реакция присяжных уже есть в самом сообщении
+        lines.append(reaction(*changed[0]) if changed else reaction("pros", 0))
     lines.append(scales(trial))
     text = "\n".join(lines)
     if len(trial.pending) > index:
@@ -137,6 +135,7 @@ def verdict_summary(trial):
     t = totals(trial)
     return "\n".join([
         f"👥 Голоса присяжных: {bots}",
-        "🔴 виновен · 🟢 невиновен · 🟠 мало доказательств (для решения нужно 5 из 9)",
+        "🔴 виновен · 🟢 невиновен · 🟠 мало доказательств (идёт за оправдание)",
+        "⚖️ Для обвинения нужно 5 «виновен» из 9, иначе оправдание",
         f"🏆 Счёт прений: обвинение {t['pros']} : {t['def']} защита",
     ])
