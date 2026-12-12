@@ -33,6 +33,16 @@ def role_of(t, uid):
     pairs += [("witness", w) for w in t.witnesses.values()]
     return next((r for r, p in pairs if p and p.get("id") == uid), "jury")
 
+def state(t):
+    cur = t.cur or {}
+    if t.phase in ("jury_call", "deliberation", "voting"):
+        v = ["лидер", "убедить", "сомнение", "объединить", "порядок", "голос"]
+    else:
+        v = sorted(E.allowed_verbs(t, cur)) if cur else []
+        v += [c.split()[0][1:] for c, _ in E.free_commands(t)]
+    return {"turn": str(cur.get("actor", "")), "rnd": t.rnd, "phase": t.phase, "v": v,
+            "bind": {c: role_of(t, p["id"]) for c, p in DB.get("_bind", {}).items()}}
+
 old_throw, old_handle = E.throw, E.handle
 
 def throw(trial, actor, *a, **k):
@@ -46,7 +56,7 @@ def handle(trial, user, verb, arg, *a, **k):
     n = len(ROLLS.get(trial.chat_id, []))
     role = role_of(trial, user["id"])
     old_handle(trial, user, verb, arg, *a, **k)
-    if arg and not re.fullmatch("[0-9A-Fa-f]{8}", arg.strip()) and before != (trial.sid, len(trial.log), len(trial.evidence)):
+    if arg and not re.fullmatch("[0-9A-Fa-f]{12}", arg.strip()) and before != (trial.sid, len(trial.log), len(trial.evidence)):
         word = C.canonical_verb(verb, arg) or verb
         ROLLS.setdefault(trial.chat_id, []).insert(n,
             {"k": "say", "role": role, "name": user["name"], "text": arg, "bubble": BUBBLE.get(word, "")})
@@ -63,6 +73,7 @@ def setup(client):
         try:
             for item in items:
                 await asyncio.to_thread(api, "POST", d["room"] + "/feed", item)
+            await asyncio.to_thread(api, "PUT", d["room"] + "/feed/~state", state(t))
             if not d["link"]:
                 await C.say(cl, t.chat_id, f"⚖️ Зал суда: {config.COURT_SITE}?r={d['room']}\n"
                             "Откройте сайт и напишите здесь роль с кодом, например /прокурор КОД")
@@ -75,9 +86,9 @@ def setup(client):
 
     async def play(cl, event, session, rest, verb=None, arg=None):
         t, code = session.trial, (arg or "").strip().upper()
-        if t and re.fullmatch("[0-9A-F]{8}", code):
+        if t and re.fullmatch("[0-9A-F]{12}", code):
             s = await event.get_sender()
-            room(t)["bind"][code] = E.person(s); save()
+            DB.setdefault("_bind", {})[code] = E.person(s); save()
         await old_play(cl, event, session, rest, verb, arg)
 
     C.deliver, C.play_command = deliver, play
@@ -93,7 +104,7 @@ def setup(client):
                     inbox = await asyncio.to_thread(api, "GET", d["room"] + "/inbox") or {}
                     for key, m in inbox.items():
                         await asyncio.to_thread(api, "DELETE", f"{d['room']}/inbox/{key}")
-                        user = d["bind"].get(hashlib.sha256(str(m.get("s")).encode()).hexdigest()[:8].upper())
+                        user = DB.get("_bind", {}).get(hashlib.sha256(str(m.get("s")).encode()).hexdigest()[:12].upper())
                         verb = C.canonical_verb(str(m.get("v")), str(m.get("a", "")))
                         if not user or not verb or verb == "свидетель": continue
                         async with s.lock:

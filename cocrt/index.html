@@ -11,14 +11,15 @@ body{margin:0;background:#1d1208;color:#fff3d6;font:16px 'PT Sans',sans-serif}ma
 #die small{display:block;font-size:12px}
 form{display:grid;gap:6px;padding:8px}select,textarea,button{font:inherit;padding:10px;border-radius:6px;border:0}button{background:#d9b45a;font-weight:700}
 @media(prefers-reduced-motion:reduce){.on{animation:none}}
+#me{padding:8px;font-weight:700;color:#ffd34d}#log{max-height:35vh;overflow:auto;padding:0 8px 16px;font-size:14px}#log p{margin:6px 0;white-space:pre-wrap}
 </style>
 <main><div id="st"><canvas id="c" width="256" height="192"></canvas><div id="pop"></div><div id="die"></div></div>
 <div id="box"><div id="who">Зал суда</div><div id="txt">Ждём начала заседания…</div></div>
-<form id="f"><div>Ваш код: <b id="code"></b>. Напишите в чате: /прокурор КОД или /адвокат КОД</div>
-<select id="v"></select><textarea id="a" maxlength="400" placeholder="Ваша реплика"></textarea><button>Сказать суду</button></form></main>
+<div id="me"></div><form id="f"><div>Ваш код: <b id="code"></b>. <button type="button" id="cp">Скопировать</button></div>
+<select id="v"></select><textarea id="a" maxlength="400" placeholder="Ваша реплика"></textarea><button>Сказать суду</button></form><div id="log"></div></main>
 <script>
 const DB="__DB__",R=new URLSearchParams(location.search).get('r'),$=i=>document.getElementById(i),g=$('c').getContext('2d');
-const wait=m=>new Promise(r=>setTimeout(r,m)),img=new Image();
+let fast=false;const wait=m=>fast?0:new Promise(r=>setTimeout(r,m)),img=new Image();
 // роль: имя, x фона, y фона, x стола, одежда, волосы, причёска
 const ROLE={judge:['Судья',302,23,0,'#5b1630','#d8d8de',1],lawyer:['Адвокат',23,238,860,'#13777a','#2b1a12',2],
 prosecutor:['Прокурор',1063,238,1418,'#2f5d34','#c4561d',3],witness:['Свидетель',543,238,1139,'#d9a11e','#6b4327',4],
@@ -43,14 +44,26 @@ async function show(e){const key=ROLE[e.role]?e.role:/^w_/.test(e.role)?'witness
  else if(e.k=='roll'){scene(key);const d=$('die');d.style.display='grid';for(let i=0;i<14;i++){d.textContent=1+Math.random()*20|0;await wait(70)}
   d.innerHTML=e.n+'<small>'+(e.ok?'успех':'провал')+' '+e.total+'/'+e.dc+'</small>';await wait(1600);d.style.display='none'}
  else await speak('judge','',e.text)}
-const seen=new Set();let q=Promise.resolve(),first=true;
-async function load(){const d=await(await fetch(`${DB}/rooms/${R}/feed.json`)).json()||{};let k=Object.keys(d).sort().filter(x=>!seen.has(x));
- k.forEach(x=>seen.add(x));if(first){k=k.slice(-4);first=false}k.forEach(x=>q=q.then(()=>show(d[x])).catch(console.error))}
-for(const v of 'обвинение оправдываюсь отказаться признаю защита давление экспертиза дожать оспорить апелляция показание допрос ответ возражение пропустить заключение настаиваю снисхождение принять улика противоречие лидер убедить сомнение объединить порядок голос'.split(' '))$('v').add(new Option(v,v));
+const get=k=>{try{return localStorage[k]||''}catch(e){return''}},put=(k,v)=>{try{localStorage[k]=v}catch(e){}};
+const seen=new Set();let q=Promise.resolve(),first=true,last=get('seen'+R),st={};
+const kind=e=>ROLE[e.role]?e.role:/^w_/.test(e.role)?'witness':e.k=='judge'?'judge':'jury';
+function note(e){const p=document.createElement('p');p.textContent=e.k=='roll'?`🎲 ${ROLE[kind(e)][0]}: ${e.n} (${e.ok?'успех':'провал'})`:`${ROLE[kind(e)][0]}${e.name?' '+e.name:''}: ${e.text}`;$('log').prepend(p)}
+function me(){const r=(st.bind||{})[$('code').textContent],t=/^w_/.test(st.turn)?'witness':st.turn;
+ $('me').textContent=(r&&r!='jury'?'Вы: '+ROLE[r][0]:r?'Вы привязаны':'Скопируйте код и напишите в чате: /прокурор КОД, /адвокат КОД или /статус КОД')+(st.phase=='done'?'. Суд окончен':ROLE[t]?(t==r?'. Ваш ход!':'. Ходит: '+ROLE[t][0]):'')}
+function menu(){const v=st.v&&st.v.length?st.v:['статус'],old=get('verb');$('v').replaceChildren(...v.map(x=>new Option(x,x)));if(v.includes(old))$('v').value=old}
+async function load(){const d=await(await fetch(`${DB}/rooms/${R}/feed.json`)).json()||{};
+ if(d['~state']){st=d['~state'];delete d['~state'];menu();me()}
+ const k=Object.keys(d).sort().filter(x=>!seen.has(x));k.forEach(x=>{seen.add(x);note(d[x])});
+ if(first){first=false;const e=d[k.filter(x=>d[x].k!='roll').pop()];if(e){scene(kind(e));$('who').textContent=ROLE[kind(e)][0];$('txt').textContent=e.text}
+  if(k.length){last=k[k.length-1];put('seen'+R,last)}return}
+ k.filter(x=>x>last).forEach(x=>q=q.then(async()=>{await show(d[x]);fast=false;last=x;put('seen'+R,x)}).catch(console.error))}
+$('st').onclick=$('box').onclick=()=>fast=true;
+$('a').value=get('draft');$('a').oninput=()=>put('draft',$('a').value);$('v').onchange=()=>put('verb',$('v').value);
+$('cp').onclick=()=>navigator.clipboard.writeText($('code').textContent).then(()=>$('cp').textContent='Скопировано');
 let s='';try{s=localStorage.s}catch(e){}if(!s){s=crypto.randomUUID();try{localStorage.s=s}catch(e){}}
-crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>$('code').textContent=[...new Uint8Array(h)].slice(0,4).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase());
+crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(h=>$('code').textContent=[...new Uint8Array(h)].slice(0,6).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase(),me());
 $('f').onsubmit=async e=>{e.preventDefault();const r=await fetch(`${DB}/rooms/${R}/inbox.json`,{method:'POST',body:JSON.stringify({s,v:$('v').value,a:$('a').value})});
- if(r.ok)$('a').value='';else $('txt').textContent='Ход не отправлен. Проверьте интернет и попробуйте ещё раз.'};
+ if(r.ok){$('a').value='';put('draft','')}else $('txt').textContent='Ход не отправлен. Проверьте интернет и попробуйте ещё раз.'};
 img.onload=()=>{scene();if(!R){$('txt').textContent='Откройте ссылку на зал из чата.';return}
  const es=new EventSource(`${DB}/rooms/${R}/feed.json`);es.addEventListener('put',load);es.addEventListener('patch',load)};img.src='bg.png';
 </script></html>
