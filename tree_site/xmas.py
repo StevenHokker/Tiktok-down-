@@ -155,6 +155,8 @@ GIFTS = ("#d6303f", "#2f8f55", "#4db8ff", "#c58bff", "#ffb347", "#ff8fc7")
 _ROPE = 'd="M8 21.8V9.5a4.5 4.5 0 0 1 9 0" fill="none" stroke-width="4.2"'
 _PROP_DEFS = (
     '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
+    '<symbol id="xhat" viewBox="0 0 30 26"><path d="M5 20Q9 1 25 5l-4 3q4 5 4 12z" fill="#d6303f"/>'
+    '<rect x="3" y="18" width="24" height="6" rx="3" fill="#fff"/><circle cx="25" cy="6" r="4" fill="#fff"/></symbol>'
     '<symbol id="xgift" viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="12" rx="1.5" fill="currentColor"/>'
     '<rect x="2" y="7" width="20" height="4.5" rx="1.2" fill="currentColor"/>'
     '<rect x="2" y="10.5" width="20" height="1" fill="#000" opacity=".18"/>'
@@ -216,14 +218,83 @@ _HELP = (("Кровные (золотые подписи)", "Кровные (с�
           "светло-зелёный пунктир — кровные родственники, белый точечный — родня по браку"))
 
 
+# шары, шапки и снег на карточках, счётчик и подарок
+_XCARD = re.compile(r'<rect class="card" x="([-\d.]+)" y="([-\d.]+)" width="([\d.]+)" height="[\d.]+" rx="13"/>')
+
+
+def _caps(m):
+    x, y, w = map(float, m.groups())
+    k = w / 140.0
+    def p(d):    # координаты в долях карточки: x растягивается по ширине
+        n = iter(d.split())
+        return " ".join(t if t.isalpha() else "%.1f,%.1f" % (x + float(t) * k, y + float(next(n))) for t in n)
+    snow = p("M 3 11 C 1 3 7 -2 16 -2 C 24 -7 40 -7 50 -3 C 62 -6 76 -5 86 -2 C 100 -6 122 -5 131 -1 "
+             "C 138 1 140 6 137 10 C 133 7 131 4 124 3 C 114 2 112 4 104 3 C 98 3 99 10 94 10 C 89 10 91 3 84 2 "
+             "C 70 0 62 5 50 3 C 42 2 40 2 34 4 C 29 5 30 15 25 15 C 20 15 22 6 17 5 C 10 3 7 5 3 11 Z")
+    return ('%s<g class="xg"><path d="%s" fill="#f7fbff" stroke="#b9d4ee" stroke-width=".8"/>'
+            '<use href="#xhat" x="%.1f" y="%.1f" width="30" height="26"/></g>' % (m.group(0), snow, x - 9, y - 17))
+
+
+def _balls():
+    """Еловые ветки в верхних углах с тремя стеклянными шарами на каждой."""
+    needles = "".join(
+        "M%d %.1fl%d %dM%d %.1fl%d %d" % (i, 6 + i * .22, 9 + i % 4, 13 + i * 3 % 7, i, 6 + i * .22, 11, -8 - i % 5)
+        for i in range(0, 130, 4))
+    balls = ""
+    for n, (cx, top, cy, r, c) in enumerate(((26, 12, 46, 17, "#d6303f"), (64, 20, 52, 13, "#e5a93c"), (101, 28, 52, 11, "#3f8fd0"))):
+        balls += ('<g class="xball" style="transform-origin:%dpx %dpx;animation-delay:-%ds">'
+                  '<path d="M%d %dV%d" stroke="#e8d3a0" stroke-width=".8"/>'
+                  '<rect x="%d" y="%d" width="10" height="7" rx="2" fill="#d9b45e"/>'
+                  '<circle cx="%d" cy="%d" r="%d" fill="%s"/><circle cx="%d" cy="%d" r="%d" fill="url(#xshine)"/></g>'
+                  % (cx, top, n * 2, cx, top, cy - r - 5, cx - 5, cy - r - 5, cx, cy, r, c, cx, cy, r))
+    art = ('<path d="M-4 6Q70 12 136 36" stroke="#5a3a22" stroke-width="3" fill="none"/>'
+           '<path d="%s" stroke="#2f7d4f" stroke-width="2" stroke-linecap="round" fill="none"/>%s' % (needles, balls))
+    shine = ('<defs><radialGradient id="xshine" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".9"/>'
+             '<stop offset=".25" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".45"/>'
+             '</radialGradient></defs>')
+    return "".join('<svg class="xbranch %s" viewBox="0 0 140 135">%s%s</svg>' % (side, shine if side == "l" else "", art)
+                   for side in ("l", "r"))
+
+
+_EXTRA = """<div id="xcount"></div><button id="xbox" type="button" aria-label="Подарок">&#127873;</button><div id="xwish" hidden></div>
+<script>(function(){var d=document,c=d.getElementById('xcount'),b=d.getElementById('xbox'),w=d.getElementById('xwish'),last=-1,t;
+function count(){var n=new Date(),m=n.getMonth(),day=n.getDate();
+if(m==11&&day==31||m==0&&day==1){c.textContent='С Новым годом! 🎉';return}
+var left=Math.round((Date.UTC(n.getFullYear()+1,0,1)-Date.UTC(n.getFullYear(),m,day))/864e5),a=left%10,h=left%100;
+c.textContent='До Нового года '+left+' '+(a==1&&h!=11?'день':a>1&&a<5&&(h<12||h>14)?'дня':'дней')}
+count();setInterval(count,60000);
+var wishes=['Пусть семья в новом году только растёт!','Мешок удачи и ни одной ссоры.','Тепла дома и верных людей рядом.','Пусть сбудется то, о чём молчишь.','Дед Мороз одобряет: ты был хорошим.','Мандаринов, отдыха и хороших новостей.'];
+b.onclick=function(){var i;do{i=Math.random()*wishes.length|0}while(i==last);last=i;w.textContent=wishes[i];w.hidden=false;clearTimeout(t);t=setTimeout(function(){w.hidden=true},4000)}})();</script>
+"""
+
+
+CSS += """
+.xbranch{position:absolute;top:0;width:min(140px,36vw)}
+.xbranch.l{left:0}
+.xbranch.r{right:0;transform:scaleX(-1)}
+.xball{animation:xsway 5s ease-in-out infinite alternate}
+@keyframes xsway{from{rotate:-4deg}to{rotate:4deg}}
+#xcount{position:fixed;top:17%;left:50%;translate:-50% 0;z-index:0;white-space:nowrap;pointer-events:none;color:#ffe2a0;background:#8f2430;border:1px solid #e5bd68;border-radius:20px;padding:6px 14px;font:600 14px sans-serif}
+#xbox{position:fixed;right:10px;top:45%;z-index:5;width:46px;height:46px;border-radius:50%;border:1px solid #e5bd68;background:#8f2430;font-size:24px;cursor:pointer;animation:xwig 3s ease-in-out infinite}
+@keyframes xwig{80%,100%{rotate:0deg}85%{rotate:-14deg}90%{rotate:12deg}95%{rotate:-8deg}}
+#xwish{position:fixed;right:64px;top:45%;z-index:5;max-width:60vw;padding:10px 14px;border-radius:12px;background:#fdf6ec;color:#3a1c22;font:14px sans-serif}
+#xwish[hidden]{display:none}
+body.still .xball,body.still #xbox{animation:none}
+@media(prefers-reduced-motion:reduce){.xball,#xbox{animation:none!important}}
+"""
+
+
+
+
 def apply(page, sleigh_url=""):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
     page = _BAND.sub(_garland, page)
+    page = _XCARD.sub(_caps, page)
     page = _SHEEN.sub(_sheen, page)
     for old, new in _HELP:
         page = page.replace(old, new)
-    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s</div>\n' % (_flakes(), _PROP_DEFS, _props(), _SLEIGH)
+    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s%s</div>\n' % (_balls(), _flakes(), _PROP_DEFS, _props(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба (z-index:0) стоит перед #wrap в разметке и под ним в наложении: снег, подарки и сани идут за карточками
     page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
-    return page.replace("</body>", _script(sleigh_url) + "</body>", 1)
+    return page.replace("</body>", _EXTRA + _script(sleigh_url) + "</body>", 1)
