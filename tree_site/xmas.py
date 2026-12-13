@@ -99,6 +99,7 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 #xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
 @keyframes xfly{0%{transform:translate3d(-170px,60px,0) rotate(-9deg)}18%{transform:translate3d(28vw,-8px,0) rotate(-3deg)}32%{transform:translate3d(55vw,6px,0) rotate(4deg)}50%,100%{transform:translate3d(calc(100vw + 20px),-70px,0) rotate(-12deg)}}
 #wrap .fl.xoff{animation-play-state:paused}
+body.xclk #wrap .fl{animation-play-state:paused}
 #wrap .shn.xoff{display:none}
 body.still .xf,body.still .xp,body.still #xsl{display:none}
 body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
@@ -202,6 +203,20 @@ _VIS_JS = (
     ".observe(w,{childList:true,subtree:true})}"
 )
 
+# «Сок» по веткам и блики на карточках двигает один общий таймер (30 кадров/с) вместо сотни анимаций,
+# которые браузер пересчитывает на каждом кадре. Скорость и фазы те же, вид прежний: оба эффекта медленные.
+_CLOCK_JS = (
+    "var cv=w&&w.querySelector('svg');"
+    "if(cv&&cv.getAnimations&&cv.setCurrentTime&&cv.getCurrentTime){var T0=0,S0=0,ci=0,"
+    "ck=function(){if(d.hidden||b.classList.contains('still'))return;var t=performance.now()-T0;"
+    "try{if(!cv.animationsPaused())cv.pauseAnimations();cv.setCurrentTime(S0+t/1000)}catch(x){}"
+    "cv.getAnimations({subtree:true}).forEach(function(a){if(a.animationName!=='sap')return;"
+    "var e=a.effect&&a.effect.target;if(e&&!e.classList.contains('xoff'))a.currentTime=t})},"
+    "go=function(){if(ci||!cv.classList.contains('live'))return;ci=1;T0=performance.now();S0=cv.getCurrentTime();"
+    "b.classList.add('xclk');try{cv.pauseAnimations()}catch(x){}setInterval(ck,33)};"
+    "new MutationObserver(go).observe(cv,{attributes:true,attributeFilter:['class']});go()}"
+)
+
 
 CSS += """
 .xh,.xa{pointer-events:none;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.6))}
@@ -267,7 +282,7 @@ def _script(url=""):
     if url:
         snd = ("var a;function snd(){try{if(!a)a=new Audio(%s);a.currentTime=0;var q=a.play();"
                "if(q&&q.catch)q.catch(function(){})}catch(x){}}" % json.dumps(url))
-    return "<script>(function(){%s%s%s})();</script>\n" % (_VIS_JS, snd, _FUN_JS)
+    return "<script>(function(){%s%s%s%s})();</script>\n" % (_VIS_JS, _CLOCK_JS, snd, _FUN_JS)
 
 
 # пояснения в справке: цвета подписей родства названы по-новому
