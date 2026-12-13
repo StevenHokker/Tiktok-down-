@@ -241,27 +241,39 @@ def _caps(m):
              "C 138 1 140 6 137 10 C 133 7 131 4 124 3 C 114 2 112 4 104 3 C 98 3 99 10 94 10 C 89 10 91 3 84 2 "
              "C 70 0 62 5 50 3 C 42 2 40 2 34 4 C 29 5 30 15 25 15 C 20 15 22 6 17 5 C 10 3 7 5 3 11 Z")
     return ('%s<g class="xg"><path d="%s" fill="#f7fbff" stroke="#b9d4ee" stroke-width=".8"/>'
-            '<use href="#xhat" x="%.1f" y="%.1f" width="30" height="26"/></g>' % (m.group(0), snow, x - 9, y - 17))
+            '</g>' % (m.group(0), snow))
+
+
+# шапка Санты прямо на аватарке: ставится после кружка, чтобы лежать поверх фото
+_XAV = re.compile(r'<text class="avt(?: ph)?" x="([-\d.]+)" y="([-\d.]+)">[^<]*</text>')
+
+
+def _hat(m):
+    import math
+    cx, cy, r = float(m.group(1)), float(m.group(2)) - 5, 21.0
+    a = math.radians(-115)
+    px, py = cx + r * math.cos(a), cy + r * math.sin(a)
+    return ('%s<g class="xg"><use href="#xhat" width="30" height="26" '
+            'transform="translate(%.1f %.1f) rotate(-25) scale(1.15) translate(-15 -21)"/></g>' % (m.group(0), px, py))
 
 
 def _balls():
-    """Еловые ветки в верхних углах с тремя стеклянными шарами на каждой."""
-    needles = "".join(
-        "M%d %.1fl%d %dM%d %.1fl%d %d" % (i, 6 + i * .22, 9 + i % 4, 13 + i * 3 % 7, i, 6 + i * .22, 11, -8 - i % 5)
-        for i in range(0, 130, 4))
+    """Еловые ветки в верхних углах поверх шапки: шары мелкие, чтобы не закрывать кнопки."""
+    needles = "".join("M%d %.1fl%d 5M%d %.1fl%d -3" % (i, 2 + i * .04, 3 + i % 3, i, 2 + i * .04, 4)
+                      for i in range(0, 130, 4))
     balls = ""
-    for n, (cx, top, cy, r, c) in enumerate(((26, 12, 46, 17, "#d6303f"), (64, 20, 52, 13, "#e5a93c"), (101, 28, 52, 11, "#3f8fd0"))):
+    for n, (cx, top, r, c) in enumerate(((52, 4, 4.5, "#d6303f"), (86, 5, 4, "#e5a93c"), (118, 6, 3.5, "#3f8fd0"))):
+        cy = top + 2 + r
         balls += ('<g class="xball" style="transform-origin:%dpx %dpx;animation-delay:-%ds">'
-                  '<path d="M%d %dV%d" stroke="#e8d3a0" stroke-width=".8"/>'
-                  '<rect x="%d" y="%d" width="10" height="7" rx="2" fill="#d9b45e"/>'
-                  '<circle cx="%d" cy="%d" r="%d" fill="%s"/><circle cx="%d" cy="%d" r="%d" fill="url(#xshine)"/></g>'
-                  % (cx, top, n * 2, cx, top, cy - r - 5, cx - 5, cy - r - 5, cx, cy, r, c, cx, cy, r))
-    art = ('<path d="M-4 6Q70 12 136 36" stroke="#5a3a22" stroke-width="3" fill="none"/>'
-           '<path d="%s" stroke="#2f7d4f" stroke-width="2" stroke-linecap="round" fill="none"/>%s' % (needles, balls))
+                  '<rect x="%d" y="%d" width="4" height="2.5" rx="1" fill="#d9b45e"/>'
+                  '<circle cx="%d" cy="%.1f" r="%s" fill="%s"/><circle cx="%d" cy="%.1f" r="%s" fill="url(#xshine)"/></g>'
+                  % (cx, top, n * 2, cx - 2, top, cx, cy, r, c, cx, cy, r))
+    art = ('<path d="M-4 2Q70 3 136 8" stroke="#5a3a22" stroke-width="2" fill="none"/>'
+           '<path d="%s" stroke="#2f7d4f" stroke-width="1.6" stroke-linecap="round" fill="none"/>%s' % (needles, balls))
     shine = ('<defs><radialGradient id="xshine" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".9"/>'
              '<stop offset=".25" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".45"/>'
              '</radialGradient></defs>')
-    return "".join('<svg class="xbranch %s" viewBox="0 0 140 135">%s%s</svg>' % (side, shine if side == "l" else "", art)
+    return "".join('<svg class="xbranch %s" viewBox="0 0 140 20">%s%s</svg>' % (side, shine if side == "l" else "", art)
                    for side in ("l", "r"))
 
 
@@ -278,7 +290,8 @@ b.onclick=function(){var i;do{i=Math.random()*wishes.length|0}while(i==last);las
 
 
 CSS += """
-.xbranch{position:absolute;top:0;width:min(140px,36vw)}
+#xtop{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);height:0;z-index:9;pointer-events:none}
+.xbranch{position:absolute;top:0;width:min(178px,46vw)}
 .xbranch.l{left:0}
 .xbranch.r{right:0;transform:scaleX(-1)}
 .xball{animation:xsway 5s ease-in-out infinite alternate}
@@ -299,11 +312,13 @@ def apply(page, sleigh_url=""):
     """Добавляет оформление в готовую страницу (и самодостаточную, и для хостинга)."""
     page = _BAND.sub(_garland, page)
     page = _XCARD.sub(_caps, page)
+    page = _XAV.sub(_hat, page)
     page = _SHEEN.sub(_sheen, page)
     for old, new in _HELP:
         page = page.replace(old, new)
-    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s%s</div>\n' % (_balls(), _flakes(), _PROP_DEFS, _props(), _SLEIGH)
+    sky = '<div id="xsky" aria-hidden="true">%s%s%s%s</div>\n' % (_flakes(), _PROP_DEFS, _props(), _SLEIGH)
     page = page.replace("</head>", "<style>%s</style></head>" % CSS, 1)
     # слой неба (z-index:0) стоит перед #wrap в разметке и под ним в наложении: снег, подарки и сани идут за карточками
     page = page.replace('<div id="wrap">', sky + '<div id="wrap">', 1)
-    return page.replace("</body>", _EXTRA + _script(sleigh_url) + "</body>", 1)
+    top = '<div id="xtop" aria-hidden="true">%s</div>\n' % _balls()
+    return page.replace("</body>", top + _EXTRA + _script(sleigh_url) + "</body>", 1)
