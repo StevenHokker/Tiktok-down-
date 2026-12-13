@@ -93,11 +93,11 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 @keyframes xdown{from{opacity:0;translate:0 -18px}}
 #xsky{position:fixed;inset:0;z-index:0;contain:layout paint;pointer-events:none;overflow:hidden}
 .xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
-@keyframes xfall{25%{translate:22px 27vh}50%{translate:-14px 54vh}75%{translate:18px 81vh}100%{translate:0 110vh;rotate:360deg}}
+@keyframes xfall{25%{transform:translate3d(22px,27vh,0) rotate(90deg)}50%{transform:translate3d(-14px,54vh,0) rotate(180deg)}75%{transform:translate3d(18px,81vh,0) rotate(270deg)}100%{transform:translate3d(0,110vh,0) rotate(360deg)}}
 .xp{position:absolute;top:-34px;opacity:.6;animation:xdrop linear infinite}
-@keyframes xdrop{25%{translate:18px 27vh;rotate:40deg}50%{translate:-12px 54vh;rotate:-35deg}75%{translate:16px 81vh;rotate:30deg}100%{translate:0 112vh;rotate:80deg}}
+@keyframes xdrop{25%{transform:translate3d(18px,27vh,0) rotate(40deg)}50%{transform:translate3d(-12px,54vh,0) rotate(-35deg)}75%{transform:translate3d(16px,81vh,0) rotate(30deg)}100%{transform:translate3d(0,112vh,0) rotate(80deg)}}
 #xsl{position:absolute;top:24%;left:0;width:min(150px,34vw);animation:xfly 24s linear infinite}
-@keyframes xfly{0%{translate:-170px 60px;rotate:-9deg}18%{translate:28vw -8px;rotate:-3deg}32%{translate:55vw 6px;rotate:4deg}50%,100%{translate:calc(100vw + 20px) -70px;rotate:-12deg}}
+@keyframes xfly{0%{transform:translate3d(-170px,60px,0) rotate(-9deg)}18%{transform:translate3d(28vw,-8px,0) rotate(-3deg)}32%{transform:translate3d(55vw,6px,0) rotate(4deg)}50%,100%{transform:translate3d(calc(100vw + 20px),-70px,0) rotate(-12deg)}}
 #wrap .fl.xoff{animation-play-state:paused}
 #wrap .shn.xoff{display:none}
 body.still .xf,body.still .xp,body.still #xsl{display:none}
@@ -315,23 +315,27 @@ def _hat(m):
 
 
 def _balls():
-    """Еловые ветки в верхних углах поверх шапки: шары мелкие, чтобы не закрывать кнопки."""
+    """Еловые ветки в верхних углах поверх шапки: шары мелкие, чтобы не закрывать кнопки.
+
+    Каждый шар лежит в своём лёгком <svg> поверх ветки (тот же viewBox, тот же размер) и качается через
+    CSS transform: такую анимацию браузер гонит на видеокарте, а вращение внутри SVG грузило бы процессор.
+    """
     needles = "".join("M%d %.1fl%d 5M%d %.1fl%d -3" % (i, 2 + i * .04, 3 + i % 3, i, 2 + i * .04, 4)
                       for i in range(0, 130, 4))
     balls = ""
     for n, (cx, top, r, c) in enumerate(((52, 4, 4.5, "#d6303f"), (86, 5, 4, "#e5a93c"), (118, 6, 3.5, "#3f8fd0"))):
         cy = top + 2 + r
-        balls += ('<g class="xball" style="transform-origin:%dpx %dpx;animation-delay:-%ds">'
+        balls += ('<svg class="xball" viewBox="0 0 140 20" style="transform-origin:%.3f%% %.3f%%;animation-delay:-%ds">'
                   '<rect x="%d" y="%d" width="4" height="2.5" rx="1" fill="#d9b45e"/>'
-                  '<circle cx="%d" cy="%.1f" r="%s" fill="%s"/><circle cx="%d" cy="%.1f" r="%s" fill="url(#xshine)"/></g>'
-                  % (cx, top, n * 2, cx - 2, top, cx, cy, r, c, cx, cy, r))
+                  '<circle cx="%d" cy="%.1f" r="%s" fill="%s"/><circle cx="%d" cy="%.1f" r="%s" fill="url(#xshine)"/></svg>'
+                  % (cx / 1.4, top * 5, n * 2, cx - 2, top, cx, cy, r, c, cx, cy, r))
     art = ('<path d="M-4 2Q70 3 136 8" stroke="#5a3a22" stroke-width="2" fill="none"/>'
-           '<path d="%s" stroke="#2f7d4f" stroke-width="1.6" stroke-linecap="round" fill="none"/>%s' % (needles, balls))
+           '<path d="%s" stroke="#2f7d4f" stroke-width="1.6" stroke-linecap="round" fill="none"/>' % needles)
     shine = ('<defs><radialGradient id="xshine" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".9"/>'
              '<stop offset=".25" stop-color="#fff" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".45"/>'
              '</radialGradient></defs>')
-    return "".join('<svg class="xbranch %s" viewBox="0 0 140 20">%s%s</svg>' % (side, shine if side == "l" else "", art)
-                   for side in ("l", "r"))
+    return "".join('<div class="xbranch %s"><svg viewBox="0 0 140 20">%s%s</svg>%s</div>'
+                   % (side, shine if side == "l" else "", art, balls) for side in ("l", "r"))
 
 
 _EXTRA = """<div id="xcount"></div>
@@ -348,10 +352,11 @@ count();setInterval(count,60000);
 CSS += """
 #xtop{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);height:0;z-index:9;pointer-events:none}
 .xbranch{position:absolute;top:0;width:min(178px,46vw)}
+.xbranch>svg{display:block;width:100%}
 .xbranch.l{left:0}
 .xbranch.r{right:0;transform:scaleX(-1)}
-.xball{animation:xsway 5s ease-in-out infinite alternate}
-@keyframes xsway{from{rotate:-4deg}to{rotate:4deg}}
+.xbranch>.xball{position:absolute;left:0;top:0;animation:xsway 5s ease-in-out infinite alternate}
+@keyframes xsway{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
 #xcount{position:fixed;top:17%;left:50%;translate:-50% 0;z-index:0;white-space:nowrap;pointer-events:none;color:#ffe2a0;background:#8f2430;border:1px solid #e5bd68;border-radius:20px;padding:6px 14px;font:600 14px sans-serif}
 body.still .xball{animation:none}
 @media(prefers-reduced-motion:reduce){.xball{animation:none!important}}
