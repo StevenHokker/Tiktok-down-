@@ -164,8 +164,10 @@ GIFTS = ("#d6303f", "#2f8f55", "#4db8ff", "#c58bff", "#ffb347", "#ff8fc7")
 _ROPE = 'd="M8 21.8V9.5a4.5 4.5 0 0 1 9 0" fill="none" stroke-width="4.2"'
 _PROP_DEFS = (
     '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
-    '<symbol id="xhat" viewBox="0 0 30 26"><path d="M5 20Q9 1 25 5l-4 3q4 5 4 12z" fill="#d6303f"/>'
-    '<rect x="3" y="18" width="24" height="6" rx="3" fill="#fff"/><circle cx="25" cy="6" r="4" fill="#fff"/></symbol>'
+    '<symbol id="xhat" viewBox="0 0 32 28"><path d="M4 21Q5 6 18 4Q27 3 28.5 13L29 21Z" fill="#d6303f" '
+    'stroke="#7a1222" stroke-width="1.1" stroke-linejoin="round"/>'
+    '<rect x="2" y="19" width="29" height="7" rx="3.5" fill="#fff3d6" stroke="#7a1222" stroke-width="1.1"/>'
+    '<circle cx="28.5" cy="13.5" r="3.8" fill="#fff3d6" stroke="#7a1222" stroke-width="1.1"/></symbol>'
     '<symbol id="xgift" viewBox="0 0 24 24"><rect x="3" y="10" width="18" height="12" rx="1.5" fill="currentColor"/>'
     '<rect x="2" y="7" width="20" height="4.5" rx="1.2" fill="currentColor"/>'
     '<rect x="2" y="10.5" width="20" height="1" fill="#000" opacity=".18"/>'
@@ -201,23 +203,71 @@ _VIS_JS = (
 )
 
 
-def _script(url):
-    """Скрипт темы: остановка бликов вне экрана и (если есть звук) звук по нажатию на сани.
+CSS += """
+.xh,.xa{pointer-events:none;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.6))}
+.xa{display:none}
+.xa.on{display:inline;animation:xantl .35s ease-out}
+@keyframes xantl{from{opacity:0;scale:.3}}
+.xh.off{animation:xhdrop .9s ease-in forwards}
+@keyframes xhdrop{to{translate:14px 70px;rotate:50deg;opacity:0}}
+#xsky .xbm{position:absolute;margin-left:-13px;animation:xbomb .9s cubic-bezier(.45,0,.9,.6) forwards}
+@keyframes xbomb{from{translate:0 0;rotate:-25deg}to{translate:0 var(--d);rotate:12deg}}
+#xsky .xbx{position:absolute;width:0;height:0}
+#xsky .xbx>*{position:absolute;pointer-events:none}
+.xfl{left:-130px;top:-130px;width:260px;height:260px;border-radius:50%;background:radial-gradient(#fff 0,#ffd36b 30%,rgba(255,120,30,0) 68%);animation:xflash .8s ease-out both}
+@keyframes xflash{0%{opacity:0;scale:.1}20%{opacity:1}100%{opacity:0;scale:1.7}}
+.xsw{left:-110px;top:-22px;width:220px;height:44px;border-radius:50%;border:3px solid rgba(255,233,176,.75);animation:xwave 1.4s ease-out both}
+@keyframes xwave{from{opacity:.9;scale:.1}to{opacity:0;scale:2.4}}
+.xst{left:-14px;top:-80px;width:28px;height:80px;border-radius:14px 14px 0 0;background:linear-gradient(#e8742a,#6b4b3a);transform-origin:50% 100%;animation:xstalk 2.6s ease-out both}
+@keyframes xstalk{0%{scale:1 0;opacity:1}35%{scale:1 1;opacity:1}100%{scale:1.15 1;opacity:0}}
+.xcp{left:-55px;top:-150px;width:110px;height:76px;border-radius:50%;background:radial-gradient(circle at 50% 65%,#ffd27a 0,#e8742a 42%,#5a4540 80%);transform-origin:50% 100%;animation:xcap 2.8s ease-out both}
+@keyframes xcap{0%{translate:0 80px;scale:.1;opacity:1}35%{translate:0 0;scale:1;opacity:1}100%{translate:0 -12px;scale:1.3;opacity:0}}
+.xbah{left:-60px;top:-215px;width:120px;text-align:center;font:900 30px sans-serif;color:#ffe9b0;text-shadow:2px 2px 0 #b3261e;animation:xbah 1.6s ease-out both}
+@keyframes xbah{0%{opacity:0;scale:.3}20%{opacity:1;scale:1.25}100%{opacity:0;scale:1}}
+body.still .xbm,body.still .xbx{display:none}
+"""
+
+_BOMB = ('<svg viewBox="0 0 24 44" width="26" height="44"><path d="M4 28L0 38h6zM20 28l4 10h-6z" fill="#d6303f"/>'
+         '<path d="M12 2c6 5 8 14 8 22 0 5-3 9-8 9s-8-4-8-9C4 16 6 7 12 2z" fill="#3a3f47"/>'
+         '<rect x="9" y="33" width="6" height="9" fill="#d6303f"/><circle cx="12" cy="20" r="5" fill="#ffd23f"/>'
+         '<circle cx="12" cy="20" r="1.6" fill="#222"/></svg>')
+
+_FUN_JS = r"""
+var s=d.getElementById('xsl'),sk=d.getElementById('xsky'),x0=0,y0=0,busy=0,BOMB=__BOMB__;
+d.addEventListener('pointerdown',function(e){x0=e.clientX;y0=e.clientY},true);
+d.addEventListener('pointerup',function(e){var q=e.target;
+if(busy||!s||!sk||b.classList.contains('still')||!q.closest||!q.closest('#wrap')||q.closest('.p,.e,.m'))return;
+if(Math.abs(e.clientX-x0)>8||Math.abs(e.clientY-y0)>8)return;
+var r=s.getBoundingClientRect();
+if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
+busy=1;if(typeof snd=='function')snd();var x=r.left+r.width*.32,y=r.top+r.height*.75,h=Math.max(80,Math.min(innerHeight*.5,380,innerHeight-y-110)),n=d.createElement('div');
+n.className='xbm';n.style.cssText='left:'+x+'px;top:'+y+'px;--d:'+h+'px';n.innerHTML=BOMB;sk.appendChild(n);
+setTimeout(function(){n.remove();var o=d.createElement('div');o.className='xbx';o.style.cssText='left:'+x+'px;top:'+(y+h+44)+'px';
+o.innerHTML='<i class="xfl"></i><i class="xsw"></i><i class="xst"></i><i class="xcp"></i><b class="xbah">БАХ!</b>';
+sk.appendChild(o);setTimeout(function(){o.remove();busy=0},3000)},900)},true);
+var lt=0,lf=0,lx=0,ly=0;
+d.addEventListener('pointerdown',function(e){lf=0;clearTimeout(lt);lt=0;var q=e.target,p=q.closest&&q.closest('.av,.avi,.avr,.avt')&&q.closest('.p');
+if(!p||b.classList.contains('still'))return;lx=e.clientX;ly=e.clientY;
+lt=setTimeout(function(){lt=0;var h=p.querySelector('.xh'),a=p.querySelector('.xa');if(!h||!a)return;lf=1;
+var on=!a.classList.contains('on');a.classList.toggle('on',on);h.classList.toggle('off',on)},600)},true);
+d.addEventListener('pointermove',function(e){if(lt&&(Math.abs(e.clientX-lx)>8||Math.abs(e.clientY-ly)>8)){clearTimeout(lt);lt=0}},true);
+['pointerup','pointercancel'].forEach(function(t){d.addEventListener(t,function(){clearTimeout(lt);lt=0},true)});
+d.addEventListener('click',function(e){if(lf){lf=0;e.stopPropagation();e.preventDefault()}},true);
+d.addEventListener('contextmenu',function(e){if(lf)e.preventDefault()},true);
+""".replace("__BOMB__", json.dumps(_BOMB))
+
+
+def _script(url=""):
+    """Скрипт темы: остановка бликов вне экрана, бомба с саней по нажатию, шапка/рога по долгому нажатию на аватарку.
 
     Сани летят за древом и сами нажатий не получают: по касанию пустого места проверяем, попало ли оно в сани.
+    Если есть звук (url), он играет при нажатии на сани вместе с бомбой.
     """
-    sound = ""
+    snd = ""
     if url:
-        sound = ("var s=d.getElementById('xsl'),a,x0=0,y0=0;"
-                 "d.addEventListener('pointerdown',function(e){x0=e.clientX;y0=e.clientY},true);"
-                 "d.addEventListener('pointerup',function(e){var q=e.target;"
-                 "if(!s||b.classList.contains('still')||!q.closest||!q.closest('#wrap')||q.closest('.p,.e,.m'))return;"
-                 "if(Math.abs(e.clientX-x0)>8||Math.abs(e.clientY-y0)>8)return;"
-                 "var r=s.getBoundingClientRect();"
-                 "if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;"
-                 "try{if(!a)a=new Audio(%s);a.currentTime=0;var p=a.play();if(p&&p.catch)p.catch(function(){})}catch(x){}},true);"
-                 % json.dumps(url))
-    return "<script>(function(){%s%s})();</script>\n" % (_VIS_JS, sound)
+        snd = ("var a;function snd(){try{if(!a)a=new Audio(%s);a.currentTime=0;var q=a.play();"
+               "if(q&&q.catch)q.catch(function(){})}catch(x){}}" % json.dumps(url))
+    return "<script>(function(){%s%s%s})();</script>\n" % (_VIS_JS, snd, _FUN_JS)
 
 
 # пояснения в справке: цвета подписей родства названы по-новому
@@ -251,10 +301,17 @@ _XAV = re.compile(r'<text class="avt(?: ph)?" x="([-\d.]+)" y="([-\d.]+)">[^<]*<
 def _hat(m):
     import math
     cx, cy, r = float(m.group(1)), float(m.group(2)) - 5, 21.0
-    a = math.radians(-115)
-    px, py = cx + r * math.cos(a), cy + r * math.sin(a)
-    return ('%s<g class="xg"><use href="#xhat" width="30" height="26" '
-            'transform="translate(%.1f %.1f) rotate(-25) scale(1.15) translate(-15 -21)"/></g>' % (m.group(0), px, py))
+    a = math.radians(-100)
+    px, py = cx + r * math.cos(a), cy + r * math.sin(a) + 1
+
+    def horn(k):
+        f = lambda dx, dy: "%.1f %.1f" % (cx + k * dx, cy + dy)
+        return "M%s Q%s %s M%s L%s M%s L%s" % (f(8, -19), f(12, -28), f(15, -36), f(11.5, -26), f(18, -28),
+                                               f(13.5, -31), f(13.5, -39))
+    return ('%s<g class="xg xh"><use href="#xhat" width="32" height="28" '
+            'transform="translate(%.1f %.1f) rotate(-12) scale(1.2) translate(-16.5 -22.5)"/></g>'
+            '<g class="xg xa"><path d="%s %s" fill="none" stroke="#a8743a" stroke-width="2.6" '
+            'stroke-linecap="round"/></g>' % (m.group(0), px, py, horn(-1), horn(1)))
 
 
 def _balls():

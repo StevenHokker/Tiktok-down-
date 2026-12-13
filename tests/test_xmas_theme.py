@@ -20,14 +20,15 @@ class XmasTheme(unittest.TestCase):
         self.assertNotIn(".xg circle{animation", out)             # но у каждой своей анимации нет
         self.assertIn("steps(1,end)", out)                        # мигание ступеньками: перерисовок мало
 
-    def test_sleigh_plays_sound_on_click(self):
+    def test_sleigh_plays_sound_and_drops_bomb(self):
         for base in (None, "https://u.github.io/r"):
             url = x.sleigh_sound(ASSETS, base)
             self.assertTrue(url)
             out = x.apply(PAGE, url)
             self.assertIn("getElementById('xsl')", out)
             self.assertIn("new Audio(", out)
-            self.assertIn("getBoundingClientRect", out)           # сани за древом: попадание считаем сами
+            self.assertIn("getBoundingClientRect", out)
+            self.assertIn("xbomb", out)
         self.assertIn("/assets/sleigh.mp3", x.sleigh_sound(ASSETS, "https://u.github.io/r"))
 
     def test_no_sound_file_means_no_audio_script_but_offscreen_effects_pause(self):
