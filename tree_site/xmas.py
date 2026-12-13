@@ -90,7 +90,7 @@ html body .row.fam:has(.chip.kn)>b{color:#fff}
 html body .info.open{animation:xpop .45s ease-out}
 @keyframes xpop{from{opacity:0;scale:.92}}
 html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
-@keyframes xdown{from{opacity:0;translate:0 -18px}}
+@keyframes xdown{from{opacity:0;transform:translate3d(0,-18px,0)}}
 #xsky{position:fixed;inset:0;z-index:0;contain:layout paint;pointer-events:none;overflow:hidden}
 .xf{position:absolute;top:-24px;font-style:normal;font-weight:400;color:#e8f3ff;animation:xfall linear infinite}
 @keyframes xfall{25%{transform:translate3d(22px,27vh,0) rotate(90deg)}50%{transform:translate3d(-14px,54vh,0) rotate(180deg)}75%{transform:translate3d(18px,81vh,0) rotate(270deg)}100%{transform:translate3d(0,110vh,0) rotate(360deg)}}
@@ -211,19 +211,19 @@ CSS += """
 .xh.off{animation:xhdrop .9s ease-in forwards}
 @keyframes xhdrop{to{translate:14px 70px;rotate:50deg;opacity:0}}
 #xsky .xbm{position:absolute;margin-left:-13px;animation:xbomb .9s cubic-bezier(.45,0,.9,.6) forwards}
-@keyframes xbomb{from{translate:0 0;rotate:-25deg}to{translate:0 var(--d);rotate:12deg}}
+@keyframes xbomb{from{transform:translate3d(0,0,0) rotate(-25deg)}to{transform:translate3d(0,var(--d),0) rotate(12deg)}}
 #xsky .xbx{position:absolute;width:0;height:0}
 #xsky .xbx>*{position:absolute;pointer-events:none}
 .xfl{left:-130px;top:-130px;width:260px;height:260px;border-radius:50%;background:radial-gradient(#fff 0,#ffd36b 30%,rgba(255,120,30,0) 68%);animation:xflash .8s ease-out both}
-@keyframes xflash{0%{opacity:0;scale:.1}20%{opacity:1}100%{opacity:0;scale:1.7}}
+@keyframes xflash{0%{opacity:0;transform:scale(.1)}20%{opacity:1}100%{opacity:0;transform:scale(1.7)}}
 .xsw{left:-110px;top:-22px;width:220px;height:44px;border-radius:50%;border:3px solid rgba(255,233,176,.75);animation:xwave 1.4s ease-out both}
-@keyframes xwave{from{opacity:.9;scale:.1}to{opacity:0;scale:2.4}}
+@keyframes xwave{from{opacity:.9;transform:scale(.1)}to{opacity:0;transform:scale(2.4)}}
 .xst{left:-14px;top:-80px;width:28px;height:80px;border-radius:14px 14px 0 0;background:linear-gradient(#e8742a,#6b4b3a);transform-origin:50% 100%;animation:xstalk 2.6s ease-out both}
-@keyframes xstalk{0%{scale:1 0;opacity:1}35%{scale:1 1;opacity:1}100%{scale:1.15 1;opacity:0}}
+@keyframes xstalk{0%{transform:scale(1,0);opacity:1}35%{transform:scale(1,1);opacity:1}100%{transform:scale(1.15,1);opacity:0}}
 .xcp{left:-55px;top:-150px;width:110px;height:76px;border-radius:50%;background:radial-gradient(circle at 50% 65%,#ffd27a 0,#e8742a 42%,#5a4540 80%);transform-origin:50% 100%;animation:xcap 2.8s ease-out both}
-@keyframes xcap{0%{translate:0 80px;scale:.1;opacity:1}35%{translate:0 0;scale:1;opacity:1}100%{translate:0 -12px;scale:1.3;opacity:0}}
+@keyframes xcap{0%{transform:translate3d(0,80px,0) scale(.1);opacity:1}35%{transform:translate3d(0,0,0) scale(1);opacity:1}100%{transform:translate3d(0,-12px,0) scale(1.3);opacity:0}}
 .xbah{left:-60px;top:-215px;width:120px;text-align:center;font:900 30px sans-serif;color:#ffe9b0;text-shadow:2px 2px 0 #b3261e;animation:xbah 1.6s ease-out both}
-@keyframes xbah{0%{opacity:0;scale:.3}20%{opacity:1;scale:1.25}100%{opacity:0;scale:1}}
+@keyframes xbah{0%{opacity:0;transform:scale(.3)}20%{opacity:1;transform:scale(1.25)}100%{opacity:0;transform:scale(1)}}
 body.still .xbm,body.still .xbx{display:none}
 """
 
