@@ -1,7 +1,7 @@
 """Понятные итоги хода: баллы, баффы/дебаффы, реакция присяжных. Только текст."""
 import html
 
-from fun_commands import court_data as D
+from fun_commands.sud import court_data as D
 
 NAMES = {"prosecutor": "прокурор", "lawyer": "адвокат", "defendant": "подсудимый",
          "w_pros": "свидетель обвинения", "w_def": "свидетель защиты",

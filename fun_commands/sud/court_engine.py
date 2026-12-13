@@ -21,10 +21,10 @@ from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 
-from fun_commands import court_data as D
-from fun_commands import court_feedback as F
-from fun_commands import court_lines as L
-from fun_commands import court_protocol as P
+from fun_commands.sud import court_data as D
+from fun_commands.sud import court_feedback as F
+from fun_commands.sud import court_lines as L
+from fun_commands.sud import court_protocol as P
 
 CASES_FILE = Path(__file__).with_name("court_cases.json")
 PROTOCOL_NAME = "protocol.txt"

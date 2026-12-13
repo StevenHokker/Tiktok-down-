@@ -58,8 +58,8 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands import court_data as D
-from fun_commands import court_engine as E
+from fun_commands.sud import court_data as D
+from fun_commands.sud import court_engine as E
 
 log = get_logger("court")
 

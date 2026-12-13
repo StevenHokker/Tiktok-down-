@@ -5,7 +5,7 @@ import unittest
 from tests import _stubs  # noqa: F401
 from tests.test_court import DEF, LAW, LEAD1, LEAD2, PROS, Game
 
-from fun_commands import court_data as D, court_engine as E, court_feedback as F
+from fun_commands.sud import court_data as D, court_engine as E, court_feedback as F
 
 
 def balanced_html(text):

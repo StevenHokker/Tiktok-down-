@@ -105,7 +105,7 @@ RESTRICTED_COMMANDS = {
 # Подкоманды ограниченных команд, которыми пользуются все участники:
 # владелец открывает суд, а дальше играют сами участники (роли, ходы, присяжные).
 # Список слов лежит рядом с остальными настройками суда.
-from fun_commands.court_data import PUBLIC_COMMANDS as COURT_PUBLIC_COMMANDS
+from fun_commands.sud.court_data import PUBLIC_COMMANDS as COURT_PUBLIC_COMMANDS
 
 PUBLIC_SUBCOMMANDS = {"/суд": set(COURT_PUBLIC_COMMANDS)}
 
@@ -1012,7 +1012,7 @@ _original_add_event_handler(
 
 from fun_commands.pidor import register_pidor
 from fun_commands.predictions import register_predictions
-from fun_commands.court import register_court
+from fun_commands.sud.court import register_court
 from fun_commands.warcrime import register_warcrime
 from fun_commands.reputation import register_reputation
 from fun_commands.treat import register_treat
@@ -1097,7 +1097,7 @@ async def main():
 
     # Суд, не успевший закончиться до перезапуска, продолжается с того же места.
     try:
-        from fun_commands.court import resume_trials
+        from fun_commands.sud.court import resume_trials
         await resume_trials(client)
     except Exception:
         log.exception("Не удалось возобновить суд после перезапуска")

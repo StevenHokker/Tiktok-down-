@@ -12,7 +12,7 @@ from tests import _stubs  # noqa: F401
 
 ROOT = _stubs.ROOT
 
-from fun_commands import court, court_data as D, court_engine as E, court_protocol as PR  # noqa: E402
+from fun_commands.sud import court, court_data as D, court_engine as E, court_protocol as PR  # noqa: E402
 from tools import court_sim  # noqa: E402
 
 court.CLEANUP_DELAY = 0  # в тестах не ждём перед уборкой
@@ -1779,7 +1779,7 @@ class Cleanup(unittest.TestCase):
 
 class CaseDatabase(unittest.TestCase):
     def test_cases_have_circumstances_and_sanctions(self):
-        cases = json.loads((ROOT / "fun_commands/court_cases.json").read_text(encoding="utf-8"))
+        cases = json.loads((ROOT / "fun_commands/sud/court_cases.json").read_text(encoding="utf-8"))
         numbers = [c["number"] for c in cases]
         self.assertEqual(len(numbers), len(set(numbers)))
         for case in cases:

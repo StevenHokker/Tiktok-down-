@@ -10,7 +10,7 @@
 Блоки шагов (их заготавливает движок в момент самого шага) лежат в журнале
 заседания готовыми строками. Здесь они только собираются в файл.
 """
-from fun_commands import court_data as D
+from fun_commands.sud import court_data as D
 
 LINE = "─" * 40
 

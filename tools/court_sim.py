@@ -2,7 +2,7 @@
 
 Запуск:  python tools/court_sim.py [число_заседаний]
 
-Гоняет движок fun_commands/court_engine.py: условные игроки шлют команды, а
+Гоняет движок fun_commands/sud/court_engine.py: условные игроки шлют команды, а
 время идёт виртуальное, поэтому тысяча заседаний считается за секунды. Печатает
 долю вердиктов по сценариям (активные и пассивные стороны, боты-лидеры или
 живые лидеры) и проверяет правила подачи: длину сообщений (в лимит Telegram, без ограничения
@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fun_commands import court_data as D  # noqa: E402
-from fun_commands import court_engine as E  # noqa: E402
+from fun_commands.sud import court_data as D  # noqa: E402
+from fun_commands.sud import court_engine as E  # noqa: E402
 
 DEFENDANT = {"id": 10, "name": "Подсудимый"}
 PROSECUTOR = {"id": 11, "name": "Прокурор"}
