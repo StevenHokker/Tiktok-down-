@@ -224,6 +224,9 @@ def fingerprint(graph):
     from internals.theme import get_theme     # сменили тему — страницу нужно перезалить
     if get_theme():
         text += "|theme:%d|v4" % get_theme()
+        if get_theme() == 1:
+            from tree_site import xmas
+            text += "|xmas:" + xmas.version()
     text += "|site:" + _site_version()
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 

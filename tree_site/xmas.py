@@ -24,6 +24,15 @@ def _url(assets, name, base=None):
     return "data:audio/mpeg;base64," + base64.b64encode(data).decode("ascii")
 
 
+def version():
+    """Короткий хеш кода темы: правки xmas.py меняют отпечаток, и опубликованные страницы перезаливаются."""
+    try:
+        with open(__file__, "rb") as f:
+            return hashlib.md5(f.read()).hexdigest()[:8]
+    except OSError:
+        return ""
+
+
 def music(assets, base=None):
     """Адрес новогодней музыки. Нет файла — пусто."""
     return _url(assets, MUSIC_FILE, base)

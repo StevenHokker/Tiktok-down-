@@ -59,6 +59,9 @@ def _fingerprint():
     from internals.theme import get_theme
     if get_theme():
         h.update(b"theme%d-v4" % get_theme())
+        if get_theme() == 1:
+            from tree_site import xmas
+            h.update(b"xmas" + xmas.version().encode())
     return h.hexdigest()
 
 
