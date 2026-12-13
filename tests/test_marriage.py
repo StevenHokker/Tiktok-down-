@@ -108,15 +108,10 @@ class MarriageTests(unittest.TestCase):
             self.assertEqual(par[3], {1, 2})
             self.assertNotIn(9, par[3])
             self.assertEqual(m.spouse_of(db, CHAT, 1)[0], 9)
-            self.assertEqual(m.couple_children(db, CHAT, 1, 9), set())
-            self.assertEqual(m.couple_children(db, CHAT, 1, 2), {3, 4})
             m.remember(db, CHAT, 1, "А")
             m.remember(db, CHAT, 2, "Б")
             m.remember(db, CHAT, 3, "Г")
             m.remember(db, CHAT, 9, "В")
-            tree = m.render_tree(db, CHAT, 1)
-            self.assertIn("Супруг(а): В", tree)
-            self.assertIn("Г", tree)
             graph = m.collect_family(db, CHAT, 3)
             self.assertEqual(set(graph["parents"][3]), {1, 2})
             self.assertEqual(graph["marriages"], [(1, 9, False)])
@@ -265,28 +260,8 @@ class MarriageTests(unittest.TestCase):
         self.assertGreaterEqual(m.large_family_chance(-999), m.CHANCE_MIN)
         self.assertLessEqual(m.large_family_chance(999), m.CHANCE_MAX)
 
-    def test_couple_children(self):
-        with m.session() as db:
-            self.family(db)
-            self.assertEqual(m.couple_children(db, CHAT, 1, 2), {3, 4})
-            self.assertEqual(m.couple_children(db, CHAT, 1, 6), set())
 
-    def test_tree_renders(self):
-        with m.session() as db:
-            self.family(db)
-            for uid, name in ((1, "Анна"), (2, "Борис"), (3, "Вера"), (4, "Глеб")):
-                m.remember(db, CHAT, uid, name)
-            text = m.render_tree(db, CHAT, 3)
-            kids = m.render_tree(db, CHAT, 1)
-        self.assertIn("Анна", text)
-        self.assertIn("Глеб", text)          # брат
-        self.assertIn("Супруг", kids)
-        self.assertIn("Вера", kids)
 
-    def test_tree_empty(self):
-        with m.session() as db:
-            m.remember(db, CHAT, 50, "Один")
-            self.assertIn("Пока пусто", m.render_tree(db, CHAT, 50))
 
 
 if __name__ == "__main__":

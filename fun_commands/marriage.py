@@ -65,7 +65,6 @@ REP_CLAMP = 30            # репутация учитывается в пре�
 CHANCE_MIN = 1            # шанс всегда в этих пределах, %
 CHANCE_MAX = 95
 TREE_DEPTH = 3            # сколько поколений вверх и вниз показывать в личном древе
-TREE_MAX_LINES = 40
 CHAT_TREE_MAX_PEOPLE = 0   # сколько людей рисовать в /родословная (0 = всех)
 CHAT_TREE_MAX_SIDE = 12000  # предел длинной стороны картинки /родословная, px
 TREE_DOCUMENT_SIDE = 1600  # картинка крупнее этого (или тяжелее 5 МБ) уходит файлом, а не фото
@@ -368,10 +367,6 @@ def large_family_chance(balance, kids=FREE_CHILDREN):
     return int(max(CHANCE_MIN, min(CHANCE_MAX, round(chance))))
 
 
-def couple_children(db, chat_id, a, b):
-    """Дети этой пары (у которых оба родителя — a и b)."""
-    children = invert(load_parents(db, chat_id))
-    return children.get(a, set()) & children.get(b, set())
 
 
 # ═══════════ Настройки участника: пол и тема древа ═══════════
@@ -426,10 +421,6 @@ def date_span(married_at, divorced_at):
     return first if first == last else f"{first}–{last}"
 
 
-def year_span(married_at, divorced_at):
-    """«2025» или «2024–2025»."""
-    first, last = year_of(married_at), year_of(divorced_at)
-    return str(first) if first == last else f"{first}–{last}"
 
 
 def load_exes(db, chat_id):
@@ -907,74 +898,8 @@ def marriage_shelter_error(db, chat_id, *user_ids):
 
 # ═══════════ Древо ═══════════
 
-def _branch(db, chat_id, person, mapping, depth, prefix, lines):
-    people = sorted(mapping.get(person, ()), key=lambda x: name_of(db, chat_id, x))
-    for i, other in enumerate(people):
-        last = i == len(people) - 1
-        lines.append(f"{prefix}{'└' if last else '├'} {plain(db, chat_id, other)}")
-        if depth > 1:
-            _branch(db, chat_id, other, mapping, depth - 1,
-                    prefix + ("  " if last else "│ "), lines)
 
 
-def render_tree(db, chat_id, user_id):
-    parents = load_parents(db, chat_id)
-    children = invert(parents)
-    lines = ["🌳 СЕМЕЙНОЕ ДРЕВО", f"👤 {plain(db, chat_id, user_id)}", ""]
-    empty = True
-
-    spouse = spouse_of(db, chat_id, user_id)
-    if spouse:
-        empty = False
-        mark = "  ⚠️ кровосмесительный брак" if spouse[1] else ""
-        lines.append(f"💍 Супруг(а): {plain(db, chat_id, spouse[0])}{mark}")
-        lines.append("")
-
-    exes = [e for e in load_exes(db, chat_id) if user_id in e[:2]]
-    if exes:
-        empty = False
-        names = ", ".join(
-            f"{plain(db, chat_id, a if b == user_id else b)} ({year_span(m, d)})"
-            for a, b, m, d in exes
-        )
-        lines.append(f"💔 Бывшие: {names}")
-        lines.append("")
-
-    if parents.get(user_id):
-        empty = False
-        lines.append("👪 Родители и предки:")
-        _branch(db, chat_id, user_id, parents, TREE_DEPTH, "", lines)
-        lines.append("")
-
-    siblings = {}
-    for parent in parents.get(user_id, ()):
-        for kid in children.get(parent, ()):
-            if kid != user_id:
-                siblings[kid] = siblings.get(kid, 0) + 1
-    if siblings:
-        empty = False
-        lines.append("🧑‍🤝‍🧑 Братья и сёстры:")
-        items = sorted(siblings, key=lambda x: name_of(db, chat_id, x))
-        for i, sib in enumerate(items):
-            half = " (сводный)" if siblings[sib] < len(parents[user_id]) else ""
-            branch = "└" if i == len(items) - 1 else "├"
-            lines.append(f"{branch} {plain(db, chat_id, sib)}{half}")
-        lines.append("")
-
-    if children.get(user_id):
-        empty = False
-        lines.append("👶 Дети и потомки:")
-        _branch(db, chat_id, user_id, children, TREE_DEPTH, "", lines)
-        lines.append("")
-
-    if empty:
-        lines.append("🌱 Пока пусто: ни брака, ни родни.")
-
-    while lines and not lines[-1]:
-        lines.pop()
-    if len(lines) > TREE_MAX_LINES:
-        lines = lines[:TREE_MAX_LINES] + ["…"]
-    return "\n".join(lines)
 
 
 def _by_gender(gen, male, female, neutral):
@@ -2033,56 +1958,17 @@ def is_real_user(obj):
 
 # ═══════════ Регистрация команд ═══════════
 
-# ═══════════ Репутация и браки: голоса супругов и недели брака ═══════════
-from datetime import datetime, timedelta, timezone
 
 VOTE_AFTER_DIVORCE = 4 * 86400      # после развода бывшие супруги могут голосовать друг за друга через столько сек
-ANNIV_HOUR, ANNIV_MINUTE = 10, 30   # время ежедневного списка юбиляров (МСК)
-ANNIV_BASE = 2.0                    # бонус каждому из пары за первую неделю брака
-ANNIV_STEP = 0.5                    # прибавка к бонусу за каждую следующую дату
-ANNIV_MAX = 8.0                     # потолок бонуса
-_MSK = timezone(timedelta(hours=3))
 
 
-def _anniversary_days():
-    """{день брака: номер даты}: 7, 18, 33, 52... Каждый следующий промежуток на ~полнедели длиннее
-    (7, 11, 15, 19... дней: первая дата через неделю, вторая ещё через полторы недели с небольшим)."""
-    out, days, gap, n = {}, 0, 7, 0
-    while days < 20000:
-        days += gap
-        n += 1
-        out[days] = n
-        gap = 11 if gap == 7 else gap + 4
-    return out
 
 
-ANNIV_DAYS = _anniversary_days()
-
-ANNIV_NAMES = (
-    "Ромашковая свадьба", "Пельменная свадьба", "Тапочная свадьба", "Борщевая свадьба",
-    "Плюшевая свадьба", "Мармеладная свадьба", "Пледовая свадьба", "Самоварная свадьба",
-    "Сковородная свадьба", "Бархатная свадьба", "Чайная свадьба", "Вафельная свадьба",
-    "Медовая свадьба", "Янтарная свадьба", "Хрустальная свадьба", "Серебряная свадьба",
-)
-ANNIV_NAMES_INCEST = (
-    "Фамильная свадьба", "Свадьба «все свои»", "Свадьба с общими бабушками",
-    "Корнеплодная свадьба", "Свадьба перепутанных веток", "Свадьба двойной фамилии",
-    "Свадьба семейного подряда", "Наследственная свадьба", "Свадьба узловатого древа",
-    "Свадьба «осторожно, ветки»",
-)
 
 
-def anniversary_title(n, incest):
-    names = ANNIV_NAMES_INCEST if incest else ANNIV_NAMES
-    if n <= len(names):
-        return names[n - 1]
-    return ("Запретная свадьба №%d" if incest else "Легендарная свадьба №%d") % n
 
 
-def anniversary_amount(n, incest):
-    """Плюс обоим супругам; в кровосмесительном браке вместо плюса минус."""
-    amount = min(ANNIV_MAX, ANNIV_BASE + ANNIV_STEP * (n - 1))
-    return -amount if incest else amount
+
 
 
 def vote_blocker(chat_id, voter_id, target_id):
@@ -2114,120 +2000,20 @@ def vote_blocker(chat_id, voter_id, target_id):
     return None
 
 
-def _anniv_init(db):
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS anniversaries ("
-        "chat_id INTEGER NOT NULL, user_a INTEGER NOT NULL, user_b INTEGER NOT NULL, "
-        "since INTEGER NOT NULL, n INTEGER NOT NULL, "
-        "PRIMARY KEY (chat_id, user_a, user_b, since, n))"
-    )
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS anniversary_state "
-        "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-    )
 
 
-def _anniv_last_run():
-    with session() as db:
-        _anniv_init(db)
-        row = db.execute("SELECT value FROM anniversary_state WHERE key='last_run'").fetchone()
-        return row["value"] if row else None
 
 
-def _anniv_set_last_run(day):
-    with session() as db:
-        _anniv_init(db)
-        db.execute(
-            "INSERT INTO anniversary_state (key, value) VALUES ('last_run', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (day,),
-        )
 
 
-def pay_anniversaries(today):
-    """Начисляет бонусы за сегодняшние недели брака. Возвращает {chat_id: [строки списка]}."""
-    batches = {}
-    with session() as db:
-        _anniv_init(db)
-        rows = db.execute(
-            "SELECT chat_id, user_a, user_b, since, incest FROM marriages ORDER BY chat_id, since"
-        ).fetchall()
-        for row in rows:
-            days = (today - datetime.fromtimestamp(row["since"], _MSK).date()).days
-            n = ANNIV_DAYS.get(days)
-            if not n:
-                continue
-            chat, a, b = row["chat_id"], row["user_a"], row["user_b"]
-            if db.execute(
-                "SELECT 1 FROM anniversaries WHERE chat_id=? AND user_a=? AND user_b=? AND since=? AND n=?",
-                (chat, a, b, row["since"], n),
-            ).fetchone():
-                continue
-            incest = bool(row["incest"])
-            amount = anniversary_amount(n, incest)
-            reason = "неделя брака №%d" % n
-            if not (give_reputation(chat, a, amount, reason=reason)
-                    and give_reputation(chat, b, amount, reason=reason)):
-                continue                        # не начислилось: попробуем в следующий заход
-            db.execute(
-                "INSERT OR IGNORE INTO anniversaries (chat_id, user_a, user_b, since, n) VALUES (?, ?, ?, ?, ?)",
-                (chat, a, b, row["since"], n),
-            )
-            icon = "🧬" if incest else "💍"
-            batches.setdefault(chat, []).append(
-                f"{icon} {mention(db, chat, a)} + {mention(db, chat, b)}: "
-                f"{anniversary_title(n, incest)}, {days} дн. вместе, {amount:+g} каждому к репутации"
-            )
-    return batches
 
 
-async def run_anniversaries(client, today):
-    loop = asyncio.get_running_loop()
-    batches = await loop.run_in_executor(None, pay_anniversaries, today)
-    for chat, lines in batches.items():
-        header = "🎉 ЮБИЛЯРЫ ДНЯ\n"
-        chunk, size = [header], len(header)
-        parts = []
-        for line in lines:
-            if size + len(line) > 3500:
-                parts.append("\n".join(chunk))
-                chunk, size = [header], len(header)
-            chunk.append(line)
-            size += len(line) + 1
-        parts.append("\n".join(chunk))
-        for text in parts:
-            try:
-                await client.send_human_message(chat, text, parse_mode="html")
-            except Exception:
-                log.warning("Список юбиляров не отправлен в чат %s", chat, exc_info=True)
-    _anniv_set_last_run(today.isoformat())
-    if batches:
-        log.info("Юбиляры дня: чатов %d", len(batches))
 
 
-async def _anniversary_loop(client):
-    while True:
-        try:
-            now = datetime.now(_MSK)
-            due = now.replace(hour=ANNIV_HOUR, minute=ANNIV_MINUTE, second=0, microsecond=0)
-            loop = asyncio.get_running_loop()
-            last = await loop.run_in_executor(None, _anniv_last_run)
-            if now >= due and last != now.date().isoformat():
-                await run_anniversaries(client, now.date())
-        except Exception:
-            log.warning("Список юбиляров не выполнен", exc_info=True)
-        await asyncio.sleep(60)
 
 
-_ANNIV_TASK = None
 
 
-def start_anniversaries(client):
-    """Запускает ежедневный список юбиляров. Вызывать из async-контекста (main)."""
-    global _ANNIV_TASK
-    if _ANNIV_TASK is None or _ANNIV_TASK.done():
-        _ANNIV_TASK = asyncio.get_running_loop().create_task(_anniversary_loop(client))
-        log.info("Недели брака: список юбиляров каждый день в %02d:%02d МСК", ANNIV_HOUR, ANNIV_MINUTE)
 
 
 def _register_reputation_hooks():

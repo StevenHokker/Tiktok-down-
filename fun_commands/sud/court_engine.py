@@ -233,10 +233,6 @@ def two_jurors():
     return a, b
 
 
-def jury_box(band):
-    """Реакция присяжных в зале на выступление."""
-    a, b = two_jurors()
-    return "👥 " + pick(L.JURY_BOX[band]).format(a=a, b=b)
 
 
 def jury_react(options):
@@ -285,8 +281,6 @@ def pack(blocks, max_lines=MAX_LINES, max_chars=MAX_CHARS):
 
 # ───────────── Состояние ─────────────
 
-def _zero_pts():
-    return {"pros": 0, "def": 0}
 
 
 @dataclass
@@ -680,7 +674,6 @@ def start_round(trial, rnd, now):
 
 XKINDS = ("xq", "xa", "xr", "xb")     # четыре хода круга перекрёстного допроса
 TARGET_WORDS = {"defendant": "подсудимому", "w_pros": "свидетелю обвинения", "w_def": "свидетелю защиты"}
-TARGET_ACC = {"defendant": "подсудимого", "w_pros": "свидетеля обвинения", "w_def": "свидетеля защиты"}
 
 
 def cross_target(trial, lead):
@@ -952,10 +945,6 @@ FORCE_TEXT = {
 PARTY = {"pros": "обвинения", "def": "защиты"}
 
 
-def conclusion(x):
-    force = max(0, min(2, x["force"] + (x["adj"] if x["adj"] < 0 else 0)))
-    text = FORCE_TEXT[force].format(party=PARTY[x["camp"]])
-    return f"экспертиза по запросу «{esc(one_line(x['subject']))}» {text}."
 
 
 def wrote_by(p):

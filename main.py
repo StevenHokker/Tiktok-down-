@@ -1107,12 +1107,6 @@ async def main():
     from publishing.site_sync import start_site_sync
     start_site_sync()
 
-    # Недели брака: общий список юбиляров каждый день в 10:30 МСК.
-    try:
-        from fun_commands.marriage import start_anniversaries
-        start_anniversaries(client)
-    except Exception:
-        log.warning("Недели брака не запущены", exc_info=True)
 
     # Аватарки участников древа: фото профиля из Telegram кладутся в кэш и попадают в кружки на странице.
     try:

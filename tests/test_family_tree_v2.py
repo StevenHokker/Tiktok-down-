@@ -80,17 +80,11 @@ class Exes(Base):
             exes = m.load_exes(db, CHAT)
             self.assertEqual([(a, b) for a, b, *_ in exes], [(1, 2)])
             _a, _b, married, divorced = exes[0]
-            self.assertEqual(m.year_span(married, divorced), str(m.year_of(married)))
             # женились снова — это уже не «бывшие»
             m.create_marriage(db, CHAT, 2, 4, False)
             m.end_marriage(db, CHAT, 4)
             self.assertEqual({(a, b) for a, b, *_ in m.load_exes(db, CHAT)}, {(1, 2), (2, 4)})
 
-    def test_year_span_range(self):
-        import time
-        first = time.mktime((2024, 5, 1, 12, 0, 0, 0, 0, -1))
-        last = time.mktime((2025, 6, 1, 12, 0, 0, 0, 0, -1))
-        self.assertEqual(m.year_span(first, last), "2024–2025")
 
 
 class Labels(Base):
@@ -320,9 +314,7 @@ class TextTree(Base):
     def test_text_mentions_exes(self):
         with m.session() as db:
             scenario(db)
-            member = m.render_tree(db, CHAT, 1)
             chat = m.render_chat_tree(m.collect_chat_family(db, CHAT))
-        self.assertIn("💔 Бывшие: Антвор", member)
         self.assertIn("Антвор 💔 Я", chat)
 
 
