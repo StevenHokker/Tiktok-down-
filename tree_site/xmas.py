@@ -277,15 +277,14 @@ def _balls():
                    for side in ("l", "r"))
 
 
-_EXTRA = """<div id="xcount"></div><button id="xbox" type="button" aria-label="Подарок">&#127873;</button><div id="xwish" hidden></div>
-<script>(function(){var d=document,c=d.getElementById('xcount'),b=d.getElementById('xbox'),w=d.getElementById('xwish'),last=-1,t;
+_EXTRA = """<div id="xcount"></div>
+<script>(function(){var d=document,c=d.getElementById('xcount');
 function count(){var n=new Date(),m=n.getMonth(),day=n.getDate();
 if(m==11&&day==31||m==0&&day==1){c.textContent='С Новым годом! 🎉';return}
 var left=Math.round((Date.UTC(n.getFullYear()+1,0,1)-Date.UTC(n.getFullYear(),m,day))/864e5),a=left%10,h=left%100;
 c.textContent='До Нового года '+left+' '+(a==1&&h!=11?'день':a>1&&a<5&&(h<12||h>14)?'дня':'дней')}
 count();setInterval(count,60000);
-var wishes=['Пусть семья в новом году только растёт!','Мешок удачи и ни одной ссоры.','Тепла дома и верных людей рядом.','Пусть сбудется то, о чём молчишь.','Дед Мороз одобряет: ты был хорошим.','Мандаринов, отдыха и хороших новостей.'];
-b.onclick=function(){var i;do{i=Math.random()*wishes.length|0}while(i==last);last=i;w.textContent=wishes[i];w.hidden=false;clearTimeout(t);t=setTimeout(function(){w.hidden=true},4000)}})();</script>
+})();</script>
 """
 
 
@@ -297,12 +296,8 @@ CSS += """
 .xball{animation:xsway 5s ease-in-out infinite alternate}
 @keyframes xsway{from{rotate:-4deg}to{rotate:4deg}}
 #xcount{position:fixed;top:17%;left:50%;translate:-50% 0;z-index:0;white-space:nowrap;pointer-events:none;color:#ffe2a0;background:#8f2430;border:1px solid #e5bd68;border-radius:20px;padding:6px 14px;font:600 14px sans-serif}
-#xbox{position:fixed;right:10px;top:45%;z-index:5;width:46px;height:46px;border-radius:50%;border:1px solid #e5bd68;background:#8f2430;font-size:24px;cursor:pointer;animation:xwig 3s ease-in-out infinite}
-@keyframes xwig{80%,100%{rotate:0deg}85%{rotate:-14deg}90%{rotate:12deg}95%{rotate:-8deg}}
-#xwish{position:fixed;right:64px;top:45%;z-index:5;max-width:60vw;padding:10px 14px;border-radius:12px;background:#fdf6ec;color:#3a1c22;font:14px sans-serif}
-#xwish[hidden]{display:none}
-body.still .xball,body.still #xbox{animation:none}
-@media(prefers-reduced-motion:reduce){.xball,#xbox{animation:none!important}}
+body.still .xball{animation:none}
+@media(prefers-reduced-motion:reduce){.xball{animation:none!important}}
 """
 
 
