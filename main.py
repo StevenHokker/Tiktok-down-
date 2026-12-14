@@ -1030,6 +1030,7 @@ from fun_commands.reputation import register_reputation
 from fun_commands.treat import register_treat
 from fun_commands.marriage import register_marriage
 from fun_commands.fake_news import register_fake_news
+from fun_commands.chat_stats import register_chat_stats
 
 register_pidor(client)
 register_predictions(client)
@@ -1039,6 +1040,7 @@ register_reputation(client)
 register_treat(client)
 register_marriage(client)
 register_fake_news(client)
+register_chat_stats(client)
 
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
