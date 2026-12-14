@@ -552,13 +552,13 @@ def situation_mods(trial, actor):
     return parts
 
 
-def roll_preview(trial, actor):
+def roll_preview(trial, actor, dc=None):
     """Что получит ближайший бросок игрока: порог и все поправки, без списания разовых."""
     parts = [(v, why) for v, why in trial.round_bonus.get(actor, [])]
     parts += [(v, why) for v, why in trial.oneshot.get(actor, [])]
     parts += situation_mods(trial, actor)
     parts = [(int(v), str(w)) for v, w in parts if v]
-    return F.preview(trial.dc, parts)
+    return F.preview(trial.dc if dc is None else dc, parts)
 
 
 def throw(trial, actor, rng, extra=(), dc=None, oneshot=True):
@@ -725,6 +725,7 @@ def start_round(trial, rnd, now):
         trial.queue = [mk(trial, "charge", "prosecutor"), mk(trial, "statement", "defendant"),
                        mk(trial, "defense", "lawyer")]
     elif rnd == 2:
+        trial.flags["r2_v2"] = True      # новый порядок: экспертизы сторон, затем оспаривание отдельной частью
         trial.queue = [mk(trial, "choice", "prosecutor"), mk(trial, "statement", "defendant"),
                        mk(trial, "counter", "lawyer")]
     elif rnd == 3:
@@ -799,7 +800,13 @@ def step_commands(trial, step):
                 ("/экспертиза (предмет)", "запросить экспертизу")]
     if kind == "second":
         return [("/дожать (реплика)", "второй ход"), ("/пропустить", "не использовать")]
+    if kind == "challenge":
+        return [("/оспорить (реплика)", "оспорить экспертизу противника"),
+                ("/апелляция (реплика)", "апелляция и повторная проверка"),
+                ("/пропустить", "не оспаривать")]
     if kind == "counter":
+        if trial.flags.get("r2_v2"):
+            return [("/экспертиза (предмет)", "запросить свою экспертизу"), ("/защита (речь)", "обычная защита")]
         if trial.flags.get("r2_mode") == "expert":
             return [("/оспорить (реплика)", "оспорить экспертизу"),
                     ("/апелляция (реплика)", "апелляция и повторная проверка"),
@@ -854,6 +861,8 @@ STEP_HINTS = {
     "choice": "Давление — бросок на очки; удачное ослабит обычную защиту адвоката в этом раунде. "
               "Экспертиза засчитается в конце раунда по своему весу.",
     "second": "Второй ход необязателен: он усиливает успех или исправляет неудачу первого.",
+    "challenge": "Оспаривание экспертизы противника — бросок: успех снимет с неё очки; апелляция труднее, "
+                 "а её провал даёт штраф следующему броску. Можно не оспаривать.",
     "xq": "Вопрос — бросок d20: успех приносит очки вашей стороне. Заявленное ранее противоречие раскроется "
           "на удачном вопросе и даст ещё балл.",
     "xa": "Ответ — бросок d20: уверенный ответ смягчает вопрос оппонента, а критический провал отдаёт очко "
@@ -870,10 +879,14 @@ def step_hint(trial, step):
     kind = step["kind"]
     text = STEP_HINTS.get(kind)
     if kind == "counter":
-        text = ("Оспорить или подать апелляцию на экспертизу — бросок: успех снимет с неё очки; апелляция труднее, "
-                "а её провал даёт штраф следующему броску." if trial.flags.get("r2_mode") == "expert" else
-                "Защита — бросок на очки защиты. Своя экспертиза засчитается в конце раунда по своему весу.")
-        kind = "counter_" + str(trial.flags.get("r2_mode") == "expert")
+        if trial.flags.get("r2_v2"):
+            text = ("Экспертиза — два броска (качество и сила), вес засчитается в конце раунда. Экспертизы сторон "
+                    "оспариваются отдельной частью после этого хода. Защита — бросок на очки защиты.")
+        else:
+            text = ("Оспорить или подать апелляцию на экспертизу — бросок: успех снимет с неё очки; апелляция труднее, "
+                    "а её провал даёт штраф следующему броску." if trial.flags.get("r2_mode") == "expert" else
+                    "Защита — бросок на очки защиты. Своя экспертиза засчитается в конце раунда по своему весу.")
+        kind = "counter_" + str(bool(trial.flags.get("r2_v2")) or trial.flags.get("r2_mode") == "expert")
     if not text:
         return ""
     seen = trial.flags.setdefault("hints", [])
@@ -893,7 +906,19 @@ def prompt(trial, step):
         if step["kind"] == "xq":
             lines.insert(1, "🧑‍⚖️ " + pick(L.CROSS_OPEN[step["actor"]]))
     if step["kind"] != "wcall" and actor in ("prosecutor", "lawyer", "defendant", "w_pros", "w_def"):
-        lines.append(roll_preview(trial, actor))
+        x = find_expert(trial, step.get("xid")) if step["kind"] == "challenge" else None
+        if x:
+            lines.append(roll_preview(trial, actor, challenge_dc(trial, x)))
+            lines.append(f"🔬 Экспертиза #{x['id']} {CAMP_GEN[x['camp']]} (вес {expert_weight(x)} из {D.EXPERT_CAP}): "
+                         f"порог оспаривания {challenge_dc(trial, x)}, апелляции {challenge_dc(trial, x, True)}. "
+                         "Чем весомее заключение, тем труднее его пошатнуть, а грубый провал может его усилить.")
+        else:
+            lines.append(roll_preview(trial, actor))
+            if step["kind"] == "counter" and trial.flags.get("r2_mode") == "expert" and not trial.flags.get("r2_v2"):
+                x = find_expert(trial, trial.flags.get("x_pros"))
+                if x:
+                    lines.append(f"🔬 Экспертиза #{x['id']} (вес {expert_weight(x)} из {D.EXPERT_CAP}): порог оспаривания "
+                                 f"{challenge_dc(trial, x)}, апелляции {challenge_dc(trial, x, True)}.")
     hint = step_hint(trial, step)
     if hint:
         lines.append(hint)
@@ -1046,6 +1071,12 @@ def make_expert(trial, actor, text, rng):
     return x
 
 
+def challenge_dc(trial, x, appeal=False):
+    """Порог оспаривания: чем весомее экспертиза, тем труднее её пошатнуть; слабую оспорить проще."""
+    return (trial.dc + D.CHALLENGE_DC + (D.APPEAL_DC if appeal else 0)
+            + D.CHALLENGE_PER_WEIGHT * (expert_weight(x) - 1))
+
+
 def find_expert(trial, xid):
     for x in trial.experts:
         if x["id"] == xid:
@@ -1172,11 +1203,11 @@ def h_choice(trial, step, verb, arg, rng, auto):
 
 
 def h_second(trial, step, verb, arg, rng, auto):
-    actor = "prosecutor"
+    actor = step["actor"]
     if verb == "пропустить":
         log_block(trial, TITLES[actor], "второе действие не использовано",
                   changes=["ничего не изменилось, штрафа за отказ нет"])
-        say(trial, "➖ Прокурор не стал использовать второе действие.")
+        say(trial, f"➖ {TITLES[actor]} не стал использовать второе действие.")
         finish(trial)
         return
     text = clean_input(arg)
@@ -1228,46 +1259,116 @@ def h_second(trial, step, verb, arg, rng, auto):
 
 def h_counter(trial, step, verb, arg, rng, auto):
     actor = "lawyer"
-    mode = trial.flags.get("r2_mode")
+    v2 = bool(trial.flags.get("r2_v2"))
     if verb == "экспертиза":
         text = check_text(arg, "экспертиза")
-        make_expert(trial, actor, text, rng)
+        x = make_expert(trial, actor, text, rng)
+        trial.flags["x_def"] = x["id"]
+        if v2 and x["q_band"] != "crit_fail":
+            trial.queue.insert(0, mk(trial, "second", actor, opt=True, first=x["q_band"], mode="expert",
+                                     xid=x["id"]))
+            say(trial, "➕ У адвоката есть ещё один ход: уточнить экспертизу (/дожать) или не трогать (/пропустить).")
     elif verb == "защита":
-        extra, note = (), ""
+        extra = ()
         if trial.flags.get("pressure_ok"):
             extra = [(D.PRESSURE_LAWYER_PENALTY, "за удачное давление прокурора в этом раунде")]
         h_speech(trial, step, verb, arg, rng, auto, extra_parts=extra, what="обычная защита",
                  phrase="продолжил обычную защиту")
+        if v2:
+            open_challenges(trial)
         return
-    else:
-        text = clean_input(arg)
-        x = find_expert(trial, trial.flags.get("x_pros"))
-        appeal = verb == "апелляция"
-        dc = trial.dc + (D.APPEAL_DC if appeal else D.CHALLENGE_DC)
-        roll = throw(trial, actor, rng, dc=dc)
-        table = D.APPEAL_CUT if appeal else D.CHALLENGE_CUT
-        cut = table.get(roll.band, 0)
-        label = "апелляция и повторная проверка" if appeal else "оспаривание экспертизы"
-        changes = []
-        if cut:
-            x["adj"] -= cut
-            changes.append(f"вес экспертизы #{x['id']} снижен: теперь {expert_weight(x)} из {D.EXPERT_CAP}")
-        else:
-            changes.append(f"экспертиза #{x['id']} остаётся в силе")
-        if appeal and not roll.success:
-            add_oneshot(trial, actor, D.APPEAL_FAIL_PENALTY, "за неудачную апелляцию")
-            changes.append(f"следующий бросок адвоката получит {D.APPEAL_FAIL_PENALTY} за неудачную апелляцию")
-        trial.flags.setdefault("appeals", []).append({"id": x["id"], "kind": label, "band": roll.band, "cut": cut})
-        log_block(trial, TITLES[actor], label, [("Бросок", roll)], changes=changes,
-                  before=[f"Предмет: экспертиза #{x['id']}. Порог повышен на {D.APPEAL_DC}: апелляция труднее."]
-                  if appeal else [f"Предмет: экспертиза #{x['id']}."])
-        lines = [f"{ICONS[actor]} {nm(trial, actor)} {'подал апелляцию' if appeal else 'оспорил экспертизу'} #{x['id']}:",
-                 quote_line(text),
-                 F.dice(roll),
-                 "🧑‍⚖️ " + pick(L.JUDGE_CHALLENGE[bool(cut)]),
-                 f"⚖️ Вес экспертизы #{x['id']} теперь {expert_weight(x)} из {D.EXPERT_CAP}"]
-        say(trial, "\n".join(lines))
+    else:       # старый порядок (заседания, начатые до обновления): оспаривание прямо в ходе адвоката
+        _challenge(trial, actor, find_expert(trial, trial.flags.get("x_pros")), verb, arg, rng)
+    if v2:
+        open_challenges(trial)
     finish(trial)
+
+
+def _challenge(trial, actor, x, verb, arg, rng):
+    """Оспаривание или апелляция против экспертизы x от имени actor (адвокат против прокурорской, и наоборот)."""
+    text = clean_input(arg)
+    appeal = verb == "апелляция"
+    dc = challenge_dc(trial, x, appeal)
+    roll = throw(trial, actor, rng, dc=dc)
+    table = D.APPEAL_CUT if appeal else D.CHALLENGE_CUT
+    cut = table.get(roll.band, 0)
+    label = "апелляция и повторная проверка" if appeal else "оспаривание экспертизы"
+    changes = []
+    if cut:
+        x["adj"] -= cut
+        changes.append(f"вес экспертизы #{x['id']} снижен: теперь {expert_weight(x)} из {D.EXPERT_CAP}")
+    else:
+        changes.append(f"экспертиза #{x['id']} остаётся в силе")
+    backfire = roll.band == "crit_fail" and expert_weight(x) < D.EXPERT_CAP
+    if backfire:
+        x["adj"] += D.CHALLENGE_BACKFIRE
+        changes.append(f"эксперт парировал нападки: вес экспертизы #{x['id']} вырос до {expert_weight(x)} из {D.EXPERT_CAP}")
+    if appeal and not roll.success:
+        add_oneshot(trial, actor, D.APPEAL_FAIL_PENALTY, "за неудачную апелляцию")
+        changes.append(f"следующий бросок {TITLES[actor].lower()}а получит {D.APPEAL_FAIL_PENALTY} за неудачную апелляцию")
+    trial.flags.setdefault("appeals", []).append({"id": x["id"], "kind": label, "band": roll.band, "cut": cut})
+    log_block(trial, TITLES[actor], label, [("Бросок", roll)], changes=changes,
+              before=[f"Предмет: экспертиза #{x['id']} ({CAMP_GEN[x['camp']]}). "
+                      f"Порог {dc}: чем весомее экспертиза, тем он выше"
+                      + (f"; апелляция труднее на {D.APPEAL_DC}." if appeal else ".")])
+    lines = [f"{ICONS[actor]} {nm(trial, actor)} {'подал апелляцию' if appeal else 'оспорил экспертизу'} #{x['id']}:",
+             quote_line(text),
+             F.dice(roll),
+             "🧑‍⚖️ " + pick(L.JUDGE_CHALLENGE[bool(cut)])]
+    if backfire:
+        lines.append("🔬 Эксперт парировал: нападки только добавили заключению веса!")
+    lines.append(f"⚖️ Вес экспертизы #{x['id']} теперь {expert_weight(x)} из {D.EXPERT_CAP}")
+    say(trial, "\n".join(lines))
+
+
+def h_challenge(trial, step, verb, arg, rng, auto):
+    actor = step["actor"]
+    if verb == "пропустить":
+        log_block(trial, TITLES[actor], "экспертиза противника не оспаривается",
+                  changes=["вес экспертизы не изменился, штрафа нет"])
+        say(trial, f"➖ {TITLES[actor]} не стал оспаривать экспертизу противника.")
+    else:
+        _challenge(trial, actor, find_expert(trial, step["xid"]), verb, arg, rng)
+    finish(trial)
+
+
+def open_challenges(trial):
+    """Вторая часть раунда: каждая сторона может оспорить экспертизу противника. Адвокат ходил
+    вторым в первой части, поэтому оспаривает первым."""
+    steps = []
+    for actor, target in (("lawyer", trial.flags.get("x_pros")), ("prosecutor", trial.flags.get("x_def"))):
+        if target and find_expert(trial, target):
+            steps.append(mk(trial, "challenge", actor, opt=True, xid=target))
+    if steps:
+        trial.queue.extend(steps)
+        say(trial, "⚔️ <b>Часть 2: оспаривание экспертиз.</b> Каждая сторона может оспорить экспертизу противника "
+                   "(адвокат первым). Вес экспертиз засчитается в конце раунда.")
+
+
+def judge_word(trial, rng):
+    """Слово судьи: если веса экспертиз сторон различаются ровно на 1, судья бросает кубик и склоняется
+    либо к более весомой экспертизе, либо к более слабой. Склонённая получает +1 к весу (в пределах максимума)."""
+    px, dx = find_expert(trial, trial.flags.get("x_pros")), find_expert(trial, trial.flags.get("x_def"))
+    if not (px and dx) or abs(expert_weight(px) - expert_weight(dx)) != 1:
+        return
+    heavy, light = (px, dx) if expert_weight(px) > expert_weight(dx) else (dx, px)
+    roll = roll_d20(D.JUDGE_WORD_DC, (), rng)
+    chosen = heavy if roll.success else light
+    gained = expert_weight(chosen) < D.EXPERT_CAP
+    if gained:
+        chosen["adj"] += 1
+    reason = ("более весомое заключение убедительнее" if roll.success else "более слабое заключение заслуживает шанса")
+    log_block(trial, "Судья", "слово судьи по экспертизам", [("Бросок", roll)],
+              changes=[f"экспертизы почти равны по весу, судья склоняется к экспертизе #{chosen['id']} "
+                       f"({CAMP_GEN[chosen['camp']]}): {reason}"
+                       + (f"; её вес теперь {expert_weight(chosen)} из {D.EXPERT_CAP}" if gained
+                          else "; вес уже максимальный")],
+              sec="trial")
+    say(trial, "\n".join([
+        f"🧑‍⚖️ Судья: «Экспертизы почти равны по весу. Взвешиваю.»",
+        F.dice(roll, "Судья"),
+        f"⚖️ Судья склоняется к экспертизе #{chosen['id']} ({CAMP_GEN[chosen['camp']]}): "
+        f"вес теперь {expert_weight(chosen)} из {D.EXPERT_CAP}" + ("" if gained else " (выше нельзя)")]))
 
 
 def h_testify(trial, step, verb, arg, rng, auto):
@@ -1599,7 +1700,7 @@ def h_last(trial, step, verb, arg, rng, auto):
 
 HANDLERS = {
     "charge": h_speech, "defense": h_speech, "closing": h_speech, "statement": h_statement,
-    "choice": h_choice, "second": h_second, "counter": h_counter, "testify": h_testify,
+    "choice": h_choice, "second": h_second, "counter": h_counter, "challenge": h_challenge, "testify": h_testify,
     "exam": h_exam, "midlaw": h_midlaw, "last": h_last,
     "xq": h_xq, "xa": h_xa, "xr": h_xr, "xb": h_xb,
 }
@@ -1653,6 +1754,8 @@ def count_materials(trial):
 
 def end_round(trial, now, rng):
     rnd = trial.rnd
+    if rnd == 2:
+        judge_word(trial, rng)
     notes = count_materials(trial)
     pts = round_pts(trial, rnd)
     pros, deff = pts["pros"], pts["def"]
@@ -2775,7 +2878,7 @@ def timeout_step(trial, step, now, rng):
                   changes=["баллов никто не получил"])
         say(trial, f"⏱ {nm(trial, actor)} не дал показаний вовремя: стороны остаются в прежнем положении.")
         trial.cur = None
-    elif kind in ("second", "midlaw", "xa", "xr", "xb") or (kind == "exam" and step["opt"]):
+    elif kind in ("second", "challenge", "midlaw", "xa", "xr", "xb") or (kind == "exam" and step["opt"]):
         if kind not in ("xa", "xb") or step.get("mode") == "defend":
             say(trial, f"⏱ {TITLES[actor]} не ответил вовремя: необязательное действие пропущено без штрафа.")
         else:

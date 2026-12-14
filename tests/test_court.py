@@ -451,7 +451,7 @@ class RoundsOneAndTwo(unittest.TestCase):
         g2.cmd(PROS, "пропустить")
         g2.cmd(DEF, "оправдываюсь", dice=12)
         verbs = {c.split()[0].lstrip("/") for c, _ in E.step_commands(g2.t, g2.step)}
-        self.assertEqual(verbs, {"оспорить", "апелляция", "защита"})
+        self.assertEqual(verbs, {"экспертиза", "защита"})        # оспаривание вынесено в отдельную часть
 
     def test_successful_pressure_penalises_ordinary_defence_only(self):
         g = Game()
@@ -499,6 +499,8 @@ class RoundsOneAndTwo(unittest.TestCase):
         g.cmd(PROS, "экспертиза", "следы", dice=[20, 20])
         g.cmd(PROS, "пропустить")
         g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        self.assertEqual((g.step["kind"], g.step["actor"]), ("challenge", "lawyer"))
         before = E.expert_weight(g.t.experts[0])
         g.cmd(LAW, "апелляция", dice=3)
         self.assertEqual(E.expert_weight(g.t.experts[0]), before)
@@ -508,6 +510,7 @@ class RoundsOneAndTwo(unittest.TestCase):
         g2.cmd(PROS, "экспертиза", "следы", dice=[20, 20])
         g2.cmd(PROS, "пропустить")
         g2.cmd(DEF, "оправдываюсь", dice=12)
+        g2.cmd(LAW, "защита", dice=12)
         g2.cmd(LAW, "оспорить", dice=18)
         self.assertLess(E.expert_weight(g2.t.experts[0]), before)
 
@@ -517,9 +520,81 @@ class RoundsOneAndTwo(unittest.TestCase):
         g.cmd(PROS, "экспертиза", "следы", dice=[12, 12])
         g.cmd(PROS, "пропустить")
         g.cmd(DEF, "оправдываюсь", dice=12)
+        g.cmd(LAW, "защита", dice=12)
+        dc = E.challenge_dc(g.t, g.t.experts[0], True)
+        self.assertEqual(dc - E.challenge_dc(g.t, g.t.experts[0]), D.APPEAL_DC)
         g.cmd(LAW, "апелляция", dice=11)
         appeal = next(b for b in g.t.log if "апелляция" in b["head"])
-        self.assertIn(f"против порога {g.t.dc + D.APPEAL_DC}", "\n".join(appeal["lines"]))
+        self.assertIn(f"против порога {dc}", "\n".join(appeal["lines"]))
+
+    def start_expert_round(self, pros_expert=True, law_expert=True):
+        g = Game()
+        g.to_round(2)
+        if pros_expert:
+            g.cmd(PROS, "экспертиза", "следы", dice=[12, 12])
+        else:
+            g.cmd(PROS, "давление", dice=12)
+        g.cmd(PROS, "пропустить")
+        g.cmd(DEF, "оправдываюсь", dice=12)
+        if law_expert:
+            g.cmd(LAW, "экспертиза", "почерк", dice=[12, 12])
+        else:
+            g.cmd(LAW, "защита", dice=12)
+        return g
+
+    def test_both_sides_expertise_then_separate_challenge_part(self):
+        g = self.start_expert_round()
+        self.assertEqual({x["camp"] for x in g.t.experts}, {"pros", "def"})
+        self.assertEqual((g.step["kind"], g.step["actor"]), ("second", "lawyer"))
+        g.cmd(LAW, "пропустить")
+        self.assertEqual((g.step["kind"], g.step["actor"], g.step["xid"]), ("challenge", "lawyer", "X1"))
+        g.cmd(LAW, "оспорить", "слабое место", dice=18)
+        self.assertEqual((g.step["kind"], g.step["actor"], g.step["xid"]), ("challenge", "prosecutor", "X2"))
+        before = E.expert_weight(g.t.experts[1])
+        g.cmd(PROS, "оспорить", "нет понятых", dice=19)
+        self.assertLess(E.expert_weight(g.t.experts[1]), before)
+        self.assertEqual(g.t.rnd, 3)
+
+    def test_challenge_skipped_when_opponent_has_no_expertise(self):
+        g = self.start_expert_round(pros_expert=False, law_expert=True)
+        g.cmd(LAW, "пропустить")
+        self.assertEqual((g.step["kind"], g.step["actor"]), ("challenge", "prosecutor"))
+        g.cmd(PROS, "пропустить")
+        self.assertEqual(g.t.rnd, 3)
+        g2 = self.start_expert_round(pros_expert=False, law_expert=False)
+        self.assertEqual(g2.t.rnd, 3)
+
+    def test_lawyer_can_strengthen_own_expertise(self):
+        g = self.start_expert_round()
+        self.assertEqual(g.step["actor"], "lawyer")
+        g.cmd(LAW, "дожать", "проверка", dice=15)
+        self.assertEqual(g.step["kind"], "challenge")
+
+    def test_challenge_timeout_has_no_penalty(self):
+        g = self.start_expert_round(law_expert=False)
+        self.assertEqual(g.step["kind"], "challenge")
+        g.timeout()
+        self.assertNotIn("lawyer", g.t.oneshot)
+
+    def test_judge_word_only_when_weights_differ_by_one(self):
+        class Fixed:
+            def __init__(self, n):
+                self.n = n
+
+            def randint(self, a, b):
+                return self.n
+
+        g = self.start_expert_round(law_expert=True)
+        g.t.experts[0].update(quality=2, force=1, adj=0)
+        g.t.experts[1].update(quality=2, force=2, adj=0)
+        self.assertEqual([E.expert_weight(x) for x in g.t.experts], [2, 3])
+        E.judge_word(g.t, Fixed(1))             # неудача броска: судья склоняется к более слабой экспертизе
+        self.assertEqual([E.expert_weight(x) for x in g.t.experts], [3, 3])
+        g.t.experts[0].update(quality=0, force=0, adj=0)
+        g.t.experts[1].update(quality=2, force=2, adj=0)
+        before = [E.expert_weight(x) for x in g.t.experts]
+        E.judge_word(g.t, Fixed(20))
+        self.assertEqual(before, [E.expert_weight(x) for x in g.t.experts])
 
 
 class Evidence(unittest.TestCase):
@@ -1846,3 +1921,12 @@ class SituationMods(unittest.TestCase):
         self.assertIn("перевес по уликам", preview)
         roll = E.throw(self.t, "prosecutor", random.Random(1))
         self.assertIn("перевес по уликам", " ".join(w for _, w in roll.parts))
+
+
+class ExpertChallenge(unittest.TestCase):
+    def test_challenge_dc_grows_with_expert_weight(self):
+        g = Game()
+        weak = {"quality": 0, "force": 0, "adj": 0}
+        strong = {"quality": 2, "force": 2, "adj": 0}
+        self.assertLess(E.challenge_dc(g.t, weak), E.challenge_dc(g.t, strong))
+        self.assertEqual(E.challenge_dc(g.t, strong, True) - E.challenge_dc(g.t, strong), D.APPEAL_DC)

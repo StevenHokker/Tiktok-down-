@@ -185,7 +185,7 @@ def _play_trial_step(trial, profile, rng, say_cmd, given):
         verb = rng.choices(["настаиваю", "отказаться", "признаю", "снисхождение"], [0.7, 0.1, 0.1, 0.1])[0]
     elif kind == "choice":
         verb = "экспертиза" if rng.random() < profile.expert else "давление"
-    elif kind == "counter":
+    elif kind in ("counter", "challenge"):
         verb = rng.choice(cmds)
     elif kind == "xr":
         verb = rng.choice(["возражение", "допрос", "пропустить"])
