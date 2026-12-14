@@ -262,7 +262,7 @@ me=d.querySelector('#wrap .p.me:not(.gone)');if(me&&ok(me))return me;
 var l=[].filter.call(d.querySelectorAll('#wrap .p:not(.gone)'),ok);return l.length?l[Math.floor(Math.random()*l.length)]:null}
 function mkNail(g,cx,cy,k){var n=d.createElementNS(NS,'g');n.setAttribute('class','xnl');
 n.innerHTML='<ellipse cx="'+(cx+1.5*k)+'" cy="'+(cy+3*k)+'" rx="'+7*k+'" ry="'+3*k+'" fill="#000" opacity=".35"/><circle cx="'+cx+'" cy="'+cy+'" r="'+7*k+'" fill="#9aa3ad" stroke="#3b4148" stroke-width="'+1.5*k+'"/><circle cx="'+(cx-2*k)+'" cy="'+(cy-2*k)+'" r="'+2.4*k+'" fill="#f1f5f9"/>';
-n.style.transformBox='fill-box';n.style.transformOrigin='center';g.appendChild(n);return n}
+n.style.transformBox='fill-box';n.style.transformOrigin='center';n.style.visibility='hidden';g.appendChild(n);return n}
 function rifle(r){
 if(rf)return;var g=pickCard();if(!g)return;
 rf=1;clearTimeout(bt);if(bn){bn.remove();bn=null}if(bo){bo.remove();bo=null}busy=0;
