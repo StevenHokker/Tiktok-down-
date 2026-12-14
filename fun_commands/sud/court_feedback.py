@@ -10,7 +10,9 @@ SIDE = {"pros": "обвинение", "def": "защита"}
 
 RULES = "\n".join([
     "📖 <b>Как считаются баллы</b>",
-    "🎲 d20 + бонусы/штрафы против порога дела",
+    "🎲 d20 + бонусы/штрафы против порога дела (перед ходом бот показывает, что вы получите)",
+    "🟢 Бонусы: перевес по уликам, выявленное противоречие, убедительный свидетель, шанс отыграться при отставании",
+    "🔴 Штрафы: перевес улик у противника, пропущенный ход, критический провал, давление, признание подсудимого",
     "Крит. успех +3 · уверенный +2 · успех +1 · провал 0 · крит. провал −1",
     "📎 Улики и экспертизы засчитываются в конце раунда (до 3 баллов)",
     "👥 Общий счёт задаёт стартовый настрой присяжных, приговор решают их голоса",
@@ -95,9 +97,20 @@ def dice(roll, label=""):
     calc = str(roll.natural)
     if roll.mod:
         calc += f" {'+' if roll.mod > 0 else '−'} {abs(roll.mod)} = {roll.total}"
-        why = ", ".join(f"{signed(v)} {html.escape(str(w))}" for v, w in roll.parts)
+        why = ", ".join(f"{'🟢' if v > 0 else '🔴'} {signed(v)} {html.escape(str(w))}" for v, w in roll.parts)
         calc += f" ({why}{'; предел ±' + str(D.MOD_CAP) if roll.capped else ''})"
     return f"{head}: {calc} против порога {roll.dc} — {D.BAND_WORDS[roll.band]}"
+
+
+def preview(dc, parts):
+    """Строка перед ходом: порог дела и поправки, которые получит бросок игрока."""
+    if not parts:
+        return f"🎯 Бросок: нужно набрать {dc}, поправок нет"
+    raw = sum(v for v, _ in parts)
+    mod = max(-D.MOD_CAP, min(D.MOD_CAP, raw))
+    why = ", ".join(f"{'🟢' if v > 0 else '🔴'} {signed(v)} {html.escape(w)}" for v, w in parts)
+    cap = f", предел ±{D.MOD_CAP}" if raw != mod else ""
+    return f"🎯 Бросок: нужно набрать {dc}. Поправки: {why} (итого {signed(mod)}{cap})"
 
 
 def round_summary(trial, rnd, notes):
@@ -163,7 +176,7 @@ def vote_tally(trial):
 
 
 def vote_progress(trial):
-    """(проголосовало, всего): семь присяжных-ботов и два лидера."""
+    """(проголосовало, всего): боты-присяжные и два лидера."""
     total = len(trial.votes.get("bots", {})) + 2
     done = len(trial.votes.get("bots", {})) + sum(1 for c in ("obv", "def") if trial.votes.get(c))
     return done, total
@@ -182,8 +195,7 @@ def verdict_summary(trial):
         f"• {VOTE_ICONS['innocent']} Невиновен: {i}",
         f"• {VOTE_ICONS['insufficient']} Недостаточно доказательств: {n} (это голоса за оправдание)",
         "",
-        ("🎯 «Виновен» набрал нужные 5 голосов из 9: подсудимому грозит приговор." if g >= 5 else
-         f"🎯 «Виновен» набрал {g} из нужных 5: приговора не будет, подсудимый оправдан."),
+        f"🎯 Голосов «виновен»: {g} из {total}. Приговор выносит судья, учитывая итог процесса и голосование.",
         f"🏆 Счёт прений: обвинение {t['pros']} : {t['def']} защита",
     ]
     return "\n".join(lines)

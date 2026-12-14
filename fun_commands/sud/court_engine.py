@@ -522,10 +522,51 @@ def mods_for(trial, actor, extra=(), oneshot=True):
     return parts
 
 
+def camp_weight(trial, camp):
+    """Вес улик и экспертиз стороны: то, что она реально предъявила суду."""
+    return (sum(e["weight"] for e in trial.evidence if e["camp"] == camp)
+            + sum(expert_weight(x) for x in trial.experts if x["camp"] == camp))
+
+
+def situation_mods(trial, actor):
+    """Поправки по обстановке в зале для прокурора и адвоката: перевес улик, выявленные противоречия,
+    сильный свидетель, отставание в счёте. Игрок видит их в подсказке хода и в строке броска."""
+    if actor not in ("prosecutor", "lawyer"):
+        return []
+    camp = CAMP[actor]
+    other = "def" if camp == "pros" else "pros"
+    parts = []
+    gap = camp_weight(trial, camp) - camp_weight(trial, other)
+    if gap >= D.SIT_EVIDENCE_GAP:
+        parts.append((D.SIT_EVIDENCE_BONUS, "за перевес по уликам и экспертизам"))
+    elif gap <= -D.SIT_EVIDENCE_GAP:
+        parts.append((D.SIT_EVIDENCE_MALUS, "за перевес улик у противника"))
+    if any(c["camp"] == camp and c["revealed"] and c["stage"] == "trial" for c in trial.contras):
+        parts.append((D.SIT_CONTRADICTION_BONUS, "за выявленное противоречие"))
+    if trial.testimony.get("w_" + camp) in ("strong", "crit_ok"):
+        parts.append((D.SIT_WITNESS_BONUS, "за убедительного свидетеля стороны"))
+    pros, deff = total_pts(trial)
+    behind = (deff - pros) if camp == "pros" else (pros - deff)
+    if behind >= D.SIT_COMEBACK_GAP:
+        parts.append((D.SIT_COMEBACK_BONUS, "за отставание в счёте: шанс отыграться"))
+    return parts
+
+
+def roll_preview(trial, actor):
+    """Что получит ближайший бросок игрока: порог и все поправки, без списания разовых."""
+    parts = [(v, why) for v, why in trial.round_bonus.get(actor, [])]
+    parts += [(v, why) for v, why in trial.oneshot.get(actor, [])]
+    parts += situation_mods(trial, actor)
+    parts = [(int(v), str(w)) for v, w in parts if v]
+    return F.preview(trial.dc, parts)
+
+
 def throw(trial, actor, rng, extra=(), dc=None, oneshot=True):
     """Бросок игрока с учётом всех поправок. Критические исходы оставляют след
     на следующем броске этого же игрока."""
     parts = mods_for(trial, actor, extra, oneshot)
+    if oneshot:
+        parts += situation_mods(trial, actor)
     roll = roll_d20(trial.dc if dc is None else dc, parts, rng)
     if roll.band == "crit_ok":
         if CAMP.get(actor) == "pros":
@@ -851,6 +892,8 @@ def prompt(trial, step):
         lines.insert(0, cross_tag(trial, step))
         if step["kind"] == "xq":
             lines.insert(1, "🧑‍⚖️ " + pick(L.CROSS_OPEN[step["actor"]]))
+    if step["kind"] != "wcall" and actor in ("prosecutor", "lawyer", "defendant", "w_pros", "w_def"):
+        lines.append(roll_preview(trial, actor))
     hint = step_hint(trial, step)
     if hint:
         lines.append(hint)
@@ -1865,7 +1908,7 @@ def juror_label(j):
 
 
 def make_jury(trial, rng):
-    """Семь ботов с закрытыми чертами. Начальная склонность идёт от итога процесса,
+    """Боты (D.BOT_JURORS) с закрытыми чертами. Начальная склонность идёт от итога процесса,
     личной предвзятости и случайного разброса. Игрокам она не показывается."""
     pros, deff = total_pts(trial)
     balance = clamp(pros - deff, -D.BALANCE_CAP, D.BALANCE_CAP)
@@ -2004,7 +2047,7 @@ def start_jury_call(trial, now, rng):
     trial.queue = []
     trial.deadline = now + D.JURY_CALL_SECONDS
     say(trial, "\n".join([
-        "🏛 Прения окончены. Дело уходит к присяжным: девять человек, из них два лидера-игрока и семь ботов.",
+        f"🏛 Прения окончены. Дело уходит к присяжным: {D.JURY_SIZE} человек, из них два лидера-игрока и {D.BOT_JURORS} ботов.",
         f"Набор лидеров ({span(D.JURY_CALL_SECONDS)}), участникам процесса лидерами быть нельзя:",
         "• <code>/лидер обвинения</code> — убеждать коллегию, что доказательств хватает для приговора",
         "• <code>/лидер оправдания</code> — убеждать, что подсудимый невиновен или доказательств мало",
@@ -2082,8 +2125,8 @@ def start_deliberation(trial, now, rng):
     # Протокол: состав коллегии словами
     pros, deff = total_pts(trial)
     lines = [
-        "Коллегия: девять присяжных. Лидеры групп - "
-        + "; ".join(leader_name_plain(trial, c) for c in ("obv", "def")) + ". Остальные семь - боты.",
+        f"Коллегия: {D.JURY_SIZE} присяжных. Лидеры групп - "
+        + "; ".join(leader_name_plain(trial, c) for c in ("obv", "def")) + f". Остальные {D.BOT_JURORS} - боты.",
         f"Предварительная оценка судьи: {trial.prelim['label']}.",
         "Подробное состояние ботов перед совещанием:",
     ]
@@ -2102,12 +2145,12 @@ def start_deliberation(trial, now, rng):
         "• <code>/объединить ваши слова</code> — сплотить своих",
         "• <code>/порядок ваши слова</code> — успокоить комнату",
         "• <code>/противоречие текст</code> — указать на нестыковку",
-        "Номера присяжных от 1 до 7. Закончить раньше: <code>/завершить</code>.",
+        f"Номера присяжных от 1 до {D.BOT_JURORS}. Закончить раньше: <code>/завершить</code>.",
     ]), solo=True)
     say(trial, "\n".join([
         "🧭 <b>Настрой коллегии</b> (знак «?» — может передумать):",
         jury_board(trial),
-        "Для приговора нужно 5 голосов из 9. Выбирайте, кого убеждать.",
+        "Приговор выносит судья, но голосование присяжных сильно влияет на его решение. Выбирайте, кого убеждать.",
     ]), solo=True)
     if rng.random() < D.START_EVENT_CHANCE:
         run_event(trial, rng, "в начале совещания")
@@ -2507,7 +2550,14 @@ def finish_trial(trial, now, rng):
         else:
             abstain += 1
     g, i, n = (votes.count(k) for k in ("guilty", "innocent", "insufficient"))
-    verdict = "guilty" if g >= 5 else "innocent"   # недостаточно доказательств = оправдание
+    # Решает судья: его позиция = итог процесса (баллы сторон) + голосование присяжных.
+    # Голоса «невиновен» и «недостаточно» тянут к оправданию, воздержавшиеся не считаются.
+    cast = g + i + n
+    jury_score = (g - i - n) / cast if cast else 0.0
+    balance = trial.prelim["balance"] if trial.prelim else (lambda p, d_: p - d_)(*total_pts(trial))
+    evidence_score = clamp(balance / D.BALANCE_CAP, -1.0, 1.0)
+    judge_score = D.JUDGE_EVIDENCE_W * evidence_score + D.JUDGE_JURY_W * jury_score
+    verdict = "guilty" if judge_score > 0 else "innocent"   # ничья и недостаток доказательств = оправдание
 
     vote_lines = ["Голоса ботов: " + ", ".join(
         f"№{num} - {D.VOTE_TITLES[v]}" for num, v in trial.votes["bots"].items()) + "."]
@@ -2517,15 +2567,18 @@ def finish_trial(trial, now, rng):
                           + (f"голос - {D.VOTE_TITLES[v]}." if v else "не проголосовал вовремя и воздержался."))
     vote_lines.append(f"Итог: виновен {g}, невиновен {i}, недостаточно доказательств {n}"
                       + (f", воздержались {abstain}" if abstain else "") + ".")
-    vote_lines.append("Правило: для обвинительного вердикта нужно не меньше 5 голосов «виновен», "
-                      "во всех остальных случаях подсудимый оправдан: голоса «недостаточно доказательств» "
-                      "засчитываются в пользу подсудимого.")
+    vote_lines.append(f"Позиция судьи: итог процесса {evidence_score:+.2f} (вес {D.JUDGE_EVIDENCE_W}), "
+                      f"голосование присяжных {jury_score:+.2f} (вес {D.JUDGE_JURY_W}), общая оценка {judge_score:+.2f}.")
+    vote_lines.append("Правило: приговор выносит судья. Голосование присяжных существенно влияет на его позицию, "
+                      "но не заменяет её: сильные доказательства одной стороны перевешивают колеблющуюся коллегию. "
+                      "Оценка выше нуля - виновен, иначе подсудимый оправдан; «недостаточно доказательств» "
+                      "засчитывается в пользу подсудимого.")
     trial.log.append({"sec": "end", "head": "[Голосование]", "lines": vote_lines})
 
     punishment = ""
     if verdict == "guilty":
         mitig = bool(trial.flags.get("mitigating"))
-        severity = (D.SEVERITY_BASE + D.SEVERITY_PER_VOTE * (g - 5)
+        severity = (D.SEVERITY_BASE + D.SEVERITY_PER_VOTE * max(0, g - 5)
                     + D.SEVERITY_PER_CRIT * trial.flags.get("pros_crits", 0)
                     - (D.MITIGATING_CUT if mitig else 0))
         severity = clamp(severity, 0.0, 1.0)

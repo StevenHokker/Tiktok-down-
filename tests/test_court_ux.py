@@ -143,20 +143,20 @@ class JuryAndVoting(unittest.TestCase):
         E.tick(self.g.t, self.g.now, self.g.rng)
         start = "\n".join(self.g.drain())
         self.assertIn("ГОЛОСОВАНИЕ ПРИСЯЖНЫХ", start)
-        self.assertIn("Проголосовало: 7/9", start)
+        self.assertIn("Проголосовало: 8/10", start)
         self.assertIn("Осталось голосов: 2", start)
         one = "\n".join(self.g.cmd(LEAD1, "голос", "виновен"))
-        self.assertIn("Проголосовало: 8/9", one)
+        self.assertIn("Проголосовало: 9/10", one)
         self.assertIn("Осталось голосов: 1", one)
 
     def test_vote_summary_counts_and_explains_outcome(self):
         self.g.finish(votes=("виновен", "невиновен"))
         summary = next(m for m in self.g.chat if "ГОЛОСОВАНИЕ ПРИСЯЖНЫХ" in m and "Результат" in m)
-        self.assertIn("Проголосовало: 9/9", summary)
-        for token in ("Виновен:", "Невиновен:", "Недостаточно доказательств:", "нужных 5", "Счёт прений"):
-            self.assertTrue(token in summary or "5 голосов" in summary, token)
+        self.assertIn("Проголосовало: 10/10", summary)
+        for token in ("Виновен:", "Невиновен:", "Недостаточно доказательств:", "Приговор выносит судья", "Счёт прений"):
+            self.assertIn(token, summary)
         g_, i_, n_, abstain = F.vote_tally(self.g.t)
-        self.assertEqual(g_ + i_ + n_ + abstain, 9)
+        self.assertEqual(g_ + i_ + n_ + abstain, 10)
         self.assertNotRegex(summary, r"№\d")
 
     def test_abstention_is_reported(self):
@@ -167,7 +167,7 @@ class JuryAndVoting(unittest.TestCase):
         self.g.timeout()
         summary = next(m for m in self.g.chat if "ГОЛОСОВАНИЕ ПРИСЯЖНЫХ" in m and "Результат" in m)
         self.assertIn("воздержались: 1", summary)
-        self.assertIn("Проголосовало: 8/9", summary)
+        self.assertIn("Проголосовало: 9/10", summary)
 
     def test_status_shows_what_is_available(self):
         g = Game()

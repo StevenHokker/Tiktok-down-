@@ -1143,35 +1143,47 @@ class Jury(unittest.TestCase):
 
 
 class Voting(unittest.TestCase):
-    def verdict_with(self, bots, leaders=("виновен", "виновен")):
+    def verdict_with(self, bots, leaders=("виновен", "виновен"), balance=0):
         g = Game()
         g.to_deliberation()
         g.now = g.t.deadline + 1
         E.tick(g.t, g.now, g.rng)
         g.drain()
+        g.t.prelim = {"balance": balance, "label": "тест"}
         g.t.votes["bots"] = {str(i + 1): v for i, v in enumerate(bots)}
         for leader, vote in zip((LEAD1, LEAD2), leaders):
             g.cmd(leader, "голос", vote)
         return g
 
-    def test_five_guilty_votes_convict(self):
-        g = self.verdict_with(["guilty"] * 3 + ["insufficient"] * 4)
+    def test_jury_has_ten_members(self):
+        g = Game()
+        g.to_deliberation()
+        self.assertEqual(len(g.t.jurors), 8)
+        self.assertEqual(D.JURY_SIZE, 10)
+
+    def test_jury_majority_tips_even_case(self):
+        g = self.verdict_with(["guilty"] * 8, balance=0)
         self.assertEqual(g.t.result["verdict"], "guilty")
-        self.assertEqual(g.t.result["guilty"], 5)
         self.assertTrue(g.t.result["punishment"])
 
-    def test_four_guilty_votes_do_not_convict(self):
-        g = self.verdict_with(["guilty"] * 2 + ["insufficient"] * 5)
+    def test_jury_acquittal_tips_even_case(self):
+        g = self.verdict_with(["innocent"] * 8, ("невиновен", "невиновен"), balance=0)
         self.assertEqual(g.t.result["verdict"], "innocent")
         self.assertEqual(g.t.result["punishment"], "")
 
-    def test_five_innocent_votes_acquit(self):
-        g = self.verdict_with(["innocent"] * 5 + ["insufficient"] * 2, ("невиновен", "недостаточно"))
+    def test_strong_evidence_outweighs_split_jury(self):
+        g = self.verdict_with(["guilty"] * 3 + ["innocent"] * 5, ("невиновен", "недостаточно"), balance=10)
+        self.assertEqual(g.t.result["verdict"], "guilty")
+
+    def test_strong_defence_outweighs_guilty_jury(self):
+        g = self.verdict_with(["guilty"] * 6 + ["insufficient"] * 2, balance=-10)
         self.assertEqual(g.t.result["verdict"], "innocent")
 
-    def test_mixed_votes_mean_insufficient_evidence(self):
-        g = self.verdict_with(["guilty"] * 3 + ["innocent"] * 3 + ["insufficient"], ("недостаточно", "недостаточно"))
+    def test_unanimous_jury_can_overturn_moderate_evidence(self):
+        g = self.verdict_with(["innocent"] * 8, ("невиновен", "невиновен"), balance=3)
         self.assertEqual(g.t.result["verdict"], "innocent")
+        g = self.verdict_with(["guilty"] * 8, balance=-3)
+        self.assertEqual(g.t.result["verdict"], "guilty")
 
     def test_leader_who_does_not_vote_abstains(self):
         g = Game()
@@ -1180,7 +1192,7 @@ class Voting(unittest.TestCase):
         E.tick(g.t, g.now, g.rng)
         g.drain()
         g.t.votes["bots"] = {str(i + 1): "guilty" for i in range(4)}
-        g.t.votes["bots"].update({"5": "insufficient", "6": "insufficient", "7": "insufficient"})
+        g.t.votes["bots"].update({str(n): "insufficient" for n in range(5, 9)})
         g.cmd(LEAD1, "голос", "виновен")
         g.timeout()
         self.assertEqual(g.t.phase, "done")
@@ -1277,7 +1289,7 @@ class ChatVersusProtocol(unittest.TestCase):
     def test_protocol_explains_caps_and_hidden_traits_in_words(self):
         protocol = self.trial.protocol
         self.assertRegex(protocol, r"Присяжный №\d \([а-яё, ]+")
-        self.assertIn("Правило: для обвинительного вердикта", protocol)
+        self.assertIn("Правило: приговор выносит судья", protocol)
 
     def test_protocol_encodes_to_utf8(self):
         data = self.trial.protocol.encode("utf-8")
@@ -1802,3 +1814,35 @@ class CaseDatabase(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SituationMods(unittest.TestCase):
+    def setUp(self):
+        self.g = Game()
+        self.t = self.g.t
+
+    def test_no_mods_in_empty_trial(self):
+        self.assertEqual(E.situation_mods(self.t, "prosecutor"), [])
+        self.assertIn("поправок нет", E.roll_preview(self.t, "prosecutor"))
+
+    def test_evidence_lead_gives_bonus_and_malus(self):
+        self.t.evidence.append({"id": "E1", "camp": "pros", "weight": 3, "author": None, "text": "т"})
+        self.assertEqual([v for v, _ in E.situation_mods(self.t, "prosecutor")], [D.SIT_EVIDENCE_BONUS])
+        self.assertEqual([v for v, _ in E.situation_mods(self.t, "lawyer")], [D.SIT_EVIDENCE_MALUS])
+
+    def test_revealed_contradiction_witness_and_comeback(self):
+        self.t.contras.append({"id": "C1", "camp": "def", "author": None, "text": "т", "revealed": True,
+                               "stage": "trial", "round": 1})
+        self.t.testimony["w_def"] = "strong"
+        self.t.pts["1"] = {"pros": 5, "def": 0}
+        mods = E.situation_mods(self.t, "lawyer")
+        self.assertEqual(len(mods), 3)
+        self.assertTrue(all(v > 0 for v, _ in mods))
+        self.assertEqual(E.situation_mods(self.t, "defendant"), [])
+
+    def test_preview_and_roll_show_same_mods(self):
+        self.t.evidence.append({"id": "E1", "camp": "pros", "weight": 3, "author": None, "text": "т"})
+        preview = E.roll_preview(self.t, "prosecutor")
+        self.assertIn("перевес по уликам", preview)
+        roll = E.throw(self.t, "prosecutor", random.Random(1))
+        self.assertIn("перевес по уликам", " ".join(w for _, w in roll.parts))
