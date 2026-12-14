@@ -16,6 +16,7 @@
 import html
 import json
 import random
+import re
 import unicodedata
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
@@ -224,8 +225,8 @@ def pick(options):
 
 
 def quote_line(text):
-    """Цитата игрока для чата: одной строкой, курсивом, в кавычках-ёлочках."""
-    return f"<i>«{esc(one_line(text))}»</i>"
+    """Цитата игрока (или бота вместо него) для чата: блок quote Telegram, одной строкой."""
+    return f"<blockquote>«{esc(one_line(text))}»</blockquote>"
 
 
 def two_jurors():
@@ -360,11 +361,31 @@ def from_json(text):
 
 # ───────────── Вывод в чат ─────────────
 
+TEAM_BANNERS = {"pros": "🟥🟥🟥 <b>ОБВИНЕНИЕ</b>", "def": "🟦🟦🟦 <b>ЗАЩИТА</b>", "dft": "🟨🟨🟨 <b>ПОДСУДИМЫЙ</b>"}
+_TEAM_WORDS = {"dft": ("подсудим",), "pros": ("прокурор", "обвинен", "обвинитель"),
+               "def": ("адвокат", "защит", "оправдательн")}
+
+
+def team_of(text):
+    """Чья это реплика, по первой строке сообщения: обвинение, защита, подсудимый или никто."""
+    first = re.sub(r"<a [^>]*>.*?</a>|<[^>]+>", "", str(text).split("\n", 1)[0]).lower()
+    hit = [k for k, words in _TEAM_WORDS.items() if any(w in first for w in words)]
+    return hit[0] if len(hit) == 1 else None
+
+
+def team_banner(text):
+    """Цветная шапка команды, чтобы ходы сторон не сливались в ленте."""
+    team = team_of(text)
+    return f"{TEAM_BANNERS[team]}\n{text}" if team else text
+
+
 def say(trial, text, solo=False, reply=False, turn=False):
     """Кладёт блок текста в очередь. Подряд идущие блоки при flush_out склеиваются
     в сообщения до MAX_LINES строк; solo-блок всегда уходит отдельным сообщением.
     turn=True — это подсказка «слово вам»: при D.MERGE_TURN_PROMPT она дописывается
     к итогу предыдущего хода, чтобы игрок получал одно уведомление, а не два."""
+    if not solo and not reply:
+        text = team_banner(text)
     trial.pending.append({"text": text, "solo": solo, "reply": reply, "turn": turn})
 
 
@@ -1873,6 +1894,44 @@ def vote_of(j):
     return "insufficient"
 
 
+def mood_of(j, s=None):
+    """(группа, шатко): obv, mid или def; шатко, если до порога «виновен» рукой подать."""
+    s = j["s"] if s is None else s
+    guilty_at = D.GUILTY_AT + D.SKEPTIC_STEP * (j["traits"]["skeptic"] - 3)
+    group = "obv" if s >= guilty_at else "def" if s <= D.INNOCENT_AT else "mid"
+    return group, abs(s - guilty_at) < 0.8
+
+
+def jury_board(trial, compact=False):
+    """Настрой ботов-присяжных словами и значками, без чисел. «?» — может передумать."""
+    groups = {"obv": [], "mid": [], "def": []}
+    for j in trial.jurors:
+        g, shaky = mood_of(j)
+        groups[g].append(f"№{j['num']}" + ("?" if shaky else ""))
+    names = {"obv": ("🔴", "К обвинению"), "mid": ("⚪", "Не определились"), "def": ("🔵", "К оправданию")}
+    if compact:
+        return " · ".join(f"{names[g][0]} {' '.join(v)}" for g, v in groups.items() if v)
+    return "\n".join(f"{names[g][0]} {names[g][1]}: {', '.join(v)}" for g, v in groups.items() if v)
+
+
+def jury_update(trial, before):
+    """Что изменилось в коллегии после хода. Если ничего, то одна короткая строка."""
+    words = {"obv": "к обвинению", "mid": "засомневался", "def": "к оправданию"}
+    changes = []
+    for j in trial.jurors:
+        (was, was_shaky), (now, now_shaky) = mood_of(j, before[j["num"]]), mood_of(j)
+        if was != now:
+            changes.append(f"№{j['num']} {'перешёл ' if now != 'mid' else ''}{words[now]}")
+        elif now_shaky and not was_shaky:
+            changes.append(f"№{j['num']} поколебался")
+        elif was_shaky and not now_shaky:
+            changes.append(f"№{j['num']} укрепился в позиции")
+    if not changes:
+        return "👥 Расклад прежний"
+    more = f" и ещё {len(changes) - 3}" if len(changes) > 3 else ""
+    return "👥 " + "; ".join(changes[:3]) + more + "\n🧭 " + jury_board(trial, compact=True)
+
+
 def susceptibility(j):
     t = j["traits"]
     return clamp(1 + 0.22 * (t["impressionable"] - 3) + 0.12 * (t["credulous"] - 3)
@@ -2026,7 +2085,7 @@ def start_deliberation(trial, now, rng):
         "Коллегия: девять присяжных. Лидеры групп - "
         + "; ".join(leader_name_plain(trial, c) for c in ("obv", "def")) + ". Остальные семь - боты.",
         f"Предварительная оценка судьи: {trial.prelim['label']}.",
-        "Скрытое состояние ботов перед совещанием (игроки его не видели):",
+        "Подробное состояние ботов перед совещанием:",
     ]
     for j in trial.jurors:
         lines.append(f"{juror_label(j)}: {P.lean_words(j['s0'], j['conf0'])}.")
@@ -2044,6 +2103,11 @@ def start_deliberation(trial, now, rng):
         "• <code>/порядок ваши слова</code> — успокоить комнату",
         "• <code>/противоречие текст</code> — указать на нестыковку",
         "Номера присяжных от 1 до 7. Закончить раньше: <code>/завершить</code>.",
+    ]), solo=True)
+    say(trial, "\n".join([
+        "🧭 <b>Настрой коллегии</b> (знак «?» — может передумать):",
+        jury_board(trial),
+        "Для приговора нужно 5 голосов из 9. Выбирайте, кого убеждать.",
     ]), solo=True)
     if rng.random() < D.START_EVENT_CHANCE:
         run_event(trial, rng, "в начале совещания")
@@ -2133,7 +2197,7 @@ def run_event(trial, rng, when=""):
     num_a = a["num"] if a else 0
     num_b = b["num"] if b and b is not a else (a["num"] if a else 0)
     text = text.format(a=num_a, b=num_b, camp=camp_word)
-    say(trial, "🎭 Событие" + (f" {when}" if when else "") + f": {text}\n" + F.jury_moves(trial, before))
+    say(trial, "🎭 Событие" + (f" {when}" if when else "") + f": {text}\n" + jury_update(trial, before))
     lines = [f"Событие в совещательной комнате: {text}", f"Что изменилось: {what}."] + moved_lines(trial, before)
     trial.log.append({"sec": "jury", "head": "[Совещание | Случайное событие]", "lines": lines})
 
@@ -2293,7 +2357,7 @@ def do_leader(trial, camp, verb, num, text, now, rng):
         what = "призывает к порядку"
 
     chat.insert(1 + len(said), F.dice(roll))
-    chat.append(F.jury_moves(trial, before))
+    chat.append(jury_update(trial, before))
     chat += F.pop_effects(trial)
     trial.actions_left[camp] -= 1
     trial.last_actor = camp
