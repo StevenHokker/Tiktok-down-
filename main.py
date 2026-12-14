@@ -371,6 +371,16 @@ async def _whitelist_dispatch(callback, event):
 
     owner = is_owner_event(event)
 
+    # ЛИЧНЫЕ СООБЩЕНИЯ: команды там работают только у владельца. Остальным бот
+    # не отвечает вообще (ни действием, ни отказом). Ссылки на скачивание не затронуты.
+    if (
+        getattr(event, "is_private", False)
+        and not owner
+        and command.startswith("/")
+        and callback_name not in WHITELIST_BYPASS_HANDLERS
+    ):
+        return
+
     management = command in {
         "/addchat", "/removechat", "/chats",
         "/cmdrights", "/cmdallow", "/cmddeny", "/cmdreset",
@@ -984,6 +994,8 @@ async def owner_guard(event):
     if getattr(event, "out", False) or is_owner_event(event):
         return
     private = getattr(event, "is_private", False)
+    if private:
+        return
     if not private:
         if not chat_allowed(event.chat_id):
             return
