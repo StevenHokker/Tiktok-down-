@@ -30,7 +30,6 @@ WITNESSES = {"w_pros": {"id": 21, "name": "СвидетельО", "bot": False},
              "w_def": {"id": 22, "name": "СвидетельЗ", "bot": False}}
 LEADERS = {"obv": {"id": 31, "name": "ЛидерО"}, "def": {"id": 32, "name": "ЛидерЗ"}}
 
-EVIDENCE_TEXT = "Отпечатки на ручке двери <b>совпали</b>\nи камера снимала тот же угол."
 EXPERT_TEXT = "Сравнение почерка в записке: «я тут был» & «я тут не был»"
 CONTRA_TEXT = "В 21:00 подсудимый был «в кино», а в 21:10 — «на кухне»."
 SPEECH_TEXT = "Ваша честь, <i>это</i> не я,\nэто всё пельмени & обстоятельства!"
@@ -40,7 +39,6 @@ SPEECH_TEXT = "Ваша честь, <i>это</i> не я,\nэто всё пел
 class Profile:
     name: str
     respond: dict = field(default_factory=lambda: {"prosecutor": 1.0, "lawyer": 1.0, "defendant": 1.0})
-    evidence: dict = field(default_factory=lambda: {"prosecutor": 0.5, "lawyer": 0.5})
     expert: float = 0.5
     contradiction: float = 0.4
     witnesses: float = 0.6
@@ -55,12 +53,12 @@ PROFILES = [
     Profile("боты-лидеры", leaders="none"),
     Profile("прокурор активен, защита молчит",
             respond={"prosecutor": 1.0, "lawyer": 0.0, "defendant": 0.5},
-            evidence={"prosecutor": 1.0, "lawyer": 0.0}, expert=1.0),
+            expert=1.0),
     Profile("защита активна, прокурор молчит",
             respond={"prosecutor": 0.0, "lawyer": 1.0, "defendant": 1.0},
-            evidence={"prosecutor": 0.0, "lawyer": 1.0}, expert=1.0),
+            expert=1.0),
     Profile("обе стороны на максимуме",
-            evidence={"prosecutor": 1.0, "lawyer": 1.0}, expert=1.0, contradiction=1.0, witnesses=1.0),
+            expert=1.0, contradiction=1.0, witnesses=1.0),
     Profile("роли заняты, но все молчат (таймеры)",
             respond={"prosecutor": 0.0, "lawyer": 0.0, "defendant": 0.0}, leaders="none"),
 ]
@@ -164,11 +162,8 @@ def _play_trial_step(trial, profile, rng, say_cmd, given):
         return trial.deadline + 1
     if key and rng.random() >= profile.respond[key]:
         return trial.deadline + 1
-    # Свободные действия сторон: улики и противоречия.
+    # Свободные действия сторон: противоречия.
     for who, user in (("prosecutor", PROSECUTOR), ("lawyer", LAWYER)):
-        if E.person_of(trial, who) and rng.random() < profile.evidence[who] * 0.5 and trial.rnd <= 3:
-            say_cmd(user, "улика", EVIDENCE_TEXT)
-            given.append(EVIDENCE_TEXT)
         if E.person_of(trial, who) and rng.random() < profile.contradiction * 0.3 and trial.rnd in (2, 3):
             say_cmd(user, "противоречие", CONTRA_TEXT)
             given.append(CONTRA_TEXT)

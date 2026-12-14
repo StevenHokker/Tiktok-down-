@@ -5,7 +5,7 @@
 сообщения в очередь trial.outbox. Поэтому tools/court_sim.py и тесты гоняют
 сотни заседаний без сети, а court.py только доставляет сообщения в чат.
 
-Свободный текст игроков движок не анализирует: улики, предметы экспертиз и
+Свободный текст игроков движок не анализирует: предметы экспертиз и
 противоречия хранятся дословно и попадают в чат и protocol.txt как есть.
 Исход любого действия решают команда, бросок d20, поправки и случайные события.
 
@@ -305,7 +305,6 @@ class Trial:
     created: float = 0.0
     seen: list = field(default_factory=list)
     # материалы дела
-    evidence: list = field(default_factory=list)
     experts: list = field(default_factory=list)
     contras: list = field(default_factory=list)
     witnesses: dict = field(default_factory=lambda: {"w_pros": None, "w_def": None})
@@ -523,13 +522,12 @@ def mods_for(trial, actor, extra=(), oneshot=True):
 
 
 def camp_weight(trial, camp):
-    """Вес улик и экспертиз стороны: то, что она реально предъявила суду."""
-    return (sum(e["weight"] for e in trial.evidence if e["camp"] == camp)
-            + sum(expert_weight(x) for x in trial.experts if x["camp"] == camp))
+    """Вес экспертиз стороны: то, что она реально предъявила суду."""
+    return sum(expert_weight(x) for x in trial.experts if x["camp"] == camp)
 
 
 def situation_mods(trial, actor):
-    """Поправки по обстановке в зале для прокурора и адвоката: перевес улик, выявленные противоречия,
+    """Поправки по обстановке в зале для прокурора и адвоката: перевес экспертиз, выявленные противоречия,
     сильный свидетель, отставание в счёте. Игрок видит их в подсказке хода и в строке броска."""
     if actor not in ("prosecutor", "lawyer"):
         return []
@@ -538,9 +536,9 @@ def situation_mods(trial, actor):
     parts = []
     gap = camp_weight(trial, camp) - camp_weight(trial, other)
     if gap >= D.SIT_EVIDENCE_GAP:
-        parts.append((D.SIT_EVIDENCE_BONUS, "за перевес по уликам и экспертизам"))
+        parts.append((D.SIT_EVIDENCE_BONUS, "за перевес по экспертизам"))
     elif gap <= -D.SIT_EVIDENCE_GAP:
-        parts.append((D.SIT_EVIDENCE_MALUS, "за перевес улик у противника"))
+        parts.append((D.SIT_EVIDENCE_MALUS, "за перевес экспертиз у противника"))
     if any(c["camp"] == camp and c["revealed"] and c["stage"] == "trial" for c in trial.contras):
         parts.append((D.SIT_CONTRADICTION_BONUS, "за выявленное противоречие"))
     if trial.testimony.get("w_" + camp) in ("strong", "crit_ok"):
@@ -627,7 +625,7 @@ def mark(roll):
 # ───────────── Создание дела ─────────────
 
 def new_trial(chat_id, defendant, now, rng=random, case=None, circumstance=None):
-    """Новое дело: основа без улик (их стороны представят сами)."""
+    """Новое дело: основа без материалов (их стороны представят сами)."""
     trial = Trial(chat_id=chat_id, created=now)
     if case is None:
         case, circumstance = pick_case(chat_id, rng)
@@ -657,7 +655,7 @@ def card_text(trial):
         f"🔴 Прокурор: {seat('prosecutor', 'прокурор')}",
         f"🔵 Адвокат: {seat('lawyer', 'адвокат')}",
         f"⏳ На выбор ролей {span(D.RECRUIT_SECONDS)}. Пока не заняты обе роли, суд не начнётся. "
-        f"Улик пока нет: их представят стороны.",
+        f"Материалов пока нет: их представят стороны.",
     ])
 
 
@@ -845,8 +843,6 @@ def allowed_verbs(trial, step):
 
 def free_commands(trial):
     out = []
-    if trial.phase == "trial" and 1 <= trial.rnd <= 3:
-        out.append(("/улика (текст)", "представить улику (сторонам, до 3 на сторону)"))
     if trial.phase == "trial" and trial.rnd in (2, 3):
         out.append(("/противоречие (текст)", "заявить противоречие (сторонам, до 2 на сторону)"))
     return out
@@ -1722,21 +1718,9 @@ def do_step(trial, step, verb, arg, now, rng, auto=""):
 # ───────────── Оценка судьи ─────────────
 
 def count_materials(trial):
-    """Улики и экспертизы, ещё не учтённые судьёй, дают баллы лагерям. Возвращает строки для протокола."""
+    """Экспертизы, ещё не учтённые судьёй, дают баллы лагерям. Возвращает строки для протокола."""
     notes = []
     for camp in ("pros", "def"):
-        items = [e for e in trial.evidence if e["camp"] == camp and not e["counted"]]
-        if items:
-            raw = sum(e["weight"] for e in items)
-            got = min(raw, D.EVIDENCE_CAP)
-            for e in items:
-                e["counted"] = True
-            award(trial, camp, got)
-            ids = ", ".join(f"#{e['id']} ({D.WEIGHT_WORDS[e['weight']]})" for e in items)
-            line = f"улики {CAMP_GEN[camp]}: {ids}: {got} {_plural(got, 'балл', 'балла', 'баллов')}"
-            if raw > got:
-                line += f"; бонус упёрся в предел {D.EVIDENCE_CAP}, лишнее не засчиталось"
-            notes.append(line)
         exps = [x for x in trial.experts if x["camp"] == camp and not x["counted"]]
         if exps:
             raw = sum(expert_weight(x) for x in exps)
@@ -1944,35 +1928,7 @@ def expire_invites(trial, now):
                        f"{nm(trial, inv['side'])} может позвать другого.")
 
 
-# ───────────── Улики и противоречия ─────────────
-
-def cmd_evidence(trial, user_id, arg, rng):
-    actor = actor_of(trial, user_id)
-    if actor not in ("prosecutor", "lawyer"):
-        raise Reject("⛔ Улики представляют только прокурор и адвокат.")
-    if trial.phase != "trial" or trial.rnd not in (1, 2, 3):
-        raise Reject("❌ Улики принимаются только в раундах 1-3.")
-    text = check_text(arg, "улика")
-    camp = CAMP[actor]
-    if len([e for e in trial.evidence if e["camp"] == camp]) >= D.MAX_EVIDENCE:
-        raise Reject(f"❌ Каждая сторона может представить не больше {D.MAX_EVIDENCE} улик.")
-    eid = f"E{len(trial.evidence) + 1}"
-    roll = roll_d20(trial.dc, mods_for(trial, actor, oneshot=False), rng)
-    weight = D.EVIDENCE_POINTS[roll.band]
-    author = person_of(trial, actor)
-    trial.evidence.append({"id": eid, "camp": camp, "author": author, "text": text, "weight": weight,
-                           "band": roll.band, "round": trial.rnd, "counted": False})
-    log_block(trial, TITLES[actor], f"улика #{eid}", [("Бросок на доказательную значимость", roll)],
-              changes=[f"улика признана {D.WEIGHT_INSTR[weight]}: {weight} из {D.EVIDENCE_CAP} возможных баллов "
-                       f"{CAMP_GEN[camp]}, судья засчитает их в конце раунда"],
-              before=[f"Улика #{eid} (сторона: {CAMP_WORDS[camp]}, представил: {wrote_by(author)}). Текст дословно:", text])
-    lines = [f"📎 Улика #{eid} от {CAMP_GEN[camp]} ({mention(author)}):", quote_line(text),
-             F.dice(roll),
-             "🧑‍⚖️ " + pick(L.JUDGE_WEIGHT[weight]),
-             f"📊 За улику: +{weight} ({CAMP_WORDS[camp]}), засчитаю в конце раунда"]
-    lines += F.pop_effects(trial)
-    say(trial, "\n".join(lines))
-
+# ───────────── Противоречия ─────────────
 
 def cmd_contradiction_trial(trial, user_id, arg):
     actor = actor_of(trial, user_id)
@@ -2128,7 +2084,7 @@ def reason_words(j, d, band, delta):
     if band == "fail":
         return "довод не нашёл отклика"
     if small and t["skeptic"] >= 4:
-        return "скептичный присяжный не поверил давлению без новой улики"
+        return "скептичный присяжный не поверил давлению без новых доводов"
     if small and t["principled"] >= 4:
         return "принципиальный присяжный не стал менять мнение под нажимом"
     if small and j["bias_dir"] * d < 0 and t["biased"] >= 4:
@@ -2199,8 +2155,6 @@ def close_jury_call(trial, now, rng):
 def materials_lines(trial):
     """Материалы для лидеров: ссылки по ID. Тексты игроков идут как есть, в одну строку."""
     lines = []
-    for e in trial.evidence:
-        lines.append(f"#{e['id']} улика {CAMP_GEN[e['camp']]}, {D.WEIGHT_WORDS[e['weight']]}: «{esc(one_line(e['text']))}»")
     for x in trial.experts:
         lines.append(f"#{x['id']} экспертиза {CAMP_GEN[x['camp']]} «{esc(one_line(x['subject']))}»: "
                      f"{D.WEIGHT_WORDS[expert_weight(x)]}")
@@ -2214,7 +2168,7 @@ def materials_lines(trial):
         if p:
             band = trial.testimony.get(actor)
             lines.append(f"свидетель {title}: {esc(p['name'])}" + (f", показания: {D.BAND_WORDS[band]}" if band else ""))
-    return lines or ["Ни улик, ни экспертиз, ни противоречий стороны не представили."]
+    return lines or ["Ни экспертиз, ни противоречий стороны не представили."]
 
 
 def start_deliberation(trial, now, rng):
@@ -2746,9 +2700,6 @@ def build_protocol(trial):
     header.append(f"Порог дела: {trial.dc} (столько нужно набрать на d20 с поправками, чтобы действие удалось).")
 
     summary = []
-    for e in trial.evidence:
-        summary.append(f"#{e['id']} - улика {CAMP_GEN[e['camp']]}, представил {wrote_by(e['author'])}; "
-                       f"суд счёл её {D.WEIGHT_INSTR[e['weight']]}.")
     for x in trial.experts:
         summary.append(f"#{x['id']} - экспертиза {CAMP_GEN[x['camp']]}, запросил {wrote_by(x['author'])}; "
                        f"качество {D.LEVEL_QUALITY[x['quality']]}, сила {D.LEVEL_FORCE[x['force']]}, "
@@ -2780,8 +2731,6 @@ def wc_check(trial, now, rng):
 
 def _trial_cmd(trial, user, canon, arg, now, rng, target):
     uid = user["id"]
-    if canon == "улика":
-        return cmd_evidence(trial, uid, arg, rng)
     if canon == "противоречие":
         return cmd_contradiction_trial(trial, uid, arg)
     if canon == "свидетель":

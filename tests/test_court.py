@@ -183,25 +183,29 @@ class InputRules(unittest.TestCase):
         self.g = Game()
 
     def test_text_over_limit_rejected_with_clear_error_and_nothing_changes(self):
+        self.g.to_round(2)
         text = "а" * (D.INPUT_LIMIT + 1)
-        out = self.g.cmd(PROS, "улика", text)
-        self.assertEqual(self.g.t.evidence, [])
+        out = self.g.cmd(PROS, "противоречие", text)
+        self.assertEqual(self.g.t.contras, [])
         self.assertTrue(any("401 из 400" in m and "ничего не обрезает" in m for m in out), out)
 
     def test_exactly_limit_is_accepted_verbatim_with_newlines_and_tags(self):
         text = ("<b>Жирное</b> & «кавычки»\nвторая строка\t" + "я" * 400)[:D.INPUT_LIMIT]
         self.assertEqual(len(text), D.INPUT_LIMIT)
-        self.g.cmd(PROS, "улика", text, dice=12)
-        self.assertEqual(self.g.t.evidence[0]["text"], text.strip())
+        self.g.to_round(2)
+        self.g.cmd(PROS, "противоречие", text)
+        self.assertEqual(self.g.t.contras[0]["text"], text.strip())
 
     def test_empty_text_is_rejected(self):
-        out = self.g.cmd(PROS, "улика", "   ")
-        self.assertEqual(self.g.t.evidence, [])
+        self.g.to_round(2)
+        out = self.g.cmd(PROS, "противоречие", "   ")
+        self.assertEqual(self.g.t.contras, [])
         self.assertTrue(any("Нужен текст" in m for m in out))
 
     def test_chat_escapes_user_text_but_protocol_keeps_it_raw(self):
-        text = "улика <script>alert(1)</script>\nвторая строка"
-        out = self.g.cmd(PROS, "улика", text, dice=12)
+        text = "довод <script>alert(1)</script>\nвторая строка"
+        self.g.to_round(2)
+        out = self.g.cmd(PROS, "противоречие", text)
         joined = "\n".join(out)
         self.assertNotIn("<script>", joined)
         self.assertIn("&lt;script&gt;", joined)
@@ -351,7 +355,7 @@ class TurnControl(unittest.TestCase):
         g.cmd(LAW, "адвокат")
         text = "\n".join(g.cmd(PROS, "помощь"))
         self.assertIn("/обвинение", text)
-        self.assertIn("/улика", text)
+        self.assertNotIn("/улика", text)
         self.assertNotIn("/прокурор", text)
         self.assertNotIn("/голос", text)
         self.assertNotIn("/убедить", text)
@@ -598,45 +602,12 @@ class RoundsOneAndTwo(unittest.TestCase):
 
 
 class Evidence(unittest.TestCase):
-    def test_ids_limit_and_authors(self):
+    def test_evidence_command_is_gone(self):
         g = Game()
-        for i in range(D.MAX_EVIDENCE):
-            g.cmd(PROS, "улика", f"улика {i}", dice=12)
-        self.assertEqual([e["id"] for e in g.t.evidence], ["E1", "E2", "E3"])
-        out = g.cmd(PROS, "улика", "лишняя", dice=12)
-        self.assertEqual(len(g.t.evidence), 3)
-        self.assertTrue(any("не больше 3" in m for m in out))
-        g.cmd(LAW, "улика", "своя", dice=12)
-        self.assertEqual(g.t.evidence[-1]["id"], "E4")
-        self.assertEqual(g.t.evidence[-1]["camp"], "def")
-
-    def test_only_sides_can_present_evidence(self):
-        g = Game()
-        out = g.cmd(DEF, "улика", "что-то")
-        self.assertEqual(g.t.evidence, [])
-        self.assertTrue(any("только прокурор и адвокат" in m for m in out))
-
-    def test_no_evidence_in_final_round(self):
-        g = Game()
-        g.to_round(4)
-        out = g.cmd(PROS, "улика", "поздно")
-        self.assertEqual(g.t.evidence, [])
-        self.assertTrue(any("раундах 1-3" in m for m in out))
-
-    def test_evidence_counted_once_and_capped(self):
-        g = Game()
-        for i in range(3):
-            g.cmd(PROS, "улика", f"сильная {i}", dice=20)
-        g.to_round(2)
-        self.assertTrue(all(e["counted"] for e in g.t.evidence))
-        self.assertEqual(E.round_pts(g.t, 1)["pros"] - 0, E.round_pts(g.t, 1)["pros"])
-        protocol_text = "\n".join("\n".join(b["lines"]) for b in g.t.log)
-        self.assertIn("упёрся в предел", protocol_text)
-        # повторного учёта нет
-        total = E.total_pts(g.t)[0]
-        g.to_round(3)
-        self.assertEqual(sum(1 for e in g.t.evidence if e["counted"]), 3)
-        self.assertGreaterEqual(E.total_pts(g.t)[0], total)
+        self.assertIsNone(court.canonical_verb("улика", ""))
+        self.assertNotIn("улика", D.PUBLIC_COMMANDS)
+        self.assertFalse(hasattr(g.t, "evidence"))
+        self.assertFalse(hasattr(E, "cmd_evidence"))
 
     def test_contradiction_ids_limit_and_window(self):
         g = Game()
@@ -1336,7 +1307,7 @@ class ChatVersusProtocol(unittest.TestCase):
 
     def test_chat_references_materials_by_id(self):
         joined = "\n".join(self.chat)
-        self.assertRegex(joined, r"#E\d")
+        self.assertNotRegex(joined, r"#E\d")
         self.assertRegex(joined, r"#X\d")
         self.assertRegex(joined, r"#C\d")
 
@@ -1353,8 +1324,7 @@ class ChatVersusProtocol(unittest.TestCase):
         protocol = self.trial.protocol
         for token in ("{", "}", "oneshot", "round_bonus", "json", "None", "True", "False", "trial.", "lambda"):
             self.assertNotIn(token, protocol)
-        self.assertEqual(re.findall(r"<[a-z/][^>]*>", protocol.replace(court_sim.EVIDENCE_TEXT, "")
-                                    .replace(court_sim.EXPERT_TEXT, "").replace(court_sim.CONTRA_TEXT, "")
+        self.assertEqual(re.findall(r"<[a-z/][^>]*>", protocol.replace(court_sim.EXPERT_TEXT, "").replace(court_sim.CONTRA_TEXT, "")
                                     .replace(court_sim.SPEECH_TEXT, "")), [])
 
     def test_protocol_contains_player_texts_verbatim_and_in_full(self):
@@ -1417,11 +1387,12 @@ class Persistence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = court.Store(Path(tmp) / "state.db")
             g = Game()
-            g.cmd(PROS, "улика", "сохранится", dice=12)
+            g.to_round(2)
+            g.cmd(PROS, "противоречие", "сохранится")
             store.save(g.t)
             loaded = store.load_all()
             self.assertEqual(len(loaded), 1)
-            self.assertEqual(loaded[0].evidence[0]["text"], "сохранится")
+            self.assertEqual(loaded[0].contras[0]["text"], "сохранится")
             self.assertEqual(loaded[0].chat_id, g.t.chat_id)
             store.save(g.t)  # повторное сохранение заменяет строку
             self.assertEqual(len(store.load_all()), 1)
@@ -1465,8 +1436,8 @@ class Simulation(unittest.TestCase):
 
 class TelegramLayer(unittest.TestCase):
     def test_split_command_keeps_free_text_verbatim(self):
-        verb, arg = court.split_command("улика  первая строка\n<b>вторая</b>  ")
-        self.assertEqual(verb, "улика")
+        verb, arg = court.split_command("противоречие  первая строка\n<b>вторая</b>  ")
+        self.assertEqual(verb, "противоречие")
         self.assertEqual(arg, "первая строка\n<b>вторая</b>  ")
         self.assertEqual(court.split_command(""), ("", ""))
         self.assertEqual(court.split_command("обвинение"), ("обвинение", ""))
@@ -1478,7 +1449,7 @@ class TelegramLayer(unittest.TestCase):
 
     def test_public_commands_cover_every_phase_verb(self):
         needed = {"прокурор", "адвокат", "обвинение", "защита", "оправдываюсь", "отказаться", "признаю",
-                  "давление", "экспертиза", "дожать", "оспорить", "апелляция", "улика", "противоречие",
+                  "давление", "экспертиза", "дожать", "оспорить", "апелляция", "противоречие",
                   "свидетель", "принять", "без", "показание", "допрос", "возражение", "пропустить",
                   "заключение", "настаиваю", "снисхождение", "лидер", "убедить", "сомнение", "объединить",
                   "порядок", "завершить", "голос", "помощь", "статус"}
@@ -1565,22 +1536,23 @@ class TelegramLayer(unittest.TestCase):
     def test_play_command_passes_text_verbatim_and_replies_to_command(self):
         import time as _time
         g = Game()
+        g.to_round(2)
         g.t.deadline = _time.time() + 100
         client, sent = self._client()
         session = court.Session(g.t)
         court.SESSIONS[g.t.chat_id] = session
-        text = "улика с <тегом>\nи вторая строка"
+        text = "довод с <тегом>\nи вторая строка"
 
         async def sender():
             return SimpleNamespace(id=PROS["id"], first_name="Прокурор")
 
         event = SimpleNamespace(id=555, chat_id=g.t.chat_id, sender_id=PROS["id"], get_sender=sender)
-        asyncio.run(court.play_command(client, event, session, "улика " + text))
-        self.assertEqual(g.t.evidence[0]["text"], text)
+        asyncio.run(court.play_command(client, event, session, "противоречие " + text))
+        self.assertEqual(g.t.contras[0]["text"], text)
         reply_to = [item[2].get("reply_to") for item in sent if item[0] == "msg"]
         self.assertIn(555, reply_to)
-        asyncio.run(court.play_command(client, event, session, "улика " + text))  # то же сообщение второй раз
-        self.assertEqual(len(g.t.evidence), 1)
+        asyncio.run(court.play_command(client, event, session, "противоречие " + text))  # то же сообщение второй раз
+        self.assertEqual(len(g.t.contras), 1)
         court.SESSIONS.pop(g.t.chat_id, None)
 
     def test_register_court_attaches_handlers(self):
@@ -1777,7 +1749,6 @@ class Cleanup(unittest.TestCase):
     def play_until_done(self, check_each_step=None):
         self.command(PROS, "прокурор", 901)
         self.command(LAW, "адвокат", 902)
-        self.command(PROS, "улика отпечатки", 903)
         guard = 0
         while self.trial.phase != "done" and guard < 600:
             guard += 1
@@ -1803,7 +1774,7 @@ class Cleanup(unittest.TestCase):
             self.assertNotIn(kept, deleted)
         game_messages = {i for i, kind, text in self.client.sent} - {card_id, verdict_id, protocol_id}
         self.assertEqual(game_messages, game_messages & deleted)       # все сообщения суда удалены
-        self.assertTrue({900, 901, 902, 903} <= deleted)                # и команды игроков, и команда владельца
+        self.assertTrue({900, 901, 902} <= deleted)                # и команды игроков, и команда владельца
         self.assertNotIn(self.trial.chat_id, court.SESSIONS)
 
     def test_repeated_cards_are_cleaned_but_the_first_one_stays(self):
@@ -1818,7 +1789,7 @@ class Cleanup(unittest.TestCase):
     def test_bot_messages_are_deleted_before_player_commands(self):
         self.play_until_done()
         first_batch = set(self.client.deleted[0])
-        self.assertFalse(first_batch & {900, 901, 902, 903})
+        self.assertFalse(first_batch & {900, 901, 902})
 
     def test_cleanup_can_be_switched_off(self):
         from unittest import mock
@@ -1900,8 +1871,8 @@ class SituationMods(unittest.TestCase):
         self.assertEqual(E.situation_mods(self.t, "prosecutor"), [])
         self.assertIn("поправок нет", E.roll_preview(self.t, "prosecutor"))
 
-    def test_evidence_lead_gives_bonus_and_malus(self):
-        self.t.evidence.append({"id": "E1", "camp": "pros", "weight": 3, "author": None, "text": "т"})
+    def test_expert_lead_gives_bonus_and_malus(self):
+        self.t.experts.append({"id": "X1", "camp": "pros", "quality": 2, "force": 2, "adj": 0, "author": None, "subject": "т", "counted": False})
         self.assertEqual([v for v, _ in E.situation_mods(self.t, "prosecutor")], [D.SIT_EVIDENCE_BONUS])
         self.assertEqual([v for v, _ in E.situation_mods(self.t, "lawyer")], [D.SIT_EVIDENCE_MALUS])
 
@@ -1916,11 +1887,11 @@ class SituationMods(unittest.TestCase):
         self.assertEqual(E.situation_mods(self.t, "defendant"), [])
 
     def test_preview_and_roll_show_same_mods(self):
-        self.t.evidence.append({"id": "E1", "camp": "pros", "weight": 3, "author": None, "text": "т"})
+        self.t.experts.append({"id": "X1", "camp": "pros", "quality": 2, "force": 2, "adj": 0, "author": None, "subject": "т", "counted": False})
         preview = E.roll_preview(self.t, "prosecutor")
-        self.assertIn("перевес по уликам", preview)
+        self.assertIn("перевес по экспертизам", preview)
         roll = E.throw(self.t, "prosecutor", random.Random(1))
-        self.assertIn("перевес по уликам", " ".join(w for _, w in roll.parts))
+        self.assertIn("перевес по экспертизам", " ".join(w for _, w in roll.parts))
 
 
 class ExpertChallenge(unittest.TestCase):
