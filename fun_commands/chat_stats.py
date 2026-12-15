@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Топы чата за последние 24 часа картинкой: /стата (сообщения) и /слова (слова).
+"""Топы чата картинкой: /стата (сообщения) и /слова (слова).
 
-Вертикальные колонки, сверху у каждой аватарка участника. В топе слов на колонке стоит аватарка того,
-кто сказал слово чаще всех.
+Без слова после команды: за последние 24 часа, вертикальные колонки с аватарками.
+«/стата неделя», «/стата месяц», «/стата вся» и так же для «/слова»: отдельные картинки
+с горизонтальными полосами за 7 дней, 30 дней и за всё время сбора.
 
-/стата вся: общая картинка за всё время сбора (люди и слова вместе), горизонтальные полосы с аватарками.
-
-Хранятся только почасовые счётчики (сообщения и слова по участникам), текст сообщений не сохраняется.
-Данные старше двух суток удаляются. Если чат только что подключили, история за сутки один раз
-подтягивается из Telegram целиком. После простоя бота пропущенные сообщения дочитываются сами.
+Хранятся только счётчики, текст сообщений не сохраняется. Почасовые счётчики живут чуть больше месяца.
+После обновления (и при подключении нового чата) история за 30 дней один раз читается из Telegram.
+После простоя бота пропущенные сообщения дочитываются сами.
 """
 import asyncio
 import base64
@@ -30,12 +29,17 @@ log = get_logger("chat_stats")
 DB_FILE = Path(__file__).resolve().parent.parent / "internals" / "chat_stats.sqlite3"
 
 WINDOW_HOURS = 24
-KEEP_HOURS = 48
+PERIOD_HOURS = {"неделя": 7 * 24, "месяц": 30 * 24}
+MONTH_HOURS = PERIOD_HOURS["месяц"]
+KEEP_HOURS = MONTH_HOURS + 24
+RECENT_HOURS = 48               # окно, где дочитанное сверяется с уже посчитанным
 TOP_N = 10
 PER_ROW = 5                    # колонок в одном ряду вертикальной картинки
 FLUSH_EVERY = 30
-BACKFILL_LIMIT = None           # читаем всё за сутки: стоп на первом сообщении старше 24 часов
+BACKFILL_LIMIT = None           # без лимита: стоп на первом сообщении старше нужного срока
 BACKFILL_PAUSE_EVERY = 500
+PROGRESS_EVERY = 1000
+COMMAND_COOLDOWN = 30           # секунд до повтора той же команды в чате
 MIN_WORD_LEN = 4
 ALL_WORDS_MAX_ROWS = 400000
 
@@ -65,6 +69,10 @@ _known_chats = set()
 _backfill_locks = {}
 _first_live_id = {}            # chat -> id первого сообщения, посчитанного вживую после запуска
 _catch_upper = {}              # chat -> до какого id включительно сообщения добирает дочитывание простоя
+_month_done = set()            # чаты, где месяц уже собран
+_live_msgs = Counter()         # посчитанное вживую, пока месяц чата ещё не собран
+_live_words = Counter()
+_db_locks = {}                 # loop -> замок записи
 _state = {"task": None, "last_prune": 0, "me": None}
 
 
@@ -85,6 +93,7 @@ def _connect():
     conn.execute("""CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v REAL NOT NULL)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS chat_meta (
         chat_id INTEGER PRIMARY KEY, first_live_ts INTEGER NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0)""")
+    conn.execute("CREATE TABLE IF NOT EXISTS month_done (chat_id INTEGER PRIMARY KEY)")
     fresh = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='all_msgs'").fetchone() is None
     with conn:
@@ -109,8 +118,8 @@ def _hour(ts):
     return int(ts) // 3600
 
 
-def _window_start(now=None):
-    return _hour(now or time.time()) - (WINDOW_HOURS - 1)
+def _window_start(now=None, hours=WINDOW_HOURS):
+    return _hour(now or time.time()) - (hours - 1)
 
 
 def tokenize(text):
@@ -134,36 +143,41 @@ def _sum_by(counter, idx):
     return [k + (n,) for k, n in out.items()]
 
 
+def _write(conn, msgs, words, names):
+    """Добавляет счётчики в почасовые таблицы и в таблицы за всё время."""
+    conn.executemany(
+        "INSERT INTO msgs (chat_id,user_id,hour,cnt) VALUES (?,?,?,?) "
+        "ON CONFLICT(chat_id,user_id,hour) DO UPDATE SET cnt=cnt+excluded.cnt",
+        [(c, u, h, n) for (c, u, h), n in msgs.items()])
+    conn.executemany(
+        "INSERT INTO words (chat_id,user_id,hour,word,cnt) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(chat_id,user_id,hour,word) DO UPDATE SET cnt=cnt+excluded.cnt",
+        [(c, u, h, w, n) for (c, u, h, w), n in words.items()])
+    conn.executemany(
+        "INSERT INTO names (chat_id,user_id,name) VALUES (?,?,?) "
+        "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name",
+        [(c, u, n) for (c, u), n in names.items()])
+    conn.executemany(
+        "INSERT INTO all_msgs (chat_id,user_id,cnt) VALUES (?,?,?) "
+        "ON CONFLICT(chat_id,user_id) DO UPDATE SET cnt=cnt+excluded.cnt",
+        _sum_by(msgs, (0, 1)))
+    conn.executemany(
+        "INSERT INTO all_words (chat_id,user_id,word,cnt) VALUES (?,?,?,?) "
+        "ON CONFLICT(chat_id,user_id,word) DO UPDATE SET cnt=cnt+excluded.cnt",
+        _sum_by(words, (0, 1, 3)))
+    first = {}
+    for (c, _u, h) in msgs:
+        first[c] = min(h, first.get(c, h))
+    conn.executemany(
+        "INSERT INTO all_since (chat_id, since) VALUES (?, ?) "
+        "ON CONFLICT(chat_id) DO UPDATE SET since=MIN(since, excluded.since)", list(first.items()))
+
+
 def _flush_sync(msgs, words, names, prune, heartbeat=None):
     conn = _connect()
     try:
         with conn:
-            conn.executemany(
-                "INSERT INTO msgs (chat_id,user_id,hour,cnt) VALUES (?,?,?,?) "
-                "ON CONFLICT(chat_id,user_id,hour) DO UPDATE SET cnt=cnt+excluded.cnt",
-                [(c, u, h, n) for (c, u, h), n in msgs.items()])
-            conn.executemany(
-                "INSERT INTO words (chat_id,user_id,hour,word,cnt) VALUES (?,?,?,?,?) "
-                "ON CONFLICT(chat_id,user_id,hour,word) DO UPDATE SET cnt=cnt+excluded.cnt",
-                [(c, u, h, w, n) for (c, u, h, w), n in words.items()])
-            conn.executemany(
-                "INSERT INTO names (chat_id,user_id,name) VALUES (?,?,?) "
-                "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name",
-                [(c, u, n) for (c, u), n in names.items()])
-            conn.executemany(
-                "INSERT INTO all_msgs (chat_id,user_id,cnt) VALUES (?,?,?) "
-                "ON CONFLICT(chat_id,user_id) DO UPDATE SET cnt=cnt+excluded.cnt",
-                _sum_by(msgs, (0, 1)))
-            conn.executemany(
-                "INSERT INTO all_words (chat_id,user_id,word,cnt) VALUES (?,?,?,?) "
-                "ON CONFLICT(chat_id,user_id,word) DO UPDATE SET cnt=cnt+excluded.cnt",
-                _sum_by(words, (0, 1, 3)))
-            first = {}
-            for (c, _u, h) in msgs:
-                first[c] = min(h, first.get(c, h))
-            conn.executemany(
-                "INSERT INTO all_since (chat_id, since) VALUES (?, ?) "
-                "ON CONFLICT(chat_id) DO UPDATE SET since=MIN(since, excluded.since)", list(first.items()))
+            _write(conn, msgs, words, names)
             if heartbeat:
                 # всё, что пришло до этой отметки, уже в базе; после неё начинается «дыра» при простое
                 conn.execute("INSERT INTO kv (k, v) VALUES ('alive', ?) "
@@ -179,7 +193,16 @@ def _flush_sync(msgs, words, names, prune, heartbeat=None):
         conn.close()
 
 
+def _db_lock():
+    return _db_locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+
+
 async def flush():
+    async with _db_lock():
+        await _flush_unlocked()
+
+
+async def _flush_unlocked():
     """Сбрасывает накопленное в базу и отмечает момент, до которого всё сохранено."""
     global _buf_msgs, _buf_words, _dirty_names
     beat = time.time()
@@ -255,57 +278,182 @@ def _mark_backfilled_sync(chat_id):
         conn.close()
 
 
-async def _collect(client, chat_id, min_ts, max_ts=None, max_id=0):
-    """Читает историю чата и добавляет в базу счётчики сообщений с датой не раньше min_ts
-    (и раньше max_ts / с id меньше max_id, если заданы)."""
-    loop = asyncio.get_running_loop()
+_titles = {}
+
+
+async def _title(client, chat_id):
+    """Название чата для лога; если узнать не вышло, его id."""
+    if chat_id not in _titles:
+        try:
+            entity = await client.get_entity(chat_id)
+            _titles[chat_id] = f"«{entity.title}»"
+        except Exception:
+            return f"чат {chat_id}"
+    return _titles[chat_id]
+
+
+async def _read_history(client, chat_id, min_ts, max_id=0):
+    """Читает историю чата не старше min_ts (и с id меньше max_id). Возвращает (msgs, words, names)."""
     hidden = blocked_users.blocked_ids(chat_id)
     msgs, words, names, bots = Counter(), Counter(), {}, set()
     kwargs = {"limit": BACKFILL_LIMIT}
     if max_id:
         kwargs["max_id"] = max_id
     seen = 0
+    async for m in client.iter_messages(chat_id, **kwargs):
+        ts = m.date.timestamp() if m.date else 0
+        if ts < min_ts:
+            break
+        seen += 1
+        if seen % BACKFILL_PAUSE_EVERY == 0:
+            await asyncio.sleep(1)
+        if seen % PROGRESS_EVERY == 0:
+            log.info("Статистика: %s, прочитано %s, дошёл до %s",
+                     _titles.get(chat_id, f"чат {chat_id}"), seen, time.strftime("%d.%m %H:%M", time.localtime(ts)))
+        if getattr(m, "out", False) and _is_bot_sent(chat_id, m.id):
+            continue
+        uid = m.sender_id
+        if uid is None or uid in hidden or uid in bots:
+            continue
+        sender = m.sender
+        if getattr(sender, "bot", False):
+            bots.add(uid)
+            continue
+        h = _hour(ts)
+        msgs[(chat_id, uid, h)] += 1
+        if (chat_id, uid) not in names and sender is not None:
+            names[(chat_id, uid)] = _display_name(sender)
+        for w in tokenize(m.raw_text):
+            words[(chat_id, uid, h, w)] += 1
+    return msgs, words, names
+
+
+async def _collect(client, chat_id, min_ts, max_id=0):
+    msgs, words, names = await _read_history(client, chat_id, min_ts, max_id)
+    async with _db_lock():
+        await asyncio.get_running_loop().run_in_executor(None, _flush_sync, msgs, words, names, False)
+
+
+def _apply_month_sync(chat_id, start, history, live, pending):
+    """Заменяет почасовые счётчики чата с часа start на историю + посчитанное вживую.
+    В счётчики за всё время добавляет только то, чего там ещё не было. Всё одной транзакцией."""
+    msgs, words, names = history
+    new_msgs, new_words = msgs + live[0], words + live[1]
+    conn = _connect()
     try:
-        async for m in client.iter_messages(chat_id, **kwargs):
-            ts = m.date.timestamp() if m.date else 0
-            if ts < min_ts:
-                break
-            seen += 1
-            if seen % BACKFILL_PAUSE_EVERY == 0:
-                await asyncio.sleep(1)
-            if max_ts is not None and ts >= max_ts:
-                continue            # это уже считает живой счётчик
-            uid = m.sender_id
-            if uid is None or uid in hidden or uid in bots:
-                continue
-            sender = m.sender
-            if getattr(sender, "bot", False):
-                bots.add(uid)
-                continue
-            h = _hour(ts)
-            msgs[(chat_id, uid, h)] += 1
-            if uid not in names and sender is not None:
-                names[uid] = _display_name(sender)
-            for w in tokenize(m.raw_text):
-                words[(chat_id, uid, h, w)] += 1
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.warning("История чата %s прочиталась не полностью", chat_id, exc_info=True)
-    await loop.run_in_executor(
-        None, _flush_sync, msgs, words, {(chat_id, u): n for u, n in names.items()}, False)
+        with conn:
+            _write(conn, *pending)
+            row = conn.execute("SELECT since FROM all_since WHERE chat_id=?", (chat_id,)).fetchone()
+            since = row[0] if row else None
+            recent = _hour(time.time()) - (RECENT_HOURS - 1)
+            old_msgs = {(c, u, h): n for c, u, h, n in conn.execute(
+                "SELECT chat_id,user_id,hour,cnt FROM msgs WHERE chat_id=? AND hour>=?", (chat_id, start))}
+            old_words = {(c, u, h, w): n for c, u, h, w, n in conn.execute(
+                "SELECT chat_id,user_id,hour,word,cnt FROM words WHERE chat_id=? AND hour>=?", (chat_id, start))}
+
+            def missing(new, old):
+                out = Counter()
+                for key, n in new.items():
+                    if since is None or key[2] < since:
+                        out[key] = n
+                    elif key[2] >= recent and n > old.get(key, 0):
+                        out[key] = n - old.get(key, 0)
+                return out
+
+            add_msgs, add_words = missing(new_msgs, old_msgs), missing(new_words, old_words)
+            conn.executemany(
+                "INSERT INTO all_msgs (chat_id,user_id,cnt) VALUES (?,?,?) "
+                "ON CONFLICT(chat_id,user_id) DO UPDATE SET cnt=cnt+excluded.cnt", _sum_by(add_msgs, (0, 1)))
+            conn.executemany(
+                "INSERT INTO all_words (chat_id,user_id,word,cnt) VALUES (?,?,?,?) "
+                "ON CONFLICT(chat_id,user_id,word) DO UPDATE SET cnt=cnt+excluded.cnt",
+                _sum_by(add_words, (0, 1, 3)))
+            if new_msgs:
+                conn.execute(
+                    "INSERT INTO all_since (chat_id, since) VALUES (?, ?) "
+                    "ON CONFLICT(chat_id) DO UPDATE SET since=MIN(since, excluded.since)",
+                    (chat_id, min(k[2] for k in new_msgs)))
+            conn.execute("DELETE FROM msgs WHERE chat_id=? AND hour>=?", (chat_id, start))
+            conn.execute("DELETE FROM words WHERE chat_id=? AND hour>=?", (chat_id, start))
+            conn.executemany("INSERT INTO msgs (chat_id,user_id,hour,cnt) VALUES (?,?,?,?)",
+                             [k + (n,) for k, n in new_msgs.items()])
+            conn.executemany("INSERT INTO words (chat_id,user_id,hour,word,cnt) VALUES (?,?,?,?,?)",
+                             [k + (n,) for k, n in new_words.items()])
+            conn.executemany(
+                "INSERT INTO names (chat_id,user_id,name) VALUES (?,?,?) "
+                "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name",
+                [(c, u, n) for (c, u), n in names.items()])
+            conn.execute("INSERT OR IGNORE INTO month_done (chat_id) VALUES (?)", (chat_id,))
+    finally:
+        conn.close()
 
 
-async def backfill(client, chat_id):
-    """Один раз на чат: считает сообщения за последние сутки, которые пришли до начала живого счёта."""
+def _month_done_sync():
+    conn = _connect()
+    try:
+        return {r[0] for r in conn.execute("SELECT chat_id FROM month_done")}
+    finally:
+        conn.close()
+
+
+def _take(counter, chat_id):
+    """Вынимает из счётчика всё, что относится к чату."""
+    return Counter({k: counter.pop(k) for k in [k for k in counter if k[0] == chat_id]})
+
+
+async def month_backfill(client, chat_id):
+    """Один раз на чат: собирает статистику за последние 30 дней из истории Telegram.
+    Если чтение оборвалось, ничего не меняет, и сбор повторится в следующий раз."""
     lock = _backfill_locks.setdefault(chat_id, asyncio.Lock())
-    async with lock:                # второй вызов подождёт и увидит, что всё уже посчитано
-        loop = asyncio.get_running_loop()
-        first_live, done = await loop.run_in_executor(None, _touch_chat_sync, chat_id, time.time())
-        if done:
+    async with lock:
+        if chat_id in _month_done:
             return
-        await _collect(client, chat_id, time.time() - WINDOW_HOURS * 3600, max_ts=first_live)
-        await loop.run_in_executor(None, _mark_backfilled_sync, chat_id)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, _touch_chat_sync, chat_id, time.time())
+        top = await client.get_messages(chat_id, limit=1)
+        upper = top[0].id if top else 0
+        first_live = _first_live_id.get(chat_id)
+        if first_live is not None:
+            upper = min(upper, first_live - 1)
+        _catch_upper[chat_id] = upper
+        start = _window_start(hours=MONTH_HOURS)
+        history = (Counter(), Counter(), {})
+        title = await _title(client, chat_id)
+        log.info("Статистика: сейчас собираю за месяц %s", title)
+        if upper > 0:
+            history = await _read_history(client, chat_id, start * 3600, max_id=upper + 1)
+        async with _db_lock():
+            # снимок без await: вживую посчитанное не теряется и не удваивается
+            live = (_take(_live_msgs, chat_id), _take(_live_words, chat_id))
+            pending = (_take(_buf_msgs, chat_id), _take(_buf_words, chat_id), {})
+            try:
+                await loop.run_in_executor(None, _apply_month_sync, chat_id, start, history, live, pending)
+            except Exception:
+                _live_msgs.update(live[0])
+                _live_words.update(live[1])
+                _buf_msgs.update(pending[0])
+                _buf_words.update(pending[1])
+                raise
+            _month_done.add(chat_id)
+            _take(_live_msgs, chat_id)
+            _take(_live_words, chat_id)
+        log.info("Статистика: %s готов, сообщений за месяц: %s", title, sum(history[0].values()))
+
+
+def _allowed_chats_sync():
+    """Группы из белого списка бота; None, если список прочитать не удалось."""
+    path = Path(__file__).resolve().parent.parent / "whitelist.db"
+    if not path.exists():
+        return None
+    try:
+        conn = sqlite3.connect(str(path), timeout=10)
+        try:
+            return {r[0] for r in conn.execute("SELECT chat_id FROM allowed_chats") if r[0] < 0}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        log.warning("Не прочитан белый список чатов", exc_info=True)
+        return None
 
 
 # ───────────────────────── дочитывание после простоя ─────────────────────────
@@ -356,26 +504,34 @@ async def _startup(client, down_from):
             return
         await asyncio.sleep(20)            # даём боту спокойно запуститься
         _ensure_task()
-        now = time.time()
-        if not down_from or now - down_from < 45:
-            return
-        floor = max(down_from, now - WINDOW_HOURS * 3600)
+        log.info("Статистика: начинаю читать историю")
         loop = asyncio.get_running_loop()
-        for chat_id, first_live, done in await loop.run_in_executor(None, _chats_sync):
-            # чат, который ещё не подтягивали целиком, считаем только после начала живого счёта
-            min_ts = floor if done else max(floor, first_live)
+        chats = await loop.run_in_executor(None, _allowed_chats_sync)
+        if chats is None:
+            chats = {row[0] for row in await loop.run_in_executor(None, _chats_sync)}
+        order = sorted(chats)
+        titles = [await _title(client, c) for c in order]
+        log.info("Статистика: чатов %s: %s", len(order), ", ".join(
+            t + (" (уже собран)" if c in _month_done else "") for c, t in zip(order, titles)))
+        for number, chat_id in enumerate(order, 1):
+            log.info("Статистика: чат %s из %s: %s", number, len(order), titles[number - 1])
             try:
-                await catch_up(client, chat_id, min_ts)
+                if chat_id not in _month_done:
+                    await month_backfill(client, chat_id)
+                elif down_from and time.time() - down_from >= 45:
+                    await catch_up(client, chat_id, max(down_from, time.time() - MONTH_HOURS * 3600))
+                else:
+                    continue
             except asyncio.CancelledError:
                 raise
             except Exception:
-                log.warning("Не удалось дочитать простой в чате %s", chat_id, exc_info=True)
+                log.warning("Не удалось дочитать историю: %s", titles[number - 1], exc_info=True)
             await asyncio.sleep(3)
-        log.info("Статистика: простой дочитан")
+        log.info("Статистика: история дочитана")
     except asyncio.CancelledError:
         raise
     except Exception:
-        log.warning("Сбой дочитывания простоя", exc_info=True)
+        log.warning("Сбой дочитывания истории", exc_info=True)
 
 
 # ───────────────────────── выборки ─────────────────────────
@@ -418,14 +574,42 @@ def _top_words_sync(chat_id, hidden):
         conn.close()
 
 
-def _top_all_sync(chat_id, hidden):
-    """Сводка за всё время сбора: люди, слова, итоги."""
+def _word_leaders_sync(chat_id, words, hidden, hours=None):
+    """{слово: [(user_id, имя, сколько раз)]}: три участника, говорившие слово чаще всех."""
+    table = "words" if hours else "all_words"
+    cond = f" AND hour>={int(_window_start(hours=hours))}" if hours else ""
+    conn = _connect()
+    try:
+        names = dict(conn.execute("SELECT user_id, name FROM names WHERE chat_id=?", (chat_id,)).fetchall())
+        out = {}
+        for w in words:
+            rows = conn.execute(
+                f"SELECT user_id, SUM(cnt) c FROM {table} WHERE chat_id=? AND word=?{cond} "
+                "GROUP BY user_id ORDER BY c DESC, user_id", (chat_id, w)).fetchall()
+            out[w] = [(u, names.get(u, "Пользователь"), n) for u, n in rows if u not in hidden][:3]
+        return out
+    finally:
+        conn.close()
+
+
+def _top_all_sync(chat_id, hidden, hours=None):
+    """Сводка за всё время (hours=None) или за последние hours часов: люди, слова, итоги."""
     hid = tuple(hidden)
     cond = f" AND user_id NOT IN ({','.join('?' * len(hid))})" if hid else ""
     args = (chat_id,) + hid
+    if hours:
+        start = int(_window_start(hours=hours))
+        cond_time = f" AND hour>={start}"
+        msgs_table, words_table = "msgs", "words"
+    else:
+        cond_time = ""
+        msgs_table, words_table = "all_msgs", "all_words"
+    cond = cond_time + cond
     conn = _connect()
     try:
-        people = conn.execute(f"SELECT user_id, cnt FROM all_msgs WHERE chat_id=?{cond}", args).fetchall()
+        people = conn.execute(
+            f"SELECT user_id, SUM(cnt) FROM {msgs_table} WHERE chat_id=?{cond} GROUP BY user_id",
+            args).fetchall()
         if not people:
             return None
         people.sort(key=lambda r: (-r[1], r[0]))
@@ -433,16 +617,22 @@ def _top_all_sync(chat_id, hidden):
         names = dict(conn.execute("SELECT user_id, name FROM names WHERE chat_id=?", (chat_id,)).fetchall())
         row = conn.execute("SELECT since FROM all_since WHERE chat_id=?", (chat_id,)).fetchone()
         since = (row[0] * 3600) if row else time.time()
+        if hours:
+            since = max(since, start * 3600)
+        word_total, word_unique = conn.execute(
+            f"SELECT COALESCE(SUM(cnt), 0), COUNT(DISTINCT word) FROM {words_table} WHERE chat_id=?{cond}",
+            args).fetchone()
         words = []
         for w, c in conn.execute(
-                f"SELECT word, SUM(cnt) c FROM all_words WHERE chat_id=?{cond} "
+                f"SELECT word, SUM(cnt) c FROM {words_table} WHERE chat_id=?{cond} "
                 "GROUP BY word ORDER BY c DESC, word LIMIT ?", args + (TOP_N,)).fetchall():
             uid = conn.execute(
-                f"SELECT user_id FROM all_words WHERE chat_id=? AND word=?{cond} "
-                "ORDER BY cnt DESC, user_id LIMIT 1", (chat_id, w) + hid).fetchone()[0]
+                f"SELECT user_id FROM {words_table} WHERE chat_id=? AND word=?{cond} "
+                "GROUP BY user_id ORDER BY SUM(cnt) DESC, user_id LIMIT 1", (chat_id, w) + hid).fetchone()[0]
             words.append((w, uid, names.get(uid, "Пользователь"), c))
         return {
             "total": total, "participants": len(people), "since": since,
+            "word_total": word_total, "word_unique": word_unique,
             "people": [(u, names.get(u, "Пользователь"), n) for u, n in people[:TOP_N]],
             "words": words,
         }
@@ -581,8 +771,11 @@ def render(title, subtitle, columns, photos, extra=""):
 
     biggest = max((c["value"] for c in columns), default=1) or 1
 
+    nested = any(c.get("others") for c in columns)      # внутри колонок будут 2 и 3 места
+    min_bar = 270 if nested else MIN_BAR
+
     def bar_h(c):
-        return int(MIN_BAR + (MAX_BAR - MIN_BAR) * (c["value"] / biggest))
+        return int(min_bar + (MAX_BAR - min_bar) * (c["value"] / biggest))
 
     blocks = [columns[i:i + PER_ROW] for i in range(0, len(columns), PER_ROW)] or [[]]
     layout, y = [], TOP_Y
@@ -604,7 +797,7 @@ def render(title, subtitle, columns, photos, extra=""):
         _center(d, W / 2, 174, t, f, MUTED)
 
     slot = (W - 60) / PER_ROW
-    bar_w = min(150, int(slot * 0.72))
+    bar_w = int(slot * 0.92) if nested else min(150, int(slot * 0.72))
     rank = 0
     for blk, base in layout:
         start_x = (W - slot * len(blk)) / 2
@@ -616,7 +809,8 @@ def render(title, subtitle, columns, photos, extra=""):
             x0, x1 = int(cx - bar_w / 2), int(cx + bar_w / 2)
             d.rounded_rectangle((x0, top, x1, base), radius=30, fill=color, corners=(True, True, False, False))
             shade = tuple(max(0, v - 38) for v in color)
-            d.rounded_rectangle((x0 + bar_w * 0.62, top, x1, base), radius=30, fill=shade,
+            if not nested:
+                d.rounded_rectangle((x0 + bar_w * 0.62, top, x1, base), radius=30, fill=shade,
                                 corners=(False, True, False, False))
 
             vf = _fit(d, str(c["value"]), bar_w - 10, 44, 24, True)
@@ -627,6 +821,16 @@ def render(title, subtitle, columns, photos, extra=""):
             d.ellipse((cx - AVATAR_D / 2 - 6, ay - 6, cx + AVATAR_D / 2 + 6, ay + AVATAR_D + 6), fill=color)
             im.alpha_composite(av, (int(cx - AVATAR_D / 2), int(ay)))
 
+            for place, (uid, name, n) in enumerate(c.get("others", ())[:3]):
+                sd = 42
+                sx, sy = x0 + 9, top + 86 + place * 58
+                d.ellipse((sx - 2, sy - 2, sx + sd + 2, sy + sd + 2), fill=(255, 255, 255))
+                im.alpha_composite(_avatar_image(photos.get(uid), name, uid, sd), (sx, sy))
+                tx = sx + sd + 9
+                t, f = _fit(d, name, x1 - 6 - tx, 22, 16, True)
+                d.text((tx, sy - 1), t, font=f, fill=(30, 24, 50))
+                d.text((tx, sy + 23), _num(n), font=_font(20), fill=(30, 24, 50))
+
             r = 24
             bx, by = cx + AVATAR_D / 2 - 8, ay + 8
             d.ellipse((bx - r, by - r, bx + r, by + r), fill=(30, 24, 50), outline=color, width=4)
@@ -634,7 +838,7 @@ def render(title, subtitle, columns, photos, extra=""):
 
             t, f = _fit(d, c["label"], slot - 12, 34, 20, True)
             _center(d, cx, base + 22, t, f, TEXT)
-            if c.get("sub"):
+            if c.get("sub") and not nested:
                 t, f = _fit(d, c["sub"], slot - 12, 26, 16)
                 _center(d, cx, base + 22 + 46, t, f, MUTED)
             rank += 1
@@ -657,26 +861,57 @@ def _right(draw, x, y, text, font, fill):
     draw.text((x - draw.textlength(text, font=font), y), text, font=font, fill=fill)
 
 
-def render_all(data, photos):
-    """Общая картинка за всё время: плитки с итогами, люди и слова горизонтальными полосами."""
+def _word_blocks(im, d, data, photos, top):
+    """Блоки в два столбца: слово, сколько раз сказано и три участника с аватарками."""
+    PAD, GAP, BW, BH, AV = 40, 20, 490, 250, 84
+    for i, (word, _uid, _name, total) in enumerate(data["words"]):
+        x = PAD + (i % 2) * (BW + GAP)
+        y = top + (i // 2) * (BH + GAP)
+        color = A_ACCENT[i % len(A_ACCENT)]
+        d.rounded_rectangle((x, y, x + BW, y + BH), radius=28, fill=A_TILE)
+        d.rounded_rectangle((x + 24, y + 62, x + BW - 24, y + 66), radius=2, fill=color)
+        count = _num(total)
+        room = BW - 48 - d.textlength(count, font=_font(30, True)) - 20
+        t, f = _fit(d, f"{i + 1}. {word}", room, 38, 22, True)
+        d.text((x + 24, y + 14), t, font=f, fill=TEXT)
+        _right(d, x + BW - 24, y + 20, count, _font(30, True), color)
+        cell = (BW - 16) / 3
+        for place, (uid, name, n) in enumerate(data["leaders"].get(word, [])):
+            cx = x + 8 + cell * place + cell / 2
+            ay = y + 84
+            d.ellipse((cx - AV / 2 - 5, ay - 5, cx + AV / 2 + 5, ay + AV + 5), fill=RANK_COLORS[place])
+            av = _avatar_image(photos.get(uid), name, uid, AV)
+            im.alpha_composite(av, (int(cx - AV / 2), ay))
+            t, f = _fit(d, name, cell - 10, 24, 18)
+            _center(d, cx, ay + AV + 14, t, f, TEXT)
+            _center(d, cx, ay + AV + 46, _num(n), _font(24, True), MUTED)
+
+
+def render_all(data, photos, kind="msgs", title="Статистика сообщений"):
+    """Картинка за период: плитки с итогами и горизонтальные полосы. kind: msgs или words."""
     from PIL import ImageDraw
-    people, words = data["people"], data["words"]
+    by_words = kind == "words"
+    rows = data["words"] if by_words else data["people"]
     PAD, ROW, AV = 54, 104, 76
     head_h, tiles_h, sec_h = 244, 170, 84
-    H2 = (head_h + tiles_h + sec_h + ROW * len(people)
-          + ((sec_h + 20 + ROW * len(words)) if words else 0) + 70)
+    body_h = (len(rows) + 1) // 2 * 270 if by_words else ROW * len(rows)
+    H2 = head_h + tiles_h + sec_h + body_h + 70
     im = _gradient(W, H2, A_BG_TOP, A_BG_BOTTOM).convert("RGBA")
     d = ImageDraw.Draw(im)
 
     days = max(1, int((time.time() - data["since"]) // 86400) + 1)
-    t, f = _fit(d, "Вся статистика чата", W - 2 * PAD, 68, 38, True)
+    t, f = _fit(d, title, W - 2 * PAD, 68, 38, True)
     d.text((PAD, 62), t, font=f, fill=TEXT)
     t, f = _fit(d, _period(data["since"]), W - 2 * PAD, 32, 20)
     d.text((PAD, 146), t, font=f, fill=MUTED)
     d.text((PAD, 190), f"дней в сборе: {days}", font=_font(26), fill=MUTED)
 
-    tiles = [("сообщений", _num(data["total"])), ("участников", _num(data["participants"])),
-             ("в сутки", _num(round(data["total"] / days)))]
+    if by_words:
+        tiles = [("слов", _num(data["word_total"])), ("разных слов", _num(data["word_unique"])),
+                 ("слов в сутки", _num(round(data["word_total"] / days)))]
+    else:
+        tiles = [("сообщений", _num(data["total"])), ("участников", _num(data["participants"])),
+                 ("в сутки", _num(round(data["total"] / days)))]
     gap = 24
     tw = (W - 2 * PAD - gap * 2) / 3
     for i, (label, value) in enumerate(tiles):
@@ -716,20 +951,14 @@ def render_all(data, photos):
         d.rounded_rectangle((x0, by, x0 + w, by + 22), radius=11, fill=color)
 
     y = head_h + tiles_h
-    section(y, "Кто пишет")
+    section(y, "Топ слов и первая тройка по каждому" if by_words else "Кто пишет")
     y += sec_h
-    peak = people[0][2] or 1
-    for i, (uid, name, n) in enumerate(people):
-        share = f"{round(n * 100 / data['total'])}%"
-        row(y, i, uid, name, name, n, peak, share)
-        y += ROW
-    if words:
-        y += 20
-        section(y, "Топ слов и кто их чаще говорит")
-        y += sec_h
-        peak = words[0][3] or 1
-        for i, (w, uid, name, n) in enumerate(words):
-            row(y, i, uid, name, w, n, peak, "", who=True)
+    if by_words:
+        _word_blocks(im, d, data, photos, y + 10)
+    else:
+        for i, (uid, name, n) in enumerate(rows):
+            share = f"{round(n * 100 / data['total'])}%"
+            row(y, i, uid, name, name, n, rows[0][2] or 1, share)
             y += ROW
     return _to_png(im.convert("RGB"))
 
@@ -770,8 +999,9 @@ def render_messages(rows, total):
                 "sub": f"{round(c * 100 / total)}%" if total else ""} for u, n, c in rows]
 
 
-def render_words(rows):
-    return [{"uid": u, "name": n, "value": c, "label": w, "sub": n} for w, u, n, c in rows]
+def render_words(rows, leaders=None):
+    return [{"uid": u, "name": n, "value": c, "label": w, "sub": n,
+             "others": (leaders or {}).get(w, [])[:3]} for w, u, n, c in rows]
 
 
 # ───────────────────────── команды ─────────────────────────
@@ -785,10 +1015,74 @@ async def _with_avatars(client, ids):
     return await asyncio.get_running_loop().run_in_executor(None, _photos, ids)
 
 
+_busy = set()                   # чаты, где команда статистики уже выполняется
+_last_run = {}                  # (chat, команда) -> когда выполнялась
+
+
+def one_at_a_time(handler):
+    """Без очереди: пока в чате готовится статистика, новые команды пропускаются, повторы тоже."""
+    async def wrapper(event):
+        chat_id = event.chat_id
+        key = (chat_id, " ".join(re.sub(r"@\w+", "", event.raw_text.lower()).split()))
+        if chat_id in _busy or time.time() - _last_run.get(key, 0) < COMMAND_COOLDOWN:
+            return
+        lock = _backfill_locks.get(chat_id)
+        if chat_id not in _month_done and lock is not None and lock.locked():
+            return                  # месяц этого чата ещё читается при запуске
+        _busy.add(chat_id)
+        try:
+            await handler(event)
+        finally:
+            _busy.discard(chat_id)
+            _last_run[key] = time.time()
+    wrapper.__name__ = handler.__name__
+    return wrapper
+
+
 async def _send_png(event, png):
     bio = io.BytesIO(png)
     bio.name = "top.png"
-    await event.client.send_file(event.chat_id, bio, reply_to=event.id)
+    try:
+        await event.client.send_file(event.chat_id, bio, reply_to=event.id)
+    except Exception as error:
+        if type(error).__name__ != "ChatWriteForbiddenError":
+            raise
+        log.warning("Картинка не отправлена: в чате %s запрещено писать", event.chat_id)
+
+
+def start_chat_stats(client):
+    _track_sent(client)
+    """Вызывать из работающего main(): задача должна жить в том же цикле, что и бот."""
+    _state["startup"] = asyncio.get_running_loop().create_task(_startup(client, _state.get("down_from")))
+
+
+def _sent_db(sql, args):
+    conn = _connect()
+    try:
+        with conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS bot_sent (chat_id INTEGER, msg_id INTEGER, PRIMARY KEY (chat_id, msg_id))")
+            return conn.execute(sql, args).fetchone()
+    finally:
+        conn.close()
+
+
+def _is_bot_sent(chat_id, msg_id):
+    return _sent_db("SELECT 1 FROM bot_sent WHERE chat_id=? AND msg_id=?", (chat_id, msg_id)) is not None
+
+
+def _track_sent(client):
+    """Запоминает всё, что отправил сам бот, чтобы не считать это в статистике."""
+    def wrap(original):
+        async def send(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            for m in result if isinstance(result, list) else [result]:
+                if getattr(m, "id", None) and getattr(m, "chat_id", None):
+                    _sent_db("INSERT OR IGNORE INTO bot_sent VALUES (?, ?)", (m.chat_id, m.id))
+            return result
+        return send
+    for name in ("send_message", "send_human_message", "send_file"):
+        if getattr(client, name, None):
+            setattr(client, name, wrap(getattr(client, name)))
 
 
 def register_chat_stats(client):
@@ -797,7 +1091,11 @@ def register_chat_stats(client):
         down_from = _heartbeat_sync()
     except Exception:
         log.warning("Не прочитана отметка последней работы", exc_info=True)
-    client.loop.create_task(_startup(client, down_from))
+    try:
+        _month_done.update(_month_done_sync())
+    except Exception:
+        log.warning("Не прочитан список собранных чатов", exc_info=True)
+    _state["down_from"] = down_from     # сам сбор запускает start_chat_stats из main()
 
     @client.on(events.NewMessage())
     async def chat_stats_collect(event):
@@ -839,17 +1137,34 @@ def register_chat_stats(client):
         elif event.id <= upper:
             return                  # это сообщение уже посчитало дочитывание простоя
 
+        if getattr(event, "out", False):
+            await asyncio.sleep(5)
+            if _is_bot_sent(chat_id, event.id):
+                return
+
         h = _hour(time.time())
         _buf_msgs[(chat_id, uid, h)] += 1
         for w in tokenize(event.raw_text):
             _buf_words[(chat_id, uid, h, w)] += 1
+        if chat_id not in _month_done:
+            _live_msgs[(chat_id, uid, h)] += 1
+            for w in tokenize(event.raw_text):
+                _live_words[(chat_id, uid, h, w)] += 1
 
     async def _prepare(event):
+        if event.chat_id not in _month_done:
+            await event.client.send_human_message(
+                event.chat_id, "Собираю статистику за месяц, это может занять несколько минут.",
+                reply_to=event.id)
+            try:
+                await month_backfill(event.client, event.chat_id)
+            except Exception:
+                log.warning("Месяц чата %s не собрался", event.chat_id, exc_info=True)
         await flush()
-        await backfill(event.client, event.chat_id)
         return blocked_users.blocked_ids(event.chat_id)
 
     @client.on(events.NewMessage(pattern=r"^/стата(?:@\w+)?\s*$"))
+    @one_at_a_time
     async def chat_stats_messages(event):
         if not event.is_group:
             return
@@ -872,29 +1187,43 @@ def register_chat_stats(client):
         except Exception:
             log.warning("Ошибка /стата", exc_info=True)
 
-    @client.on(events.NewMessage(pattern=r"^/стата(?:@\w+)?\s+вся\s*$"))
-    async def chat_stats_all(event):
+    @client.on(events.NewMessage(pattern=r"^/(стата|слова)(?:@\w+)?\s+(неделя|месяц|вся)\s*$"))
+    @one_at_a_time
+    async def chat_stats_period(event):
         if not event.is_group:
             return
+        command, period = (g.lower() for g in event.pattern_match.groups())
+        kind = "words" if command == "слова" else "msgs"
         try:
             hidden = await _prepare(event)
             loop = asyncio.get_running_loop()
-            data = await loop.run_in_executor(None, _top_all_sync, event.chat_id, hidden)
-            if not data:
+            data = await loop.run_in_executor(
+                None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period))
+            rows = data and data["words" if kind == "words" else "people"]
+            if not rows:
                 await event.client.send_human_message(
-                    event.chat_id, "Пока нет данных для общей статистики.", reply_to=event.id)
+                    event.chat_id, "Пока нет данных за этот период.", reply_to=event.id)
                 return
-            ids = [u for u, _, _ in data["people"]] + [u for _, u, _, _ in data["words"]]
+            if kind == "words":
+                data["leaders"] = await loop.run_in_executor(
+                    None, _word_leaders_sync, event.chat_id, [r[0] for r in rows], hidden,
+                    PERIOD_HOURS.get(period))
+                ids = [u for top in data["leaders"].values() for u, _, _ in top]
+            else:
+                ids = [r[0] for r in rows]
             photos = await _with_avatars(event.client, ids)
-            png = await loop.run_in_executor(None, render_all, data, photos)
+            title = ("Слова " if kind == "words" else "Сообщения ") + \
+                {"неделя": "за неделю", "месяц": "за месяц", "вся": "за всё время"}[period]
+            png = await loop.run_in_executor(None, render_all, data, photos, kind, title)
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
         except Exception:
-            log.warning("Ошибка /стата вся", exc_info=True)
+            log.warning("Ошибка /%s %s", command, period, exc_info=True)
 
     @client.on(events.NewMessage(pattern=r"^/слова(?:@\w+)?\s*$"))
+    @one_at_a_time
     async def chat_stats_words(event):
         if not event.is_group:
             return
@@ -906,10 +1235,12 @@ def register_chat_stats(client):
                 await event.client.send_human_message(
                     event.chat_id, "Пока нет слов за последние 24 часа.", reply_to=event.id)
                 return
-            photos = await _with_avatars(event.client, [u for _, u, _, _ in rows])
+            leaders = await loop.run_in_executor(
+                None, _word_leaders_sync, event.chat_id, [r[0] for r in rows], hidden, WINDOW_HOURS)
+            photos = await _with_avatars(event.client, [u for top in leaders.values() for u, _, _ in top])
             png = await loop.run_in_executor(
                 None, render, "Топ слов", _window_period(),
-                render_words(rows), photos, "за 24 часа · на колонке тот, кто сказал слово чаще всех")
+                render_words(rows, leaders), photos, "за 24 часа · первая тройка по каждому слову")
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(

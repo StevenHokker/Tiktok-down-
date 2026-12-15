@@ -1041,6 +1041,12 @@ register_treat(client)
 register_marriage(client)
 register_fake_news(client)
 register_chat_stats(client)
+from fun_commands.amelius import register_amelius
+register_amelius(client)
+from fun_commands.chat_cards import register_chat_cards
+register_chat_cards(client)
+from fun_commands.weather import register_weather
+register_weather(client)
 
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
@@ -1136,6 +1142,10 @@ async def main():
     except Exception:
         log.warning("Автообновление страниц древа не запущено", exc_info=True)
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
+
+    # Статистика чата: сбор за месяц и дочитывание простоя.
+    from fun_commands.chat_stats import start_chat_stats
+    start_chat_stats(client)
 
     # Чистим права на команды, которых больше нет в коде.
     try:

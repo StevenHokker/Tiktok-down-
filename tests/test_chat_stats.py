@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _stubs  # noqa: F401,E402
+from tests import _stubs  # noqa: F401,E402
 
 from fun_commands import chat_stats  # noqa: E402
 
@@ -19,6 +19,11 @@ class ChatStatsTest(unittest.TestCase):
         chat_stats._buf_msgs.clear()
         chat_stats._buf_words.clear()
         chat_stats._dirty_names.clear()
+        chat_stats._month_done.clear()
+        chat_stats._live_msgs.clear()
+        chat_stats._live_words.clear()
+        chat_stats._first_live_id.clear()
+        chat_stats._catch_upper.clear()
 
     def test_tokenize(self):
         self.assertEqual(chat_stats.tokenize("/стата"), [])
@@ -99,8 +104,78 @@ class ChatStatsTest(unittest.TestCase):
         self.assertEqual(data["words"][0][1], 10)            # Вася сказал 10 раз, Маша 7
         self.assertIsNone(chat_stats._top_all_sync(99, set()))
         png = chat_stats.render_all(data, {})
+        data["leaders"] = chat_stats._word_leaders_sync(1, [w[0] for w in data["words"]], {13})
+        self.assertEqual([u for u, _, _ in data["leaders"]["привет"]], [10, 12])
+        self.assertTrue(chat_stats.render_all(data, {}, "words", "Слова").startswith(b"\x89PNG"))
         self.assertTrue(png.startswith(b"\x89PNG"))
         self.assertEqual(chat_stats._top_messages_sync(1, set())[1], 30)     # окно 24 ч не изменилось
+
+    def test_month_backfill(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as NS
+        now = time.time()
+        user = NS(first_name="Вася", last_name=None, username=None, bot=False)
+        # id 3 уже посчитан ботом раньше, id 4 посчитан вживую после запуска, id 0 старше месяца
+        history = [NS(id=i, date=datetime.fromtimestamp(now - ago, timezone.utc), sender_id=7,
+                      sender=user, raw_text="привет")
+                   for i, ago in ((4, 5), (3, 3600), (2, 10 * 86400), (1, 20 * 86400), (0, 40 * 86400))]
+
+        class FakeClient:
+            async def get_messages(self, chat, limit=1):
+                return [history[0]]
+
+            async def iter_messages(self, chat, limit=None, max_id=0):
+                for m in history:
+                    if not max_id or m.id < max_id:
+                        yield m
+
+        old = chat_stats._hour(now - 3600)
+        chat_stats._flush_sync({(1, 7, old): 1}, {(1, 7, old, "привет"): 1}, {}, False)
+        live = (1, 7, chat_stats._hour(now - 5))
+        chat_stats._buf_msgs[live] += 1
+        chat_stats._live_msgs[live] += 1
+        chat_stats._first_live_id[1] = 4
+        asyncio.run(chat_stats.month_backfill(FakeClient(), 1))
+        for hours, total in ((7 * 24, 2), (30 * 24, 4), (None, 4)):
+            self.assertEqual(chat_stats._top_all_sync(1, set(), hours)["total"], total, hours)
+        self.assertIn(1, chat_stats._month_done_sync())
+
+    def test_startup_runs_in_bot_loop(self):
+        seen = []
+
+        async def fake(client, down_from):
+            seen.append(down_from)
+
+        original, chat_stats._startup = chat_stats._startup, fake
+        chat_stats._state["down_from"] = 123
+        try:
+            async def main():
+                chat_stats.start_chat_stats(None)
+                await chat_stats._state["startup"]
+            asyncio.run(main())
+        finally:
+            chat_stats._startup = original
+        self.assertEqual(seen, [123])
+
+    def test_commands_do_not_queue(self):
+        from types import SimpleNamespace as NS
+        calls = []
+
+        async def handler(event):
+            calls.append(event.raw_text)
+            await asyncio.sleep(0.01)
+
+        run = chat_stats.one_at_a_time(handler)
+        chat_stats._busy.clear()
+        chat_stats._last_run.clear()
+
+        async def main():
+            event = NS(chat_id=1, raw_text="/стата месяц")
+            await asyncio.gather(*(run(event) for _ in range(20)))
+            await run(event)
+
+        asyncio.run(main())
+        self.assertEqual(len(calls), 1)
 
     def test_migration_keeps_recent(self):
         conn = sqlite3.connect(str(chat_stats.DB_FILE))
