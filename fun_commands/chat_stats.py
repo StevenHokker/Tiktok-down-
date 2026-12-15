@@ -39,7 +39,8 @@ FLUSH_EVERY = 30
 BACKFILL_LIMIT = None           # без лимита: стоп на первом сообщении старше нужного срока
 BACKFILL_PAUSE_EVERY = 500
 PROGRESS_EVERY = 1000
-COMMAND_COOLDOWN = 30           # секунд до повтора той же команды в чате
+COMMAND_COOLDOWN = 10           # секунд до повтора той же команды в чате
+WARN_EVERY = 5                  # не чаще одного предупреждения о паузе в чате за столько секунд
 MIN_WORD_LEN = 4
 ALL_WORDS_MAX_ROWS = 400000
 
@@ -1038,16 +1039,38 @@ _busy = set()                   # чаты, где команда статист
 _last_run = {}                  # (chat, команда) -> когда выполнялась
 
 
+_warned = {}                    # чат -> когда последний раз предупреждали о паузе
+
+
+async def _warn(event, text):
+    """Короткое предупреждение, почему команда пропущена. Не чаще раза в WARN_EVERY секунд на чат."""
+    now = time.time()
+    if now - _warned.get(event.chat_id, 0) < WARN_EVERY:
+        return
+    _warned[event.chat_id] = now
+    try:
+        await event.client.send_human_message(event.chat_id, text, reply_to=event.id)
+    except Exception:
+        log.info("Предупреждение о паузе не отправлено", exc_info=True)
+
+
 def one_at_a_time(handler):
-    """Без очереди: пока в чате готовится статистика, новые команды пропускаются, повторы тоже."""
+    """Без очереди: пока в чате готовится статистика, новые команды пропускаются, повторы тоже.
+    О пропуске бот предупреждает коротким сообщением."""
     async def wrapper(event):
         chat_id = event.chat_id
         key = (chat_id, " ".join(re.sub(r"@\w+", "", event.raw_text.lower()).split()))
-        if chat_id in _busy or time.time() - _last_run.get(key, 0) < COMMAND_COOLDOWN:
+        if chat_id in _busy:
+            await _warn(event, "Подожди, в этом чате ещё готовится предыдущая команда.")
+            return
+        left = COMMAND_COOLDOWN - (time.time() - _last_run.get(key, 0))
+        if left > 0:
+            await _warn(event, f"Не так быстро: эту команду можно повторить через {int(left) + 1} сек.")
             return
         lock = _backfill_locks.get(chat_id)
         if chat_id not in _month_done and lock is not None and lock.locked():
-            return                  # месяц этого чата ещё читается при запуске
+            await _warn(event, "Бот ещё собирает статистику за месяц, подожди немного.")
+            return
         _busy.add(chat_id)
         try:
             await handler(event)
