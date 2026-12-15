@@ -104,6 +104,7 @@ def _connect():
             chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, word TEXT NOT NULL,
             cnt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat_id, user_id, word))""")
         conn.execute("CREATE INDEX IF NOT EXISTS all_words_word ON all_words (chat_id, word)")
+        conn.execute("CREATE INDEX IF NOT EXISTS words_chat_hour ON words (chat_id, hour)")
         conn.execute("""CREATE TABLE IF NOT EXISTS all_since (
             chat_id INTEGER PRIMARY KEY, since INTEGER NOT NULL)""")
         if fresh:       # уже собранное за последние сутки не теряем: переносим в общие счётчики
@@ -965,7 +966,7 @@ def render_all(data, photos, kind="msgs", title="Статистика сообщ
 
 def _to_png(im):
     buf = io.BytesIO()
-    im.save(buf, "PNG", optimize=True)
+    im.save(buf, "PNG", compress_level=1)
     return buf.getvalue()
 
 
@@ -1006,13 +1007,31 @@ def render_words(rows, leaders=None):
 
 # ───────────────────────── команды ─────────────────────────
 
+_avatar_bg = {"task": None}      # фоновая докачка аватарок, чтобы не запускать две сразу
+
+
+def _avatars_in_background(client, ids):
+    """Недостающие аватарки докачиваются в фоне: команда их не ждёт, в следующий раз они уже в кеше."""
+    task = _avatar_bg["task"]
+    if task is not None and not task.done():
+        return
+    async def run():
+        try:
+            await avatars.refresh_users(client, ids, limit=len(ids))
+        except Exception:
+            log.info("Аватарки для топа не докачались", exc_info=True)
+    _avatar_bg["task"] = asyncio.get_running_loop().create_task(run())
+
+
 async def _with_avatars(client, ids):
+    """Аватарки только из кеша: ответ не ждёт скачивания. Чего нет, докачается в фоне."""
     ids = list(dict.fromkeys(ids))
-    try:
-        await asyncio.wait_for(avatars.refresh_users(client, ids, limit=len(ids)), timeout=min(90, 15 + 3 * len(ids)))
-    except Exception:
-        log.info("Аватарки для топа докачались не все", exc_info=True)
-    return await asyncio.get_running_loop().run_in_executor(None, _photos, ids)
+    loop = asyncio.get_running_loop()
+    photos = await loop.run_in_executor(None, _photos, ids)
+    missing = [u for u in ids if u not in photos]
+    if missing:
+        _avatars_in_background(client, missing)
+    return photos
 
 
 _busy = set()                   # чаты, где команда статистики уже выполняется
