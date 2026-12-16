@@ -2718,6 +2718,8 @@ def register_marriage(client):
                 caption = "🌳 " + graph["title"]
                 if graph.get("hidden"):
                     caption += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
+                from internals.phrases import random_phrase
+                caption += "\n\n" + random_phrase()
                 await event.client.send_file(
                     event.chat_id, bio, reply_to=event.id, caption=caption,
                     force_document=tree_needs_file(png),

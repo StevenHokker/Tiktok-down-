@@ -1089,8 +1089,10 @@ def one_at_a_time(handler):
 async def _send_png(event, png):
     bio = io.BytesIO(png)
     bio.name = "top.png"
+    from internals.phrases import random_phrase
     try:
-        await event.client.send_file(event.chat_id, bio, reply_to=event.id)
+        await event.client.send_file(
+            event.chat_id, bio, reply_to=event.id, caption=random_phrase())
     except Exception as error:
         if type(error).__name__ != "ChatWriteForbiddenError":
             raise
