@@ -43,6 +43,27 @@ class WeatherTest(unittest.TestCase):
                 w = weather.parse_weather(PLACE, forecast(code, is_day))
                 self.assertTrue(weather.render_weather(w).startswith(b"\x89PNG"), (code, is_day))
 
+    def test_poster_size_and_every_hero(self):
+        import io
+        from PIL import Image
+        for code in (0, 2, 3, 45, 63, 73, 95):
+            for is_day in (1, 0):
+                png = weather.render_weather(weather.parse_weather(PLACE, forecast(code, is_day)))
+                self.assertEqual(Image.open(io.BytesIO(png)).size, (1080, 1600), (code, is_day))
+
+    def test_odd_data_does_not_break_render(self):
+        place = dict(PLACE, name="Петропавловск-Камчатский-на-Очень-Длинном-Названии", admin1=\
+                     "Очень длинная область с очень длинным названием края")
+        data = forecast(95)
+        data["current"]["temperature_2m"] = data["current"]["apparent_temperature"] = None
+        data["daily"]["sunrise"] = data["daily"]["sunset"] = [None, None, None]     # полярный день или ночь
+        self.assertTrue(weather.render_weather(weather.parse_weather(place, data)).startswith(b"\x89PNG"))
+        data["daily"]["time"] = data["daily"]["time"][:1]                              # прогноз на один день
+        for key in ("weather_code", "temperature_2m_max", "temperature_2m_min", "sunrise", "sunset",
+                    "precipitation_probability_max"):
+            data["daily"][key] = data["daily"][key][:1]
+        self.assertTrue(weather.render_weather(weather.parse_weather(PLACE, data)).startswith(b"\x89PNG"))
+
     def test_fetch_and_cache(self):
         calls = []
 
