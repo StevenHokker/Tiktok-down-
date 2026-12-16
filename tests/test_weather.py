@@ -64,6 +64,16 @@ class WeatherTest(unittest.TestCase):
             data["daily"][key] = data["daily"][key][:1]
         self.assertTrue(weather.render_weather(weather.parse_weather(PLACE, data)).startswith(b"\x89PNG"))
 
+    def test_country_flag(self):
+        w = weather.parse_weather(dict(PLACE, country_code="ru"), forecast(0))
+        self.assertEqual(w["cc"], "RU")
+        self.assertEqual(weather.parse_weather(PLACE, forecast(0))["cc"], "")
+        for cc in list(weather.FLAGS) + ["XX", ""]:                  # каждый флаг и неизвестная страна рисуются
+            self.assertEqual(weather._flag_sprite(cc).mode, "RGBA", cc)
+        self.assertTrue(weather.render_weather(w).startswith(b"\x89PNG"))
+        self.assertTrue(weather.render_weather(weather.parse_weather(dict(PLACE, country_code="XX"), forecast(0)))
+                        .startswith(b"\x89PNG"))
+
     def test_fetch_and_cache(self):
         calls = []
 
