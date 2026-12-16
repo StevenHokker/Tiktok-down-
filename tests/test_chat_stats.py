@@ -175,7 +175,7 @@ class ChatStatsTest(unittest.TestCase):
             await run(event)
 
         asyncio.run(main())
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), chat_stats.STATS_PER_CHAT)
 
     def test_migration_keeps_recent(self):
         conn = sqlite3.connect(str(chat_stats.DB_FILE))

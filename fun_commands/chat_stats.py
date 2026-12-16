@@ -1035,7 +1035,8 @@ async def _with_avatars(client, ids):
     return photos
 
 
-_busy = set()                   # чаты, где команда статистики уже выполняется
+STATS_PER_CHAT = 2              # сколько таких команд одновременно в одном чате
+_busy = {}                      # чат -> сколько команд сейчас выполняется
 _last_run = {}                  # (chat, команда) -> когда выполнялась
 
 
@@ -1059,8 +1060,9 @@ def one_at_a_time(handler):
     О пропуске бот предупреждает коротким сообщением."""
     async def wrapper(event):
         chat_id = event.chat_id
-        key = (chat_id, " ".join(re.sub(r"@\w+", "", event.raw_text.lower()).split()))
-        if chat_id in _busy:
+        key = (chat_id, getattr(event, "sender_id", None),
+               " ".join(re.sub(r"@\w+", "", event.raw_text.lower()).split()))
+        if _busy.get(chat_id, 0) >= STATS_PER_CHAT:
             await _warn(event, "Подожди, в этом чате ещё готовится предыдущая команда.")
             return
         left = COMMAND_COOLDOWN - (time.time() - _last_run.get(key, 0))
@@ -1071,11 +1073,14 @@ def one_at_a_time(handler):
         if chat_id not in _month_done and lock is not None and lock.locked():
             await _warn(event, "Бот ещё собирает статистику за месяц, подожди немного.")
             return
-        _busy.add(chat_id)
+        _busy[chat_id] = _busy.get(chat_id, 0) + 1
         try:
             await handler(event)
         finally:
-            _busy.discard(chat_id)
+            if _busy.get(chat_id, 0) <= 1:
+                _busy.pop(chat_id, None)
+            else:
+                _busy[chat_id] -= 1
             _last_run[key] = time.time()
     wrapper.__name__ = handler.__name__
     return wrapper

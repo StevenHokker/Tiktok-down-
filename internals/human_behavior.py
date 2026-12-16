@@ -249,21 +249,21 @@ def install_human_behavior(client):
             await pace(key)
             await maybe_read(entity, key, kwargs)
             await asyncio.sleep(FIXED_DELAY)
+        cm = None
+        try:                                   # индикатор не получился — шлём без него
+            cm = client.action(entity, action_kind(file))
+            await cm.__aenter__()
+        except Exception:
             cm = None
-            try:                                   # индикатор не получился — шлём без него
-                cm = client.action(entity, action_kind(file))
-                await cm.__aenter__()
-            except Exception:
-                cm = None
-            try:
-                return await original_send_file(*args, **kwargs)
-            finally:
-                if cm is not None:
-                    try:
-                        await cm.__aexit__(None, None, None)
-                    except Exception:
-                        pass
-                mark_sent(key)
+        try:
+            return await original_send_file(*args, **kwargs)
+        finally:
+            if cm is not None:
+                try:
+                    await cm.__aexit__(None, None, None)
+                except Exception:
+                    pass
+            mark_sent(key)
 
     client.send_human_message = human_send_message
     client.send_message = human_send_message

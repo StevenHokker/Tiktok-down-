@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.error
 
 from administration.bot_logging import get_logger
+from internals import chat_limits
 
 log = get_logger("tiktok")
 
@@ -132,12 +133,12 @@ def install_tiktok_handler(client, download_video, download_photos):
             filepath = None
 
             try:
-                if DOWNLOAD_SEMAPHORE.locked():
+                if chat_limits.busy("tiktok", event.chat_id):
                     queue_status = await event.respond(
                         "⏳ В очереди на скачивание..."
                     )
 
-                async with DOWNLOAD_SEMAPHORE:
+                async with chat_limits.slot("tiktok", event.chat_id):
                     if queue_status:
                         try:
                             await queue_status.delete()

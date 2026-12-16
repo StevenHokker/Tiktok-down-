@@ -26,6 +26,7 @@ from telethon import events, errors
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 from administration.bot_logging import get_logger
 from internals.download_naming import YOUTUBE_TMP_PREFIX
+from internals import chat_limits
 
 log = get_logger("youtube")
 
@@ -691,9 +692,9 @@ def install_youtube_handler(client, download_youtube=download_youtube):
             )
 
             async def run_download():
-                ui.queued = YOUTUBE_SEMAPHORE.locked()
+                ui.queued = chat_limits.busy("youtube", event.chat_id)
                 ui.dirty = True
-                async with YOUTUBE_SEMAPHORE:
+                async with chat_limits.slot("youtube", event.chat_id):
                     ui.queued = False
                     ui.dirty = True
                     ui.started = time.monotonic()
