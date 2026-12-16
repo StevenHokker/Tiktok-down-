@@ -352,6 +352,75 @@ async def _targets_blocked(event, text, command):
     return False
 
 
+async def _antispam_stops(event, text, command, loggable):
+    """Учитывает команду в антиспаме. True: команду выполнять не надо."""
+    spam = antispam.check(
+        event.chat_id, getattr(event, "sender_id", None),
+        getattr(event, "id", None),
+    )
+    if spam == antispam.WARN:
+        if loggable:
+            await log_command(event, text, command, status="denied")
+        try:
+            sender = await event.get_sender()
+            name = (
+                getattr(sender, "first_name", None)
+                or getattr(sender, "username", None)
+                or "Участник"
+            )
+            # PATCH_ANTISPAM_V2
+            antispam.remember_name(event.chat_id, event.sender_id, name)
+            strikes = antispam.strikes(event.chat_id, event.sender_id)
+            pause = antispam.format_duration(
+                antispam.block_seconds(event.chat_id, event.sender_id)
+            )
+            log.warning(
+                "Антиспам: %s (id %s) в паузе %s, нарушение №%s, чат %s",
+                name, event.sender_id, pause, strikes, event.chat_id,
+            )
+            if antispam.is_final_step(event.chat_id, event.sender_id):
+                try:
+                    chat_entity = await event.get_chat()
+                    chat_name = getattr(chat_entity, "title", None) or event.chat_id
+                    await client.send_message(
+                        "me",
+                        f"🛡 Антиспам: {name} (id {event.sender_id}) снова "
+                        f"спамит командами в «{chat_name}». "
+                        f"Нарушение №{strikes}, пауза {pause}.\n"
+                        f"Снять паузу: /antispam free {event.sender_id}",
+                        parse_mode=None,
+                    )
+                except Exception:
+                    log.warning("Не удалось уведомить владельца об антиспаме", exc_info=True)
+            await client.send_message(
+                event.chat_id,
+                antispam.warning_text(
+                    name, event.chat_id, event.sender_id,
+                ),
+                reply_to=event.id,
+                parse_mode=None,
+            )
+        except Exception:
+            log.warning("Не удалось отправить предупреждение об антиспаме", exc_info=True)
+        return True
+    if spam == antispam.BLOCKED:
+        return True
+    if spam == antispam.BUSY:
+        if antispam.busy_notice(event.chat_id):
+            log.warning("Антиспам: общий лимит чата %s, команды игнорируются", event.chat_id)
+            try:
+                await client.send_message(
+                    event.chat_id,
+                    antispam.busy_text(),
+                    reply_to=event.id,
+                    parse_mode=None,
+                )
+            except Exception:
+                log.warning("Не удалось отправить уведомление о перегрузке", exc_info=True)
+        return True
+    return False
+
+
 async def _whitelist_dispatch(callback, event):
     callback_name = getattr(callback, "__name__", "")
 
@@ -418,69 +487,7 @@ async def _whitelist_dispatch(callback, event):
     if not owner and (
         command in KNOWN_COMMANDS or (event.is_group and text in {"+", "-"})
     ):
-        spam = antispam.check(
-            event.chat_id, getattr(event, "sender_id", None),
-            getattr(event, "id", None),
-        )
-        if spam == antispam.WARN:
-            if loggable:
-                await log_command(event, text, command, status="denied")
-            try:
-                sender = await event.get_sender()
-                name = (
-                    getattr(sender, "first_name", None)
-                    or getattr(sender, "username", None)
-                    or "Участник"
-                )
-                # PATCH_ANTISPAM_V2
-                antispam.remember_name(event.chat_id, event.sender_id, name)
-                strikes = antispam.strikes(event.chat_id, event.sender_id)
-                pause = antispam.format_duration(
-                    antispam.block_seconds(event.chat_id, event.sender_id)
-                )
-                log.warning(
-                    "Антиспам: %s (id %s) в паузе %s, нарушение №%s, чат %s",
-                    name, event.sender_id, pause, strikes, event.chat_id,
-                )
-                if antispam.is_final_step(event.chat_id, event.sender_id):
-                    try:
-                        chat_entity = await event.get_chat()
-                        chat_name = getattr(chat_entity, "title", None) or event.chat_id
-                        await client.send_message(
-                            "me",
-                            f"🛡 Антиспам: {name} (id {event.sender_id}) снова "
-                            f"спамит командами в «{chat_name}». "
-                            f"Нарушение №{strikes}, пауза {pause}.\n"
-                            f"Снять паузу: /antispam free {event.sender_id}",
-                            parse_mode=None,
-                        )
-                    except Exception:
-                        log.warning("Не удалось уведомить владельца об антиспаме", exc_info=True)
-                await client.send_message(
-                    event.chat_id,
-                    antispam.warning_text(
-                        name, event.chat_id, event.sender_id,
-                    ),
-                    reply_to=event.id,
-                    parse_mode=None,
-                )
-            except Exception:
-                log.warning("Не удалось отправить предупреждение об антиспаме", exc_info=True)
-            return
-        if spam == antispam.BLOCKED:
-            return
-        if spam == antispam.BUSY:
-            if antispam.busy_notice(event.chat_id):
-                log.warning("Антиспам: общий лимит чата %s, команды игнорируются", event.chat_id)
-                try:
-                    await client.send_message(
-                        event.chat_id,
-                        antispam.busy_text(),
-                        reply_to=event.id,
-                        parse_mode=None,
-                    )
-                except Exception:
-                    log.warning("Не удалось отправить уведомление о перегрузке", exc_info=True)
+        if await _antispam_stops(event, text, command, loggable):
             return
 
     # Репутационное голосование не вызывает заглушки.
@@ -1001,6 +1008,10 @@ async def owner_guard(event):
             return
         if user_is_blocked(event.chat_id, getattr(event, "sender_id", None)):
             return
+    # Отказы тоже под антиспамом, иначе ими можно спамить бесконечно.
+    command = (event.raw_text or "").split()[0].split("@")[0].lower()
+    if await _antispam_stops(event, event.raw_text.strip(), command, False):
+        return
     try:
         await send_denial(event, randomizer_choice, client=client)
     except Exception:

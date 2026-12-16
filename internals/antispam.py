@@ -21,6 +21,10 @@ DB_FILE = Path(__file__).resolve().parent.parent / "command_rights.db"
 MAX_COMMANDS = 5
 WINDOW_SECONDS = 10
 BLOCK_STEPS = (60, 300, 900)
+# Ровный спам (команда раз в 2-3 сек) не превышает короткий лимит, поэтому
+# есть второй: не больше LONG_FACTOR коротких лимитов за LONG_WINDOW секунд.
+LONG_WINDOW = 60
+LONG_FACTOR = 2
 FORGIVE_AFTER = 1800
 CHAT_MAX = 20          # команд на весь чат
 CHAT_WINDOW = 30       # за столько секунд (0 команд = лимит выключен)
@@ -209,10 +213,14 @@ def _evaluate(chat_id, key, now):
         _blocked.pop(key, None)
         _hits.pop(key, None)
     hits = _hits.setdefault(key, deque())
-    while hits and now - hits[0] > cfg["window"]:
+    window = cfg["window"]
+    while hits and now - hits[0] > max(window, LONG_WINDOW):
         hits.popleft()
     hits.append(now)
-    if len(hits) <= cfg["max"]:
+    burst = sum(1 for t in hits if now - t <= window)
+    steady = sum(1 for t in hits if now - t <= LONG_WINDOW)
+    if burst <= cfg["max"] and (
+            window >= LONG_WINDOW or steady <= cfg["max"] * LONG_FACTOR):
         return OK
     count, last = _strikes.get(key, (0, now))
     count = 1 if now - last > FORGIVE_AFTER else count + 1
@@ -335,7 +343,7 @@ def cleanup(now=None):
             _names.pop(key, None)
 
     for key, hits in list(_hits.items()):
-        window = get(key[0])["window"]
+        window = max(get(key[0])["window"], LONG_WINDOW)
         while hits and now - hits[0] > window:
             hits.popleft()
         if not hits and key not in _blocked:
@@ -400,9 +408,14 @@ def status(chat_id):
         f"Общий лимит чата: {c['chat_max']} команд за {c['chat_window']} сек"
         if c["chat_max"] else "Общий лимит чата: выключен"
     )
+    long_line = (
+        f"И не больше {c['max'] * LONG_FACTOR} команд за {LONG_WINDOW} сек\n"
+        if c["window"] < LONG_WINDOW else ""
+    )
     return (
         f"🛡 Антиспам в этом чате: {'включён' if c['enabled'] else 'выключен'}\n"
         f"Лимит: {c['max']} команд за {c['window']} сек\n"
+        f"{long_line}"
         f"{chat_line}\n"
         f"Паузы: {steps}\n\n{USAGE}"
     )

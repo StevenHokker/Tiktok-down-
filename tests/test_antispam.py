@@ -47,7 +47,7 @@ class AntispamTests(unittest.TestCase):
 
     def test_slow_user_never_blocked(self):
         for i in range(30):
-            self.assertEqual(a.check(1, 5, i, now=i * 3.0), a.OK)
+            self.assertEqual(a.check(1, 5, i, now=i * 7.0), a.OK)
 
     def test_format(self):
         self.assertEqual(a.format_duration(60), "1 мин")
