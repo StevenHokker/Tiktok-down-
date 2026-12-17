@@ -36,6 +36,7 @@ MONTH_HOURS = PERIOD_HOURS["месяц"]
 KEEP_HOURS = MONTH_HOURS + 24
 RECENT_HOURS = 48               # окно, где дочитанное сверяется с уже посчитанным
 TOP_N = 10
+HEAT_N = 20                    # плиток в тепловой карте «/слова неделя|месяц|вся»
 PER_ROW = 5                    # колонок в одном ряду вертикальной картинки
 FLUSH_EVERY = 30
 BACKFILL_LIMIT = None           # без лимита: стоп на первом сообщении старше нужного срока
@@ -641,8 +642,8 @@ def _word_leaders_sync(chat_id, words, hidden, hours=None):
         conn.close()
 
 
-def _word_totals(rows):
-    """Из пар (слово, сколько раз) за один проход: всего слов, разных слов и топ TOP_N (чаще, затем по алфавиту)."""
+def _word_totals(rows, top=TOP_N):
+    """Из пар (слово, сколько раз) за один проход: всего слов, разных слов и топ `top` (чаще, затем по алфавиту)."""
     stats = [0, 0]
 
     def feed():
@@ -650,11 +651,11 @@ def _word_totals(rows):
             stats[0] += c
             stats[1] += 1
             yield -c, w
-    top = heapq.nsmallest(TOP_N, feed())
+    top = heapq.nsmallest(top, feed())
     return stats[0], stats[1], [(w, -c) for c, w in top]
 
 
-def _top_all_sync(chat_id, hidden, hours=None, with_words=True):
+def _top_all_sync(chat_id, hidden, hours=None, with_words=True, top=TOP_N):
     """Сводка за всё время (hours=None) или за последние hours часов: люди, слова, итоги.
     with_words=False для «/стата»: слова ей не нужны, а считать их дороже всего остального."""
     hid = tuple(hidden)
@@ -684,16 +685,16 @@ def _top_all_sync(chat_id, hidden, hours=None, with_words=True):
             since = max(since, start * 3600)
         word_total, word_unique, words, leaders = 0, 0, [], {}
         if with_words:
-            word_total, word_unique, top = _word_totals(conn.execute(
-                f"SELECT word, SUM(cnt) FROM {words_table} WHERE chat_id=?{cond} GROUP BY word", args))
-            leaders = _leaders(conn, chat_id, [w for w, _ in top], hid, hours)
-            for w, c in top:
+            word_total, word_unique, ranked = _word_totals(conn.execute(
+                f"SELECT word, SUM(cnt) FROM {words_table} WHERE chat_id=?{cond} GROUP BY word", args), top)
+            leaders = _leaders(conn, chat_id, [w for w, _ in ranked], hid, hours)
+            for w, c in ranked:
                 first = leaders[w][0] if leaders[w] else (0, "Пользователь", 0)
                 words.append((w, first[0], first[1], c))
         return {
             "total": total, "participants": len(people), "since": since,
             "word_total": word_total, "word_unique": word_unique,
-            "people": [(u, names.get(u, "Пользователь"), n) for u, n in people[:TOP_N]],
+            "people": [(u, names.get(u, "Пользователь"), n) for u, n in people[:top]],
             "words": words, "leaders": leaders,
         }
     finally:
@@ -1317,7 +1318,7 @@ def register_chat_stats(client):
             hidden = await _prepare(event)
             loop = asyncio.get_running_loop()
             data = await loop.run_in_executor(
-                None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period), kind == "words")
+                None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period), kind == "words", HEAT_N if kind == "words" else TOP_N)
             rows = data and data["words" if kind == "words" else "people"]
             if not rows:
                 await event.client.send_human_message(
@@ -1330,7 +1331,17 @@ def register_chat_stats(client):
             photos = await _with_avatars(event.client, ids)
             title = ("Слова " if kind == "words" else "Сообщения ") + \
                 {"неделя": "за неделю", "месяц": "за месяц", "вся": "за всё время"}[period]
-            png = await loop.run_in_executor(None, render_all, data, photos, kind, title)
+            png = None
+            if kind == "words":                 # слова рисуются тепловой картой, сообщения прежними полосами
+                try:
+                    from fun_commands import heatmap
+                    png = await loop.run_in_executor(None, heatmap.render_heat, data, photos, kind, period)
+                except ImportError:
+                    raise
+                except Exception:
+                    log.warning("Тепловая карта не нарисовалась, шлю обычную картинку", exc_info=True)
+            if png is None:
+                png = await loop.run_in_executor(None, render_all, data, photos, kind, title)
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
