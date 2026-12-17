@@ -5,6 +5,7 @@
 """
 
 import base64
+import functools
 import hashlib
 import json
 import re
@@ -13,15 +14,24 @@ MUSIC_FILE = "santa_claus.mp3"
 SLEIGH_FILE = "sleigh.mp3"      # звук по нажатию на сани
 
 
-def _url(assets, name, base=None):
-    """Адрес звука: ссылка для хостинга или data: для файла. Нет файла — пусто."""
-    try:
-        data = (assets / name).read_bytes()
-    except OSError:
-        return ""
+@functools.lru_cache(maxsize=6)
+def _encode(path, mtime, size, base):
+    data = open(path, "rb").read()
+    name = path.rsplit("/", 1)[-1]
     if base:
         return "%s/assets/%s?v=%s" % (str(base).rstrip("/"), name, hashlib.md5(data).hexdigest()[:8])
     return "data:audio/mpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def _url(assets, name, base=None):
+    """Адрес звука: ссылка для хостинга или data: для файла. Нет файла — пусто.
+    Результат кешируется по mtime/размеру файла: страница собирается заново для каждого чата."""
+    try:
+        path = assets / name
+        st = path.stat()
+        return _encode(str(path).replace("\\", "/"), st.st_mtime_ns, st.st_size, base)
+    except OSError:
+        return ""
 
 
 def version():
@@ -81,10 +91,7 @@ html body .flt button.active[data-f="b"]{color:#b6f5c4}
 html body .row.fam:has(.chip.kb)>b{color:#b6f5c4}
 html body .row.fam:has(.chip.kn)>b{color:#fff}
 #wrap .xg{pointer-events:none}
-#wrap .xb{animation:xtw 4.5s steps(1,end) infinite}
-#wrap .xb1{animation-delay:-1.5s}
-#wrap .xb2{animation-delay:-3s}
-@keyframes xtw{0%{fill-opacity:1}50%{fill-opacity:.55}}
+#wrap .xb.xd{fill-opacity:.55}
 #wrap .live .p{animation:xin .9s cubic-bezier(.2,1.4,.4,1) backwards}
 @keyframes xin{from{opacity:0;transform:translateY(-22px)}}
 html body .info.open{animation:xpop .45s ease-out}
@@ -102,8 +109,9 @@ html body :is(.brand,.tools,.search){animation:xdown .7s ease-out backwards}
 body.xclk #wrap .fl{animation-play-state:paused}
 #wrap .shn.xoff{display:none}
 body.still .xf,body.still .xp,body.still #xsl{display:none}
-body.still #wrap .xb,body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
-@media(prefers-reduced-motion:reduce){.xf,.xp,#xsl{display:none}html body *,#wrap .xb,#wrap .live .p{animation:none!important}}
+body.still #wrap .live .p,body.still .info.open,body.still :is(.brand,.tools,.search){animation:none}
+body.still #wrap .xb.xd{fill-opacity:1}
+@media(prefers-reduced-motion:reduce){.xf,.xp,#xsl{display:none}html body *,#wrap .live .p{animation:none!important}#wrap .xb.xd{fill-opacity:1}}
 """
 
 # олень рисуется один раз и повторяется
@@ -193,28 +201,66 @@ def _props(count=12):
     return "".join(out)
 
 
-# блики и «сок» вне экрана не рисуются: IntersectionObserver ставит им класс xoff, пока они за краем
+# Гирлянды мигают ступеньками (лампочка либо ярче, либо тусклее) раз в 2,25 с: три группы с разным сдвигом.
+# Раньше это была CSS-анимация fill-opacity с бесконечным повтором: такую браузер считает на главном потоке
+# и ради неё гонит кадры 60 раз в секунду, пересчитывая стили сотен лампочек, даже когда на экране ничего не
+# меняется. Теперь класс xd переключает таймер раз в 0,75 с (все смены попадают на кратные 0,75 с): вид тот же,
+# страница в покое спит. На паузе, в фоне и в режиме «✦» таймер ничего не делает.
+_BLINK_JS = (
+    "var bl=d.querySelectorAll('#wrap .xb'),B0=performance.now(),"
+    "bk=function(){if(d.hidden||b.classList.contains('still'))return;var s=(performance.now()-B0)/1e3;"
+    "for(var i=0;i<bl.length;i++){var c=bl[i].classList;"
+    "c.toggle('xd',(s+(c.contains('xb1')?1.5:c.contains('xb2')?3:0))%4.5>=2.25)}};"
+    "if(bl.length){bk();setInterval(bk,750)}"
+)
+
+# Блики вне экрана не рисуются: IntersectionObserver ставит им класс xoff, пока они за краем. «Сок» по веткам
+# (.fl) уже наблюдает основной скрипт страницы (buildFx), второй наблюдатель за ним только удваивал работу.
 _VIS_JS = (
     "var d=document,b=d.body,io=window.IntersectionObserver&&new IntersectionObserver(function(l){"
     "l.forEach(function(e){e.target.classList.toggle('xoff',!e.isIntersecting)})},{rootMargin:'60px'}),"
-    "ob=function(n){if(!io||n.nodeType!==1)return;if(n.matches('.fl,.shn'))io.observe(n);"
-    "n.querySelectorAll('.fl,.shn').forEach(function(x){io.observe(x)})},w=d.getElementById('wrap');"
+    "ob=function(n){if(!io||n.nodeType!==1)return;if(n.matches('.shn'))io.observe(n);"
+    "n.querySelectorAll('.shn').forEach(function(x){io.observe(x)})},w=d.getElementById('wrap');"
     "if(io&&w){ob(w);new MutationObserver(function(m){m.forEach(function(r){r.addedNodes.forEach(ob)})})"
     ".observe(w,{childList:true,subtree:true})}"
 )
 
-# «Сок» по веткам и блики на карточках двигает один общий таймер (30 кадров/с) вместо сотни анимаций,
-# которые браузер пересчитывает на каждом кадре. Скорость и фазы те же, вид прежний: оба эффекта медленные.
+# «Сок» по веткам и блики на карточках двигает один общий счётчик вместо сотни анимаций, которые браузер
+# пересчитывает на каждом кадре. Скорость и фазы те же, вид прежний: оба эффекта медленные.
+# Счётчик не крутится вхолостую: следующий шаг ставится таймером, а сам шаг выполняется в кадре отрисовки
+# (requestAnimationFrame), поэтому обновление и отрисовка делят один кадр и между шагами страница спит.
+# Частота подстраивается под телефон: цена кадра шага замеряется (MessageChannel срабатывает после отрисовки),
+# и пауза выбирается так, чтобы декор занимал не больше ~40% времени: на быстром устройстве это 30 кадров/с,
+# на слабом реже, но страница остаётся отзывчивой. Пока палец на экране (жест), шаги ещё реже.
+# Не обновляется то, что стоит на месте: «сок» до своей задержки и в паузе после прохода, блики, пока полоса
+# не на карточках. Список анимаций кешируется: getAnimations перечисляет все анимации страницы и сбрасывает стили.
 _CLOCK_JS = (
     "var cv=w&&w.querySelector('svg');"
-    "if(cv&&cv.getAnimations&&cv.setCurrentTime&&cv.getCurrentTime){var T0=0,S0=0,ci=0,"
-    "ck=function(){if(d.hidden||b.classList.contains('still'))return;var t=performance.now()-T0;"
-    "try{if(!cv.animationsPaused())cv.pauseAnimations();cv.setCurrentTime(S0+t/1000)}catch(x){}"
-    "cv.getAnimations({subtree:true}).forEach(function(a){if(a.animationName!=='sap')return;"
-    "var e=a.effect&&a.effect.target;if(e&&!e.classList.contains('xoff'))a.currentTime=t})},"
+    "if(cv&&cv.getAnimations&&cv.setCurrentTime&&cv.getCurrentTime&&window.requestAnimationFrame&&window.MessageChannel){"
+    "var T0=0,S0=0,ci=0,rq=0,tm=0,L=null,lc='',lt=0,ls=-9e3,cs=0,fp=0,mc=new MessageChannel(),"
+    "G=[].map.call(cv.querySelectorAll('linearGradient[id^=\"shn\"] animateTransform'),function(a){"
+    "return[parseFloat(a.getAttribute('begin'))||0,parseFloat(a.getAttribute('dur'))||0]}).filter(function(g){return g[1]>0}),"
+    "vis=function(S){return!G.length||G.some(function(g){if(S<g[0])return 0;var p=(S-g[0])%g[1]/g[1];return p>.06&&p<.43})},"
+    "sap=function(now){if(L&&lc===b.className&&now-lt<4e3)return L;"
+    "L=cv.getAnimations({subtree:true}).filter(function(a){return a.animationName==='sap'&&a.effect}).map(function(a){"
+    "var c=a.effect.getComputedTiming();return{a:a,e:a.effect.target,dl:c.delay,du:c.duration,r:-1}});lc=b.className;lt=now;return L},"
+    "off=function(){return d.hidden||b.classList.contains('still')},"
+    "nx=function(w){tm=setTimeout(function(){tm=0;rq=requestAnimationFrame(tk)},w)},"
+    "tk=function(now){rq=0;if(off())return;var p0=performance.now(),t=now-T0,S=S0+t/1000;"
+    "if(vis(S)||p0-ls>1e3){ls=p0;try{if(!cv.animationsPaused())cv.pauseAnimations();cv.setCurrentTime(S)}catch(x){}}"
+    "sap(now).forEach(function(o){if(!o.du||o.e.classList.contains('xoff'))return;"
+    "var z=t<o.dl?1:(t-o.dl)%o.du/o.du>=.6?2:0;if(z&&o.r===z)return;o.r=z;o.a.currentTime=t});"
+    "mc.port2.postMessage(p0)},"
+    "st=function(){if(ci&&!rq&&!tm&&!off())nx(0)},"
     "go=function(){if(ci||!cv.classList.contains('live'))return;ci=1;T0=performance.now();S0=cv.getCurrentTime();"
-    "b.classList.add('xclk');try{cv.pauseAnimations()}catch(x){}setInterval(ck,33)};"
-    "new MutationObserver(go).observe(cv,{attributes:true,attributeFilter:['class']});go()}"
+    "b.classList.add('xclk');try{cv.pauseAnimations()}catch(x){}st()};"
+    "mc.port1.onmessage=function(e){var c=performance.now()-e.data;cs=cs?cs*.7+c*.3:c;"
+    "if(!off())nx(Math.max(0,Math.max(fp?90:0,Math.min(250,Math.max(33,cs/.4)))-c))};"
+    "new MutationObserver(go).observe(cv,{attributes:true,attributeFilter:['class']});"
+    "new MutationObserver(st).observe(b,{attributes:true,attributeFilter:['class']});"
+    "d.addEventListener('visibilitychange',st);"
+    "d.addEventListener('pointerdown',function(){fp=1},{capture:true,passive:true});"
+    "['pointerup','pointercancel'].forEach(function(n){d.addEventListener(n,function(){fp=0},{capture:true,passive:true})});go()}"
 )
 
 
@@ -326,7 +372,7 @@ def _script(url=""):
     if url:
         snd = ("var a;function snd(){try{if(!a)a=new Audio(%s);a.currentTime=0;var q=a.play();"
                "if(q&&q.catch)q.catch(function(){})}catch(x){}}" % json.dumps(url))
-    return "<script>(function(){%s%s%s%s})();</script>\n" % (_VIS_JS, _CLOCK_JS, snd, _FUN_JS)
+    return "<script>(function(){%s%s%s%s%s})();</script>\n" % (_VIS_JS, _BLINK_JS, _CLOCK_JS, snd, _FUN_JS)
 
 
 # пояснения в справке: цвета подписей родства названы по-новому

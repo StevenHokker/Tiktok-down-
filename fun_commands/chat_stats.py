@@ -11,9 +11,11 @@
 """
 import asyncio
 import base64
+import heapq
 import io
 import re
 import sqlite3
+import threading
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -75,12 +77,31 @@ _live_msgs = Counter()         # посчитанное вживую, пока �
 _live_words = Counter()
 _db_locks = {}                 # loop -> замок записи
 _state = {"task": None, "last_prune": 0, "me": None}
+_schema_ready = set()          # базы, где таблицы уже проверены в этом процессе
+_schema_lock = threading.Lock()
+_sent_recent = {}              # (чат, id) -> когда бот отправил: последние минуты, ещё до записи в базу
+_sent_unsaved = []             # (чат, id, время), которые ждут записи в базу вместе с очередным сбросом
+SENT_GRACE = 120               # сколько секунд держим отправленное в памяти, пока оно уже и в базе
 
 
 def _connect():
-    DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_FILE), timeout=10)
-    conn.execute("PRAGMA busy_timeout=10000")
+    """Подключение к базе. Таблицы и индексы проверяются один раз на процесс, дальше это лёгкий connect."""
+    key = str(DB_FILE)
+    if key in _schema_ready:
+        return sqlite3.connect(key, timeout=10)
+    with _schema_lock:
+        DB_FILE.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(key, timeout=10)
+        try:
+            _init_schema(conn)
+        except BaseException:
+            conn.close()
+            raise
+        _schema_ready.add(key)
+        return conn
+
+
+def _init_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS msgs (
         chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, hour INTEGER NOT NULL,
         cnt INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat_id, user_id, hour))""")
@@ -113,7 +134,13 @@ def _connect():
             conn.execute("INSERT INTO all_words SELECT chat_id, user_id, word, SUM(cnt) FROM words "
                          "GROUP BY chat_id, user_id, word")
             conn.execute("INSERT INTO all_since SELECT chat_id, MIN(hour) FROM msgs GROUP BY chat_id")
-    return conn
+        # Что бот отправил сам (его сообщения в статистику не идут). ts нужен, чтобы старое удалять:
+        # раньше таблица росла бесконечно. У уже накопленных записей время ставим «сейчас».
+        conn.execute("""CREATE TABLE IF NOT EXISTS bot_sent (
+            chat_id INTEGER, msg_id INTEGER, ts INTEGER, PRIMARY KEY (chat_id, msg_id))""")
+        if "ts" not in {r[1] for r in conn.execute("PRAGMA table_info(bot_sent)")}:
+            conn.execute("ALTER TABLE bot_sent ADD COLUMN ts INTEGER")
+            conn.execute("UPDATE bot_sent SET ts=?", (int(time.time()),))
 
 
 def _hour(ts):
@@ -175,11 +202,13 @@ def _write(conn, msgs, words, names):
         "ON CONFLICT(chat_id) DO UPDATE SET since=MIN(since, excluded.since)", list(first.items()))
 
 
-def _flush_sync(msgs, words, names, prune, heartbeat=None):
+def _flush_sync(msgs, words, names, prune, heartbeat=None, sent=()):
     conn = _connect()
     try:
         with conn:
             _write(conn, msgs, words, names)
+            if sent:
+                conn.executemany("INSERT OR IGNORE INTO bot_sent (chat_id, msg_id, ts) VALUES (?, ?, ?)", sent)
             if heartbeat:
                 # всё, что пришло до этой отметки, уже в базе; после неё начинается «дыра» при простое
                 conn.execute("INSERT INTO kv (k, v) VALUES ('alive', ?) "
@@ -188,6 +217,7 @@ def _flush_sync(msgs, words, names, prune, heartbeat=None):
                 cutoff = _hour(time.time()) - KEEP_HOURS
                 conn.execute("DELETE FROM msgs WHERE hour < ?", (cutoff,))
                 conn.execute("DELETE FROM words WHERE hour < ?", (cutoff,))
+                conn.execute("DELETE FROM bot_sent WHERE ts < ?", (cutoff * 3600,))
                 # таблица слов за всё время не должна раздуваться: при переполнении убираем разовые слова
                 if conn.execute("SELECT COUNT(*) FROM all_words").fetchone()[0] > ALL_WORDS_MAX_ROWS:
                     conn.execute("DELETE FROM all_words WHERE cnt <= 1")
@@ -210,18 +240,23 @@ async def _flush_unlocked():
     beat = time.time()
     msgs, words, names = _buf_msgs, _buf_words, _dirty_names
     _buf_msgs, _buf_words, _dirty_names = Counter(), Counter(), {}
+    sent = _sent_unsaved[:]
+    del _sent_unsaved[:]
+    for key in [k for k, t in _sent_recent.items() if beat - t > SENT_GRACE]:
+        del _sent_recent[key]
     prune = beat - _state["last_prune"] > 3600
     if prune:
         _state["last_prune"] = beat
     try:
         await asyncio.get_running_loop().run_in_executor(
-            None, _flush_sync, msgs, words, names, prune, beat)
+            None, _flush_sync, msgs, words, names, prune, beat, sent)
     except Exception:
         log.warning("Не удалось сбросить счётчики в базу", exc_info=True)
         _buf_msgs.update(msgs)
         _buf_words.update(words)
         for k, v in names.items():
             _dirty_names.setdefault(k, v)
+        _sent_unsaved[:0] = sent
 
 
 async def _flush_loop():
@@ -298,6 +333,7 @@ async def _read_history(client, chat_id, min_ts, max_id=0):
     """Читает историю чата не старше min_ts (и с id меньше max_id). Возвращает (msgs, words, names)."""
     hidden = blocked_users.blocked_ids(chat_id)
     msgs, words, names, bots = Counter(), Counter(), {}, set()
+    sent = None                 # id сообщений бота в этом чате: читаем из базы один раз и только если понадобится
     kwargs = {"limit": BACKFILL_LIMIT}
     if max_id:
         kwargs["max_id"] = max_id
@@ -312,8 +348,12 @@ async def _read_history(client, chat_id, min_ts, max_id=0):
         if seen % PROGRESS_EVERY == 0:
             log.info("Статистика: %s, прочитано %s, дошёл до %s",
                      _titles.get(chat_id, f"чат {chat_id}"), seen, time.strftime("%d.%m %H:%M", time.localtime(ts)))
-        if getattr(m, "out", False) and _is_bot_sent(chat_id, m.id):
-            continue
+        if getattr(m, "out", False):
+            if sent is None:
+                sent = await asyncio.get_running_loop().run_in_executor(None, _sent_ids_sync, chat_id)
+                sent.update(i for c, i in list(_sent_recent) if c == chat_id)
+            if m.id in sent:
+                continue
         uid = m.sender_id
         if uid is None or uid in hidden or uid in bots:
             continue
@@ -576,26 +616,56 @@ def _top_words_sync(chat_id, hidden):
         conn.close()
 
 
+def _leaders(conn, chat_id, words, hidden, hours=None):
+    """{слово: [(user_id, имя, сколько раз)]}: три участника, говорившие слово чаще всех.
+    Все слова одним запросом (раньше на каждое слово шёл свой)."""
+    out = {w: [] for w in words}
+    if not out:
+        return out
+    marks = ",".join("?" * len(out))
+    if hours:
+        sql = (f"SELECT word, user_id, SUM(cnt) FROM words WHERE chat_id=? AND hour>=? AND word IN ({marks}) "
+               "GROUP BY word, user_id")
+        args = (chat_id, int(_window_start(hours=hours))) + tuple(out)
+    else:       # индекс по (чат, слово) заставляем взять явно: сам SQLite читает весь чат подряд
+        sql = (f"SELECT word, user_id, SUM(cnt) FROM all_words INDEXED BY all_words_word "
+               f"WHERE chat_id=? AND word IN ({marks}) GROUP BY word, user_id")
+        args = (chat_id,) + tuple(out)
+    per_word = defaultdict(list)
+    for w, u, n in conn.execute(sql, args):
+        if u not in hidden:
+            per_word[w].append((u, n))
+    names = dict(conn.execute("SELECT user_id, name FROM names WHERE chat_id=?", (chat_id,)).fetchall())
+    for w, rows in per_word.items():
+        rows.sort(key=lambda r: (-r[1], r[0]))
+        out[w] = [(u, names.get(u, "Пользователь"), n) for u, n in rows[:3]]
+    return out
+
+
 def _word_leaders_sync(chat_id, words, hidden, hours=None):
-    """{слово: [(user_id, имя, сколько раз)]}: три участника, говорившие слово чаще всех."""
-    table = "words" if hours else "all_words"
-    cond = f" AND hour>={int(_window_start(hours=hours))}" if hours else ""
     conn = _connect()
     try:
-        names = dict(conn.execute("SELECT user_id, name FROM names WHERE chat_id=?", (chat_id,)).fetchall())
-        out = {}
-        for w in words:
-            rows = conn.execute(
-                f"SELECT user_id, SUM(cnt) c FROM {table} WHERE chat_id=? AND word=?{cond} "
-                "GROUP BY user_id ORDER BY c DESC, user_id", (chat_id, w)).fetchall()
-            out[w] = [(u, names.get(u, "Пользователь"), n) for u, n in rows if u not in hidden][:3]
-        return out
+        return _leaders(conn, chat_id, words, hidden, hours)
     finally:
         conn.close()
 
 
-def _top_all_sync(chat_id, hidden, hours=None):
-    """Сводка за всё время (hours=None) или за последние hours часов: люди, слова, итоги."""
+def _word_totals(rows):
+    """Из пар (слово, сколько раз) за один проход: всего слов, разных слов и топ TOP_N (чаще, затем по алфавиту)."""
+    stats = [0, 0]
+
+    def feed():
+        for w, c in rows:
+            stats[0] += c
+            stats[1] += 1
+            yield -c, w
+    top = heapq.nsmallest(TOP_N, feed())
+    return stats[0], stats[1], [(w, -c) for c, w in top]
+
+
+def _top_all_sync(chat_id, hidden, hours=None, with_words=True):
+    """Сводка за всё время (hours=None) или за последние hours часов: люди, слова, итоги.
+    with_words=False для «/стата»: слова ей не нужны, а считать их дороже всего остального."""
     hid = tuple(hidden)
     cond = f" AND user_id NOT IN ({','.join('?' * len(hid))})" if hid else ""
     args = (chat_id,) + hid
@@ -621,22 +691,19 @@ def _top_all_sync(chat_id, hidden, hours=None):
         since = (row[0] * 3600) if row else time.time()
         if hours:
             since = max(since, start * 3600)
-        word_total, word_unique = conn.execute(
-            f"SELECT COALESCE(SUM(cnt), 0), COUNT(DISTINCT word) FROM {words_table} WHERE chat_id=?{cond}",
-            args).fetchone()
-        words = []
-        for w, c in conn.execute(
-                f"SELECT word, SUM(cnt) c FROM {words_table} WHERE chat_id=?{cond} "
-                "GROUP BY word ORDER BY c DESC, word LIMIT ?", args + (TOP_N,)).fetchall():
-            uid = conn.execute(
-                f"SELECT user_id FROM {words_table} WHERE chat_id=? AND word=?{cond} "
-                "GROUP BY user_id ORDER BY SUM(cnt) DESC, user_id LIMIT 1", (chat_id, w) + hid).fetchone()[0]
-            words.append((w, uid, names.get(uid, "Пользователь"), c))
+        word_total, word_unique, words, leaders = 0, 0, [], {}
+        if with_words:
+            word_total, word_unique, top = _word_totals(conn.execute(
+                f"SELECT word, SUM(cnt) FROM {words_table} WHERE chat_id=?{cond} GROUP BY word", args))
+            leaders = _leaders(conn, chat_id, [w for w, _ in top], hid, hours)
+            for w, c in top:
+                first = leaders[w][0] if leaders[w] else (0, "Пользователь", 0)
+                words.append((w, first[0], first[1], c))
         return {
             "total": total, "participants": len(people), "since": since,
             "word_total": word_total, "word_unique": word_unique,
             "people": [(u, names.get(u, "Пользователь"), n) for u, n in people[:TOP_N]],
-            "words": words,
+            "words": words, "leaders": leaders,
         }
     finally:
         conn.close()
@@ -1100,33 +1167,45 @@ async def _send_png(event, png):
 
 
 def start_chat_stats(client):
-    _track_sent(client)
     """Вызывать из работающего main(): задача должна жить в том же цикле, что и бот."""
+    _track_sent(client)
     _state["startup"] = asyncio.get_running_loop().create_task(_startup(client, _state.get("down_from")))
 
 
-def _sent_db(sql, args):
+def _is_bot_sent(chat_id, msg_id):
+    """Есть ли сообщение в базе среди отправленных ботом (вызывать не из цикла событий)."""
     conn = _connect()
     try:
-        with conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS bot_sent (chat_id INTEGER, msg_id INTEGER, PRIMARY KEY (chat_id, msg_id))")
-            return conn.execute(sql, args).fetchone()
+        return conn.execute("SELECT 1 FROM bot_sent WHERE chat_id=? AND msg_id=?", (chat_id, msg_id)).fetchone() is not None
     finally:
         conn.close()
 
 
-def _is_bot_sent(chat_id, msg_id):
-    return _sent_db("SELECT 1 FROM bot_sent WHERE chat_id=? AND msg_id=?", (chat_id, msg_id)) is not None
+def _sent_ids_sync(chat_id):
+    conn = _connect()
+    try:
+        return {r[0] for r in conn.execute("SELECT msg_id FROM bot_sent WHERE chat_id=?", (chat_id,))}
+    finally:
+        conn.close()
+
+
+async def _bot_sent(chat_id, msg_id):
+    if (chat_id, msg_id) in _sent_recent:
+        return True
+    return await asyncio.get_running_loop().run_in_executor(None, _is_bot_sent, chat_id, msg_id)
 
 
 def _track_sent(client):
-    """Запоминает всё, что отправил сам бот, чтобы не считать это в статистике."""
+    """Запоминает всё, что отправил сам бот, чтобы не считать это в статистике.
+    В память пишется сразу, в базу уходит пачкой с очередным сбросом: отправка не ждёт диска."""
     def wrap(original):
         async def send(*args, **kwargs):
             result = await original(*args, **kwargs)
+            now = time.time()
             for m in result if isinstance(result, list) else [result]:
                 if getattr(m, "id", None) and getattr(m, "chat_id", None):
-                    _sent_db("INSERT OR IGNORE INTO bot_sent VALUES (?, ?)", (m.chat_id, m.id))
+                    _sent_recent[(m.chat_id, m.id)] = now
+                    _sent_unsaved.append((m.chat_id, m.id, int(now)))
             return result
         return send
     for name in ("send_message", "send_human_message", "send_file"):
@@ -1188,7 +1267,7 @@ def register_chat_stats(client):
 
         if getattr(event, "out", False):
             await asyncio.sleep(5)
-            if _is_bot_sent(chat_id, event.id):
+            if await _bot_sent(chat_id, event.id):
                 return
 
         h = _hour(time.time())
@@ -1247,16 +1326,13 @@ def register_chat_stats(client):
             hidden = await _prepare(event)
             loop = asyncio.get_running_loop()
             data = await loop.run_in_executor(
-                None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period))
+                None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period), kind == "words")
             rows = data and data["words" if kind == "words" else "people"]
             if not rows:
                 await event.client.send_human_message(
                     event.chat_id, "Пока нет данных за этот период.", reply_to=event.id)
                 return
             if kind == "words":
-                data["leaders"] = await loop.run_in_executor(
-                    None, _word_leaders_sync, event.chat_id, [r[0] for r in rows], hidden,
-                    PERIOD_HOURS.get(period))
                 ids = [u for top in data["leaders"].values() for u, _, _ in top]
             else:
                 ids = [r[0] for r in rows]

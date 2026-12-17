@@ -18,7 +18,19 @@ class XmasTheme(unittest.TestCase):
         self.assertEqual(out.count('class="xb xb'), 3)            # три группы
         self.assertGreater(out.count("<circle"), 10)              # лампочек много
         self.assertNotIn(".xg circle{animation", out)             # но у каждой своей анимации нет
-        self.assertIn("steps(1,end)", out)                        # мигание ступеньками: перерисовок мало
+        # мигание ступеньками переключает таймер, а не бесконечная CSS-анимация: она держит кадры 60 раз в секунду
+        self.assertNotIn("xtw", out)
+        self.assertIn("#wrap .xb.xd{fill-opacity:.55}", out)
+        self.assertIn("setInterval(bk,750)", out)
+
+    def test_clock_is_adaptive_and_does_not_poll_every_frame(self):
+        out = x.apply(PAGE)
+        self.assertNotIn("setInterval(ck,33)", out)               # старый таймер на 30 кадров/с
+        self.assertIn("requestAnimationFrame", out)               # шаг выполняется в кадре отрисовки
+        self.assertIn("new MessageChannel()", out)                # цена кадра замеряется, частота подстраивается
+        self.assertIn("a.animationName==='sap'", out)             # список анимаций «сока» кешируется
+        self.assertEqual(out.count("getAnimations("), 1)          # и собирается в одном месте, не на каждом шаге
+        self.assertEqual(out.count("new IntersectionObserver"), 1)
 
     def test_sleigh_plays_sound_and_drops_bomb(self):
         for base in (None, "https://u.github.io/r"):

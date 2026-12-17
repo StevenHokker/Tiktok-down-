@@ -3,6 +3,7 @@ import inspect
 import re
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from types import MethodType
 
@@ -23,6 +24,7 @@ from administration.command_logging import finish_command, log_command
 from internals import antispam
 from internals.randomizer import choice as randomizer_choice
 from internals.human_behavior import DEFAULT_REPLY, internal_pause
+from permissions import rights_view
 from permissions.denial_module import send_denial
 from work_commands.tiktok.downloader import download_video, download_photos
 from work_commands.youtube import download_youtube
@@ -275,6 +277,15 @@ def command_is_denied(chat_id, command):
         return row[0] == "deny"
 
     return command in RESTRICTED_COMMANDS
+
+
+def chat_denied_commands(chat_id, commands):
+    """Закрытые в чате команды: один запрос вместо command_is_denied на каждую команду."""
+    with closing(sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10)) as db:
+        rows = dict(db.execute(
+            "SELECT command, mode FROM command_rights WHERE chat_id=?", (chat_id,)
+        ))
+    return rights_view.effective_denied(commands, rows, RESTRICTED_COMMANDS)
 
 
 command_rights_init()
@@ -690,31 +701,7 @@ def refresh_known_commands():
     """Собирает slash-команды из всех зарегистрированных обработчиков."""
     discovered = set()
 
-    for builder, callback in getattr(client, "_event_builders", []):
-        pattern = getattr(builder, "pattern", None)
-
-        if pattern is None:
-            continue
-
-        regex = getattr(pattern, "__self__", None)
-        source = getattr(regex, "pattern", None)
-
-        if source is None:
-            source = getattr(pattern, "pattern", None)
-
-        if not source:
-            continue
-
-        if isinstance(source, bytes):
-            source = source.decode("utf-8", errors="ignore")
-
-        for name in re.findall(
-            r"/([A-Za-zА-Яа-яЁё0-9_]+)",
-            source
-        ):
-            discovered.add("/" + name.lower())
-
-    for builder, callback in getattr(client, "_event_builders", []):
+    for builder, _callback in getattr(client, "_event_builders", []):
         discovered.update(discover_event_commands(builder))
 
     # Не показываем служебные команды управления правами
@@ -749,67 +736,17 @@ async def command_rights_commands(event):
 
     if action == "/cmdrights":
         refresh_known_commands()
-        groups = {
-            "🟢 ДОСТУПНЫ ВСЕМ": [],
-            "🔒 ТОЛЬКО СОЗДАТЕЛЬ": [],
-            "👑 УПРАВЛЕНИЕ БОТОМ": [
-                "/addchat", "/removechat", "/chats"
-            ],
-            "📋 ЖУРНАЛЫ (всегда только создатель)": list(
-                OWNER_ONLY_COMMANDS
-            ),
-        }
-
-        for cmd in sorted(KNOWN_COMMANDS):
-            if cmd in groups["👑 УПРАВЛЕНИЕ БОТОМ"]:
-                continue
-
-            if cmd in OWNER_ONLY_COMMANDS:
-                continue
-
-            denied = command_is_denied(event.chat_id, cmd)
-
-            if denied:
-                groups["🔒 ТОЛЬКО СОЗДАТЕЛЬ"].append(cmd)
-            else:
-                groups["🟢 ДОСТУПНЫ ВСЕМ"].append(cmd)
-
-        lines = [
-            "⚙️ ПРАВА ДОСТУПА",
-            "━━━━━━━━━━━━━━━━━━",
-        ]
-
-        for title, commands in groups.items():
-            lines.extend(["", title])
-
-            if commands:
-                for i, cmd in enumerate(commands):
-                    branch = "└" if i == len(commands) - 1 else "├"
-                    label = (
-                        "+ / - — Голосование репутации"
-                        if cmd == "/repvote" else cmd
-                    )
-                    lines.append(f"{branch} {label}")
-            else:
-                lines.append("└ Нет команд")
-
-        lines.extend([
-            "",
-            "━━━━━━━━━━━━━━━━━━",
-            "⚙️ УПРАВЛЕНИЕ ПРАВАМИ",
-            "",
-            "/cmdallow /команда",
-            "/cmddeny /команда",
-            "/cmdreset /команда",
-            "",
-            "🚫 БЛОКИРОВКА УЧАСТНИКА",
-            "",
-            "/cmdblock (ответом или @user)",
-            "/cmdunblock (ответом или @user)",
-            "/cmdblocked — список заблокированных",
-        ])
-
-        await event.reply("\n".join(lines))
+        text, spans = rights_view.render_rights(
+            KNOWN_COMMANDS,
+            chat_denied_commands(event.chat_id, KNOWN_COMMANDS),
+            OWNER_ONLY_COMMANDS,
+            {"/" + word for word in COURT_PUBLIC_COMMANDS},
+        )
+        await event.reply(
+            text,
+            formatting_entities=rights_view.to_entities(spans),
+            link_preview=False,
+        )
         return
 
     if len(parts) < 2:

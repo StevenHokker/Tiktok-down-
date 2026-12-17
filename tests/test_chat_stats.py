@@ -212,6 +212,84 @@ class ChatStatsTest(unittest.TestCase):
         self.assertGreater(hh, chat_stats.H)                  # второй ряд колонок
         self.assertTrue(chat_stats.render_all(data, {}).startswith(b"\x89PNG"))
 
+    def _fill(self):
+        h = chat_stats._hour(time.time())
+        msgs = {(1, u, h): 10 + u for u in range(1, 6)}
+        words, names = {}, {(1, u): f"У{u}" for u in range(1, 6)}
+        for u in range(1, 6):
+            for i in range(14):
+                words[(1, u, h, f"слово{chr(1072 + i)}")] = (u * 3 + i) % 7 + 1
+        chat_stats._flush_sync(msgs, words, names, False)
+
+    def test_leaders_batch_matches_per_word_query(self):
+        self._fill()
+        conn = chat_stats._connect()
+        words = [r[0] for r in conn.execute("SELECT DISTINCT word FROM all_words")][:6]
+        for hours in (None, 24):
+            table = "words" if hours else "all_words"
+            got = chat_stats._word_leaders_sync(1, words, {2}, hours)
+            for w in words:
+                rows = conn.execute(
+                    f"SELECT user_id, SUM(cnt) c FROM {table} WHERE chat_id=? AND word=? "
+                    "GROUP BY user_id ORDER BY c DESC, user_id", (1, w)).fetchall()
+                want = [(u, f"У{u}", n) for u, n in rows if u != 2][:3]
+                self.assertEqual(got[w], want, (hours, w))
+        conn.close()
+
+    def test_top_all_has_leaders_and_can_skip_words(self):
+        self._fill()
+        full = chat_stats._top_all_sync(1, {2})
+        self.assertEqual(len(full["words"]), 10)
+        for w, uid, name, c in full["words"]:
+            self.assertEqual(full["leaders"][w][0][:2], (uid, name))
+        self.assertEqual(full["word_unique"], 14)
+        lite = chat_stats._top_all_sync(1, {2}, None, False)
+        self.assertEqual((lite["words"], lite["leaders"], lite["word_total"]), ([], {}, 0))
+        self.assertEqual((lite["total"], lite["people"]), (full["total"], full["people"]))
+
+    def test_schema_checked_once_and_bot_sent_migrates(self):
+        conn = sqlite3.connect(str(chat_stats.DB_FILE))
+        conn.execute("CREATE TABLE bot_sent (chat_id INTEGER, msg_id INTEGER, PRIMARY KEY (chat_id, msg_id))")
+        conn.execute("INSERT INTO bot_sent VALUES (1, 5)")
+        conn.commit()
+        conn.close()
+        c = chat_stats._connect()
+        self.assertEqual(c.execute("SELECT msg_id, ts IS NOT NULL FROM bot_sent").fetchall(), [(5, 1)])
+        c.close()
+        self.assertIn(str(chat_stats.DB_FILE), chat_stats._schema_ready)
+        chat_stats._connect().close()
+
+    def test_bot_sent_buffered_pruned_and_seen_in_history(self):
+        now = time.time()
+        chat_stats._sent_recent.clear()
+        del chat_stats._sent_unsaved[:]
+        chat_stats._sent_recent[(1, 7)] = now
+        chat_stats._sent_unsaved.append((1, 7, int(now)))
+        chat_stats._state["last_prune"] = 0
+        asyncio.run(chat_stats.flush())
+        self.assertEqual(chat_stats._sent_unsaved, [])
+        self.assertTrue(chat_stats._is_bot_sent(1, 7))
+        # старые записи при чистке удаляются, свежие остаются
+        old = int(now) - (chat_stats.KEEP_HOURS + 2) * 3600
+        chat_stats._flush_sync({}, {}, {}, True, None, [(1, 8, old)])
+        self.assertTrue(chat_stats._is_bot_sent(1, 7))
+        self.assertFalse(chat_stats._is_bot_sent(1, 8))
+
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as NS
+        user = NS(first_name="Бот", last_name=None, username=None, bot=False)
+        mk = lambda i: NS(id=i, out=True, date=datetime.fromtimestamp(now - 5, timezone.utc),
+                          sender_id=9, sender=user, raw_text="привет")
+
+        class Client:
+            async def iter_messages(self, chat, limit=None, max_id=0):
+                for i in (9, 7):
+                    yield mk(i)
+        chat_stats._sent_recent[(1, 9)] = now          # ещё не в базе, только в памяти
+        msgs, _w, _n = asyncio.run(chat_stats._read_history(Client(), 1, now - 100))
+        self.assertEqual(sum(msgs.values()), 0)
+        chat_stats._sent_recent.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
