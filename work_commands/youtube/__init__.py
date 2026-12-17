@@ -11,7 +11,6 @@ import os
 import re
 import sys
 import glob
-import json
 import queue
 import shutil
 import asyncio
@@ -32,8 +31,6 @@ log = get_logger("youtube")
 
 ALLOWED_QUALITIES = ("360", "480", "720", "1080", "1440", "2160")
 DOWNLOAD_TIMEOUT = 900  # секунд на скачивание
-
-YOUTUBE_SEMAPHORE = asyncio.Semaphore(1)
 
 
 # ══════════════════════════════════════════════

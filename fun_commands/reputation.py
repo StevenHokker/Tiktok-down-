@@ -2,6 +2,7 @@ import asyncio
 import random
 import sqlite3
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from telethon import events
@@ -168,10 +169,16 @@ DOWN_TIPS = [
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
+@contextmanager
 def connect():
+    """Соединение с коммитом и обязательным закрытием (голый `with connect()` его не закрывал)."""
     db = sqlite3.connect(DB, timeout=15)
     db.row_factory = sqlite3.Row
-    return db
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def init_db():
@@ -927,6 +934,17 @@ async def my_user(client):
     return _ME["user"]
 
 
+_BG = set()
+
+
+def _spawn(coro):
+    """Фоновая задача со ссылкой: без неё цикл событий держит задачу слабо, и её мог собрать GC."""
+    task = asyncio.create_task(coro)
+    _BG.add(task)
+    task.add_done_callback(_BG.discard)
+    return task
+
+
 async def delete_later(message, delay=AUTO_DELETE_SEC):
     await asyncio.sleep(delay)
     try:
@@ -947,7 +965,7 @@ async def say(event, text, auto_delete=False):
     )
 
     if auto_delete and message is not None and hasattr(message, "delete"):
-        asyncio.create_task(delete_later(message))
+        _spawn(delete_later(message))
 
     return message
 
@@ -1038,7 +1056,7 @@ def register_reputation(client):
                 f" ⚠ {','.join(flags)}" if flags else "",
             )
 
-            asyncio.create_task(react(
+            _spawn(react(
                 event, "👍" if value == 1 else "👎", msg_id=reply.id
             ))
 

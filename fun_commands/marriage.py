@@ -411,10 +411,6 @@ def tree_theme(db, user_id, word=None):
             or normalize_theme(DEFAULT_TREE_THEME) or "light")
 
 
-def year_of(ts):
-    return time.localtime(ts).tm_year
-
-
 def date_span(married_at, divorced_at):
     """«01.03.2024–05.04.2025» (если брак и развод в один день — одна дата)."""
     first, last = format_date(married_at), format_date(divorced_at)
@@ -2364,7 +2360,6 @@ def register_marriage(client):
             remember(db, prop.chat_id, sender.id, user_name(sender))
             who = mention(db, prop.chat_id, sender.id)
             proposer = mention(db, prop.chat_id, prop.proposer)
-            target = mention(db, prop.chat_id, prop.target)
         drop(prop)
 
         if prop.kind == "marry":

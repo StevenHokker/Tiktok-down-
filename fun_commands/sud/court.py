@@ -54,6 +54,7 @@ import re
 import sqlite3
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from telethon import events
@@ -92,31 +93,35 @@ class Store:
             self._ready = True
         return conn
 
+    @contextmanager
+    def _open(self):
+        """Соединение закрывается и при ошибке (раньше close() пропускался при исключении)."""
+        conn = self._conn()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     def save(self, trial):
         try:
-            conn = self._conn()
-            with conn:
+            with self._open() as conn, conn:
                 conn.execute("INSERT OR REPLACE INTO court_trials VALUES (?, ?, ?)",
                              (trial.chat_id, E.to_json(trial), time.time()))
-            conn.close()
         except Exception:
             log.exception("Не удалось сохранить состояние суда")
 
     def delete(self, chat_id):
         try:
-            conn = self._conn()
-            with conn:
+            with self._open() as conn, conn:
                 conn.execute("DELETE FROM court_trials WHERE chat_id = ?", (chat_id,))
-            conn.close()
         except Exception:
             log.exception("Не удалось удалить состояние суда")
 
     def load_all(self):
         out = []
         try:
-            conn = self._conn()
-            rows = conn.execute("SELECT chat_id, data FROM court_trials").fetchall()
-            conn.close()
+            with self._open() as conn:
+                rows = conn.execute("SELECT chat_id, data FROM court_trials").fetchall()
         except Exception:
             log.exception("Не удалось прочитать состояние суда")
             return out

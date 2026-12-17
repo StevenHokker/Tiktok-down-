@@ -3,7 +3,7 @@ import inspect
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import MethodType
 
@@ -58,10 +58,25 @@ client = TelegramClient(
 
 # ═══════════ ДОСТУП: белый список, права команд, владелец ═══════════
 
+@contextmanager
+def _open_db(path, timeout=5.0):
+    """Соединение с коммитом и обязательным закрытием.
+
+    Голый `with sqlite3.connect()` только коммитит и соединение не закрывает:
+    оно висело до сборки мусора (на Python 3.13+ это ещё и ResourceWarning).
+    """
+    conn = sqlite3.connect(path, timeout=timeout)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 WHITELIST_DB = Path(__file__).with_name("whitelist.db")
 
 def whitelist_init():
-    with sqlite3.connect(WHITELIST_DB) as db:
+    with _open_db(WHITELIST_DB) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=NORMAL")
         db.execute("PRAGMA busy_timeout=5000")
@@ -80,7 +95,7 @@ ALLOWED_CHATS = set()
 
 
 def refresh_allowed_chats():
-    with sqlite3.connect(WHITELIST_DB) as db:
+    with _open_db(WHITELIST_DB) as db:
         ALLOWED_CHATS.clear()
         ALLOWED_CHATS.update(
             row[0] for row in
@@ -227,7 +242,7 @@ def update_known_commands(event):
 
 
 def command_rights_init():
-    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+    with _open_db(COMMAND_RIGHTS_DB) as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS command_rights (
                 chat_id INTEGER NOT NULL,
@@ -264,7 +279,7 @@ def command_is_denied(chat_id, command):
     if command in OWNER_ONLY_COMMANDS:
         return True
 
-    with sqlite3.connect(COMMAND_RIGHTS_DB, timeout=10) as db:
+    with _open_db(COMMAND_RIGHTS_DB, 10) as db:
         db.execute("PRAGMA busy_timeout=10000")
         row = db.execute(
             "SELECT mode FROM command_rights "
@@ -616,7 +631,7 @@ async def whitelist_commands(event):
     command = (event.raw_text or "").strip().split(maxsplit=1)[0].split("@", 1)[0]
 
     if command == "/addchat":
-        with sqlite3.connect(WHITELIST_DB) as db:
+        with _open_db(WHITELIST_DB) as db:
             db.execute("""
                 INSERT OR IGNORE INTO allowed_chats
                 (chat_id, added_at)
@@ -638,7 +653,7 @@ async def whitelist_commands(event):
             await event.reply("❌ Неверный ID чата.")
             return
 
-        with sqlite3.connect(WHITELIST_DB) as db:
+        with _open_db(WHITELIST_DB) as db:
             cursor = db.execute(
                 "DELETE FROM allowed_chats WHERE chat_id=?",
                 (target_id,)
@@ -663,7 +678,7 @@ async def whitelist_commands(event):
             )
 
     elif command == "/chats":
-        with sqlite3.connect(WHITELIST_DB) as db:
+        with _open_db(WHITELIST_DB) as db:
             rows = db.execute("""
                 SELECT chat_id FROM allowed_chats
                 ORDER BY added_at
@@ -775,7 +790,7 @@ async def command_rights_commands(event):
         return
 
     if action == "/cmdreset":
-        with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+        with _open_db(COMMAND_RIGHTS_DB) as db:
             cursor = db.execute(
                 "DELETE FROM command_rights WHERE chat_id=? AND command=?",
                 (event.chat_id, target)
@@ -793,7 +808,7 @@ async def command_rights_commands(event):
     if action not in {"/cmdallow", "/cmddeny"}:
         return
 
-    with sqlite3.connect(COMMAND_RIGHTS_DB) as db:
+    with _open_db(COMMAND_RIGHTS_DB) as db:
         db.execute("""
             INSERT INTO command_rights (chat_id, command, mode)
             VALUES (?, ?, ?)
@@ -937,14 +952,12 @@ _original_add_event_handler(
 async def owner_guard(event):
     if getattr(event, "out", False) or is_owner_event(event):
         return
-    private = getattr(event, "is_private", False)
-    if private:
+    if getattr(event, "is_private", False):
         return
-    if not private:
-        if not chat_allowed(event.chat_id):
-            return
-        if user_is_blocked(event.chat_id, getattr(event, "sender_id", None)):
-            return
+    if not chat_allowed(event.chat_id):
+        return
+    if user_is_blocked(event.chat_id, getattr(event, "sender_id", None)):
+        return
     # Отказы тоже под антиспамом, иначе ими можно спамить бесконечно.
     command = (event.raw_text or "").split()[0].split("@")[0].lower()
     if await _antispam_stops(event, event.raw_text.strip(), command, False):
@@ -1083,12 +1096,6 @@ async def main():
     except Exception:
         log.warning("Аватарки древа не запущены", exc_info=True)
 
-    # Страницы древа на GitHub Pages обновляются сами, когда меняется семья (если настроено в config.py).
-    try:
-        start_autoupdate = lambda *a, **k: None  # отключено: сайт ведёт publishing.site_sync
-        start_autoupdate()
-    except Exception:
-        log.warning("Автообновление страниц древа не запущено", exc_info=True)
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
 
     # Статистика чата: сбор за месяц и дочитывание простоя.

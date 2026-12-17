@@ -1,6 +1,5 @@
 import asyncio
 import contextvars
-import math
 import random
 import time
 
@@ -24,20 +23,6 @@ def _peer_id(entity):
     except Exception:
         return getattr(entity, "id", None)
 
-# Баланс «бот / человек»: быстро, но не мгновенно и не одинаково.
-BASE_DELAY = 0.5          # минимальная пауза перед печатью
-DELAY_PER_CHAR = 0.02
-MIN_DELAY = 0.8
-MAX_DELAY = 3.0
-FAST_DELAY = 0.3
-DELAY_JITTER = (0.75, 1.35)  # разброс, чтобы паузы не повторялись
-
-# «Заметил сообщение»: пауза до появления «печатает…» (индикатора ещё нет).
-THINK_DELAY = (0.3, 1.2)
-THINK_LONG_CHANCE = 0.1     # изредка человек отвлёкся и отвечает позже
-THINK_LONG_EXTRA = (0.8, 1.8)
-FAST_THINK = (0.05, 0.2)
-
 # Пауза между сообщениями в одном чате случайная, а не ровно секунда.
 MIN_GAP_PER_CHAT = 0
 GAP_JITTER = (1.0, 2.2)     # во сколько раз пауза может вырасти
@@ -56,25 +41,6 @@ FIXED_DELAY = 0.7  # единственная задержка перед отп
 _LOCKS_LIMIT = 500
 _VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
 _PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".heic")
-
-
-def think_seconds(fast=False, rng=random):
-    """Сколько «замечать» сообщение до начала печати."""
-    if fast:
-        return rng.uniform(*FAST_THINK)
-    t = rng.uniform(*THINK_DELAY)
-    if rng.random() < THINK_LONG_CHANCE:
-        t += rng.uniform(*THINK_LONG_EXTRA)
-    return t
-
-
-def typing_seconds(n_chars, fast=False, rng=random):
-    """Сколько «печатает…»: зависит от длины, с лог-нормальным разбросом (редко очень долго/быстро)."""
-    if fast:
-        base = FAST_DELAY
-    else:
-        base = min(MAX_DELAY, max(MIN_DELAY, BASE_DELAY + n_chars * DELAY_PER_CHAR))
-    return base * min(DELAY_JITTER[1] * 1.1, max(DELAY_JITTER[0], rng.lognormvariate(0, 0.22)))
 
 
 def action_kind(file):
@@ -184,9 +150,9 @@ def install_human_behavior(client):
             pass
 
     async def human_send_message(*args, **kwargs):
-        fast = kwargs.pop("fast", False)
+        # Параметры прежних версий принимаем, но Telethon их не получает.
+        kwargs.pop("fast", None)
         kwargs.pop("human_delay", None)
-        custom_delay = None
 
         apply_default_reply(args, kwargs)
 
@@ -213,28 +179,18 @@ def install_human_behavior(client):
                 else:
                     args = (args[0], swapped) + tuple(args[2:])
 
-        delay = FIXED_DELAY
-        if custom_delay is not None:
-            try:
-                value = float(custom_delay)
-                if math.isfinite(value):
-                    delay = min(60.0, max(0.05, value)) * random.uniform(*DELAY_JITTER)
-            except (TypeError, ValueError, OverflowError):
-                pass
-
         key = chat_key(entity, entity_id)
 
         # Одно сообщение в чат за раз: ответы не вылетают пачкой.
         async with get_lock(key):
             await pace(key)
             _fire(maybe_read(entity, key, kwargs))
-            pass
 
             try:
                 async with client.action(entity, "typing"):
-                    await asyncio.sleep(delay)
+                    await asyncio.sleep(FIXED_DELAY)
             except Exception:
-                await asyncio.sleep(delay)
+                await asyncio.sleep(FIXED_DELAY)
 
             try:
                 return await original_send_message(*args, **kwargs)
@@ -281,9 +237,7 @@ def install_human_behavior(client):
     client._human_behavior_installed = True
 
     log.info(
-        "Human Behavior активен: печать %.1f–%.1f сек (зависит от длины), пауза перед печатью "
-        "%.2f–%.2f сек, быстрые %.1f сек, пауза между сообщениями в чате %.1f–%.1f сек, "
-        "не больше %d сообщений в минуту на чат, файлы с индикатором загрузки",
-        MIN_DELAY, MAX_DELAY, THINK_DELAY[0], THINK_DELAY[1], FAST_DELAY,
-        MIN_GAP_PER_CHAT * GAP_JITTER[0], MIN_GAP_PER_CHAT * GAP_JITTER[1], MAX_PER_MINUTE,
+        "Human Behavior активен: пауза перед отправкой %.1f сек, пауза между сообщениями "
+        "в чате %.1f–%.1f сек, не больше %d сообщений в минуту на чат, файлы с индикатором загрузки",
+        FIXED_DELAY, MIN_GAP_PER_CHAT * GAP_JITTER[0], MIN_GAP_PER_CHAT * GAP_JITTER[1], MAX_PER_MINUTE,
     )

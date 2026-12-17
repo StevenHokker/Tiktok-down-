@@ -19,9 +19,6 @@ TIKTOK_REGEX = re.compile(
 
 processing = set()
 
-# Не больше двух одновременных загрузок: телефон не вытянет больше.
-DOWNLOAD_SEMAPHORE = asyncio.Semaphore(2)
-
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
 

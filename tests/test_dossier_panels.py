@@ -6,7 +6,7 @@ from unittest import mock
 
 from tests import _stubs  # noqa: F401
 
-from tree_site import noir, page as site_page, scripts, styles, tour, ui, xmas
+from tree_site import noir, scripts, styles, tour, ui, xmas
 
 
 class TopRow(unittest.TestCase):

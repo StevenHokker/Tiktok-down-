@@ -306,15 +306,6 @@ async def _know_chat(chat_id):
 
 # ───────────────────────── подтягивание истории ─────────────────────────
 
-def _mark_backfilled_sync(chat_id):
-    conn = _connect()
-    try:
-        with conn:
-            conn.execute("UPDATE chat_meta SET backfilled=1 WHERE chat_id=?", (chat_id,))
-    finally:
-        conn.close()
-
-
 _titles = {}
 
 

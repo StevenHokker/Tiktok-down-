@@ -1424,14 +1424,12 @@ def _render(graph, max_side, fmt, sound_base=None):
         fitted[pid] = fit_text_block(probe, name, box_w[pid] - 2 * BOX_PAD - 2, name_h, S)
 
     # ── HTML-страница: карточка с аватаром; считаем поколения, усыновлённых и подписи заново ──
-    meta_fit, adopt, gen_rank, ordered_levels, vt_w = {}, set(), {}, [], 0
+    meta_fit, adopt, gen_rank, vt_w = {}, set(), {}, 0
     if html:
         from tree_site import cards
-        lv = graph.get("level") or {}
         genders = graph.get("genders") or {}
         families = split_families(graph)
         gen_rank = generation_numbers(graph, families)
-        ordered_levels = [sorted({lv[p] for p in ids if p in lv}) for ids in families]
         for (child, parent), kind in kinds.items():
             if kind == "step" and child in names and parent in names:
                 adopt.add(child)
@@ -1930,5 +1928,6 @@ def _render(graph, max_side, fmt, sound_base=None):
         img = img.resize(final, Image.Resampling.LANCZOS)
 
     out = io.BytesIO()
-    img.save(out, "PNG", optimize=True)
+    # optimize=True давал +0,5% к размеру ценой 2,5x времени кодирования
+    img.save(out, "PNG", compress_level=6)
     return out.getvalue()

@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """internals.human_behavior: паузы, индикаторы, лимит в минуту, файлы."""
 import asyncio
-import random
 import unittest
 from unittest import mock
 
@@ -43,21 +42,6 @@ def run(coro):
 
 
 class Pure(unittest.TestCase):
-    def test_typing_grows_with_length_and_stays_bounded(self):
-        rng = random.Random(1)
-        short = [hb.typing_seconds(5, rng=rng) for _ in range(200)]
-        long_ = [hb.typing_seconds(500, rng=rng) for _ in range(200)]
-        self.assertLess(sum(short) / 200, sum(long_) / 200)
-        self.assertLessEqual(max(long_), hb.MAX_DELAY * hb.DELAY_JITTER[1] * 1.1 + 1e-9)
-        self.assertGreaterEqual(min(short), hb.MIN_DELAY * hb.DELAY_JITTER[0] - 1e-9)
-
-    def test_delays_are_not_constant(self):
-        vals = {round(hb.typing_seconds(40), 4) for _ in range(30)}
-        self.assertGreater(len(vals), 20)
-
-    def test_think_fast_is_short(self):
-        self.assertLess(max(hb.think_seconds(fast=True) for _ in range(100)), hb.FAST_THINK[1] + 1e-9)
-
     def test_action_kind(self):
         self.assertEqual(hb.action_kind("a/b/v.MP4"), "video")
         self.assertEqual(hb.action_kind(["x.jpg", "y.jpg"]), "photo")

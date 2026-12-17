@@ -769,7 +769,6 @@ def push_step(trial, kind, actor, **extra):
 def cross_tag(trial, step):
     """Строка-заголовок хода допроса: круг и номер хода из четырёх."""
     kind, circle = step["kind"], step.get("circle", 1)
-    xc = trial.flags.get("xc") or {}
     if kind == "xq":
         what = f"1 из 4 · вопрос {TARGET_WORDS[cross_target(trial, step['actor'])]}"
     elif kind == "xa":
@@ -2180,7 +2179,6 @@ def start_deliberation(trial, now, rng):
     for camp in ("obv", "def"):
         trial.npc_due[camp] = now + rng.uniform(*D.NPC_GAP)
     # Протокол: состав коллегии словами
-    pros, deff = total_pts(trial)
     lines = [
         f"Коллегия: {D.JURY_SIZE} присяжных. Лидеры групп - "
         + "; ".join(leader_name_plain(trial, c) for c in ("obv", "def")) + f". Остальные {D.BOT_JURORS} - боты.",
