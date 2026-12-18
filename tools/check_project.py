@@ -66,7 +66,7 @@ if tests.exists():
     )
 
     result = unittest.TextTestRunner(
-        verbosity=2
+        verbosity=1
     ).run(suite)
 
     if not result.wasSuccessful():

@@ -496,11 +496,14 @@ class Rendering(Base):
             from fun_commands.tamagotchi import render
         except ImportError:
             self.skipTest("нет Pillow")
-        for stage in settings.STAGES:
-            for _, state in settings.STATE_BANDS:
-                for action in (None, "feed", "pet", "play"):
-                    data = render.render_card(self.view(stage=stage, state=state, hp=50), action)
-                    self.assertTrue(data.startswith(b"\x89PNG"))
+        # Полный перебор 5 × 6 × 4 = 120 карточек занимал ~100 с. Действие выбираем со сдвигом (i + j) % 4:
+        # так в 30 карточках встречается каждая пара стадия–состояние, стадия–действие и состояние–действие.
+        actions = (None, "feed", "pet", "play")
+        for i, stage in enumerate(settings.STAGES):
+            for j, (_, state) in enumerate(settings.STATE_BANDS):
+                action = actions[(i + j) % len(actions)]
+                data = render.render_card(self.view(stage=stage, state=state, hp=50), action)
+                self.assertTrue(data.startswith(b"\x89PNG"), (stage, state, action))
 
     def test_every_name_has_its_own_known_character(self):
         names, looks = engine.load_names()
@@ -515,10 +518,16 @@ class Rendering(Base):
             from fun_commands.tamagotchi import render
         except ImportError:
             self.skipTest("нет Pillow")
-        for look in assets.CHARACTER_LOOKS:
+        # Все 55 пар «персонаж × стадия» проверяем на самом существе (рисуется за ~0,2 с), а целую карточку
+        # (комната + панель, ~1,3 с) рисуем по одной на персонажа, сдвигая стадию: раньше было 55 карточек.
+        for i, look in enumerate(assets.CHARACTER_LOOKS):
             for stage in settings.STAGES:
-                data = render.render_card(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
-                self.assertTrue(data.startswith(b"\x89PNG"))
+                tile = render.make_tile(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
+                self.assertEqual(tile.size, (render.TILE, render.TILE), (look, stage))
+                self.assertIsNotNone(tile.getbbox(), (look, stage))        # существо не пустое
+            stage = settings.STAGES[i % len(settings.STAGES)]
+            data = render.render_card(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
+            self.assertTrue(data.startswith(b"\x89PNG"), (look, stage))
 
     def test_broken_or_missing_image_file_does_not_crash(self):
         try:

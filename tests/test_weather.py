@@ -22,6 +22,17 @@ def forecast(code=3, is_day=1):
                       "precipitation_probability_max": [20, 80, None]}}
 
 
+_POSTERS = {}
+
+
+def poster(code, is_day):
+    """PNG-постер для (код, день/ночь): рендер ~0,5 с, а два теста просят одни и те же постеры, поэтому кэшируем."""
+    key = (code, is_day)
+    if key not in _POSTERS:
+        _POSTERS[key] = weather.render_weather(weather.parse_weather(PLACE, forecast(code, is_day)))
+    return _POSTERS[key]
+
+
 class WeatherTest(unittest.TestCase):
     def setUp(self):
         weather._cache.clear()
@@ -40,15 +51,14 @@ class WeatherTest(unittest.TestCase):
     def test_render_every_theme(self):
         for code in (0, 2, 3, 45, 61, 73, 95, 777):
             for is_day in (1, 0):
-                w = weather.parse_weather(PLACE, forecast(code, is_day))
-                self.assertTrue(weather.render_weather(w).startswith(b"\x89PNG"), (code, is_day))
+                self.assertTrue(poster(code, is_day).startswith(b"\x89PNG"), (code, is_day))
 
     def test_poster_size_and_every_hero(self):
         import io
         from PIL import Image
         for code in (0, 2, 3, 45, 63, 73, 95):
             for is_day in (1, 0):
-                png = weather.render_weather(weather.parse_weather(PLACE, forecast(code, is_day)))
+                png = poster(code, is_day)
                 self.assertEqual(Image.open(io.BytesIO(png)).size, (1080, 1600), (code, is_day))
 
     def test_odd_data_does_not_break_render(self):
