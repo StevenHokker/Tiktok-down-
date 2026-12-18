@@ -1009,6 +1009,13 @@ register_chat_cards(client)
 from fun_commands.weather import register_weather
 register_weather(client)
 
+# TAMAGOTCHI: общий питомец чата
+try:
+    from fun_commands.tamagotchi import register_tamagotchi
+    register_tamagotchi(client)
+except Exception:
+    log.warning("Тамагочи чата не подключён", exc_info=True)
+
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
 
@@ -1101,6 +1108,13 @@ async def main():
     # Статистика чата: сбор за месяц и дочитывание простоя.
     from fun_commands.chat_stats import start_chat_stats
     start_chat_stats(client)
+
+    # TAMAGOTCHI: часовой расчёт здоровья питомцев
+    try:
+        from fun_commands.tamagotchi import start_tamagotchi
+        start_tamagotchi(client)
+    except Exception:
+        log.warning("Тамагочи чата не запущен", exc_info=True)
 
     # Чистим права на команды, которых больше нет в коде.
     try:

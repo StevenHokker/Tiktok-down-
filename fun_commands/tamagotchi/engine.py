@@ -1,0 +1,306 @@
+"""Игровая логика тамагочи без Telegram и без картинок.
+
+Центральная механика: раз в час (TICK_SECONDS) оценивается активность чата за
+этот час, HP питомца меняется по таблице, начисляется опыт. Час обрабатывается
+ровно один раз: запись статистики с ключом (питомец, начало часа) и условное
+обновление last_tick не дают начислить или списать HP повторно.
+"""
+import json
+import math
+import random
+import re
+import time
+
+from . import assets, settings, store
+
+# Чаты, где сейчас есть живой питомец (чтобы не писать в базу сообщения чужих чатов).
+_alive = set()
+
+DEFAULT_NAMES = ["Тест-1", "Тест-2", "Тест-3"]      # только если names.json пропал
+
+
+# ───────────── характеристики ─────────────
+
+def stage_for_xp(xp):
+    stage = settings.STAGES[0]
+    for name, need in zip(settings.STAGES, settings.STAGE_XP):
+        if xp >= need:
+            stage = name
+    return stage
+
+
+def level_for_xp(xp):
+    return min(settings.MAX_LEVEL, 1 + math.isqrt(max(0, int(xp)) // settings.LEVEL_XP_STEP))
+
+
+def state_for_hp(hp):
+    for low, state in settings.STATE_BANDS:
+        if hp >= low:
+            return state
+    return "dead"
+
+
+def format_age(seconds):
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes = rest // 60
+    if days:
+        return f"{days} д {hours} ч"
+    if hours:
+        return f"{hours} ч {minutes} мин"
+    return f"{minutes} мин"
+
+
+def pet_view(row, now=None, died_at=None):
+    """Всё, что нужно показать о питомце. Работает и для живого, и для умершего."""
+    now = int(now if now is not None else time.time())
+    keys = row.keys()
+    hp = row["hp"] if "hp" in keys else 0
+    end = died_at if died_at is not None else now
+    xp = row["xp"]
+    return {
+        "id": row["id"],
+        "chat_id": row["chat_id"],
+        "name": row["name"],
+        "look": row["look"],
+        "hp": hp,
+        "xp": xp,
+        "level": level_for_xp(xp),
+        "stage": stage_for_xp(xp),
+        "state": state_for_hp(hp),
+        "born_at": row["born_at"],
+        "age": max(0, end - row["born_at"]),
+        "died_at": died_at,
+    }
+
+
+# ───────────── оценка сообщений ─────────────
+
+_URL_RE = re.compile(r"https?://\S+", re.I)
+_JUNK_RE = re.compile(r"[\W_]+", re.UNICODE)
+_STRETCH_RE = re.compile(r"(.)\1{2,}")
+
+
+def normalize_text(text):
+    t = _URL_RE.sub("link", (text or "").lower().replace("ё", "е"))
+    t = _JUNK_RE.sub("", t)
+    return _STRETCH_RE.sub(r"\1", t)
+
+
+def message_weight(text, media_id=None, forwarded=False):
+    """(подпись для поиска повторов, базовый вес сообщения)."""
+    text = (text or "").strip()
+    norm = normalize_text(text)
+    if norm:
+        if len(norm) < settings.MIN_MEANINGFUL_CHARS:
+            weight = settings.W_SHORT
+        elif len(norm) >= 8 and len(set(norm)) <= 2:
+            weight = settings.W_LOWDIV
+        else:
+            weight = settings.W_TEXT
+        sig = "t:" + norm
+    elif media_id is not None:
+        sig, weight = "m:" + str(media_id), settings.W_MEDIA
+    elif text:
+        sig, weight = "s:" + text, settings.W_SHORT        # одни смайлики и знаки
+    else:
+        sig, weight = "m:other", settings.W_MEDIA
+    if forwarded:
+        weight *= settings.W_FORWARD
+    return sig, weight
+
+
+def record_message(chat_id, user_id, ts, text, media_id=None, forwarded=False, now=None):
+    """Записывает сообщение в активность. Возвращает учтённый вес (0 для повторов)."""
+    if chat_id not in _alive:
+        return None
+    now = int(now if now is not None else time.time())
+    ts = min(int(ts), now)
+    sig, weight = message_weight(text, media_id, forwarded)
+    with store.db() as conn:
+        if weight > 0 and store.seen_recently(conn, chat_id, user_id, sig, ts - settings.REPEAT_WINDOW):
+            weight = settings.W_REPEAT
+        store.add_activity(conn, chat_id, user_id, ts, weight, sig)
+    return weight
+
+
+def evaluate_activity(per_user):
+    """per_user: {user_id: вес за час}. Возвращает уровень, очки и число участников."""
+    weights = {u: w for u, w in per_user.items() if w and w > 0}
+    if not weights:
+        return {"level": "none", "score": 0.0, "users": 0, "top_share": 0.0}
+    cap = settings.USER_CAP
+    eff = {u: cap * (1 - math.exp(-w / cap)) for u, w in weights.items()}
+    score = sum(eff.values())
+    users = sum(1 for w in weights.values() if w >= settings.ACTIVE_USER_MIN_WEIGHT)
+    top_share = max(eff.values()) / score
+
+    level = "very_low"
+    for name, min_score, min_users in settings.ACTIVITY_RULES:
+        if score >= min_score and users >= min_users:
+            level = name
+            break
+    order = settings.LEVEL_ORDER
+    if level in order[:3] and users >= 2 and top_share > settings.SHARE_LIMIT:
+        level = order[order.index(level) + 1]              # один человек тащит чат: на ступень ниже
+    return {"level": level, "score": round(score, 2), "users": users, "top_share": round(top_share, 2)}
+
+
+# ───────────── создание питомца ─────────────
+
+def load_names():
+    try:
+        data = json.loads(settings.NAMES_FILE.read_text("utf-8"))
+        names = [str(n) for n in data.get("names", []) if str(n).strip()]
+        looks = {str(k): str(v) for k, v in (data.get("looks") or {}).items()}
+    except Exception:
+        names, looks = [], {}
+    return (names or list(DEFAULT_NAMES)), looks
+
+
+def init():
+    """Подготовка базы и списка чатов с живыми питомцами."""
+    with store.db() as conn:
+        _alive.clear()
+        _alive.update(r["chat_id"] for r in store.all_pets(conn))
+
+
+def chat_has_pet(chat_id):
+    return chat_id in _alive
+
+
+def create_pet(chat_id, now=None, rng=random):
+    """Заводит питомца. None, если в чате уже есть живой."""
+    now = int(now if now is not None else time.time())
+    names, looks = load_names()
+    with store.db() as conn:
+        taken = store.living_names(conn)
+        pool = [n for n in names if n not in taken] or names     # все заняты: повторы разрешены
+        name = rng.choice(pool)
+        look = looks.get(name)
+        if look is None or not assets.is_known(look):
+            look = rng.choice(assets.random_pool())
+        pet = store.insert_pet(conn, chat_id, name, look, now)
+    if pet is not None:
+        _alive.add(chat_id)
+    return pet
+
+
+def current_pet(chat_id):
+    with store.db() as conn:
+        return store.get_pet(conn, chat_id)
+
+
+def add_interaction(chat_id, pet_id, user_id, kind, now=None):
+    """Только запись в историю: на игровые характеристики не влияет."""
+    with store.db() as conn:
+        store.add_interaction(conn, chat_id, pet_id, user_id, kind, int(now if now is not None else time.time()))
+
+
+# ───────────── часовой расчёт ─────────────
+
+def mark_startup(now=None):
+    """При запуске: если бот долго не работал, запоминаем простой."""
+    now = int(now if now is not None else time.time())
+    with store.db() as conn:
+        last = store.get_meta(conn, settings.HEARTBEAT_KEY)
+        if last is not None and now - int(last) > settings.DOWNTIME_MIN_GAP:
+            store.add_gap(conn, int(last), now)
+        store.set_meta(conn, settings.HEARTBEAT_KEY, now)
+
+
+def heartbeat(now=None):
+    with store.db() as conn:
+        store.set_meta(conn, settings.HEARTBEAT_KEY, int(now if now is not None else time.time()))
+
+
+def _observed_seconds(conn, start, end):
+    missing = 0
+    for g_start, g_end in store.gaps(conn):
+        missing += max(0, min(end, g_end) - max(start, g_start))
+    return (end - start) - min(missing, end - start)
+
+
+def _process_one(conn, pet_id, now):
+    """Один час одного питомца. None, если считать пока нечего."""
+    with store.tx(conn):
+        pet = conn.execute("SELECT * FROM pets WHERE id=?", (pet_id,)).fetchone()
+        if pet is None:
+            return None
+        start = pet["last_tick"]
+        end = start + settings.TICK_SECONDS
+        if end + settings.TICK_GRACE > now:
+            return None
+
+        per_user, raw = store.activity_between(conn, pet["chat_id"], start, end)
+        observed = _observed_seconds(conn, start, end)
+        skipped = (not settings.COUNT_DOWNTIME) and observed < settings.MIN_OBSERVED_SHARE * settings.TICK_SECONDS
+        if skipped:
+            ev = {"level": "none", "score": 0.0, "users": 0}
+            delta = xp_gain = 0
+        else:
+            ev = evaluate_activity(per_user)
+            delta = settings.HP_DELTA[ev["level"]]
+            xp_gain = settings.XP_GAIN[ev["level"]]
+
+        hp_before = pet["hp"]
+        hp = max(0, min(settings.MAX_HP, hp_before + delta))
+        died = hp <= 0
+        if died:
+            xp_gain = 0
+        xp = pet["xp"] + xp_gain
+
+        conn.execute(
+            "INSERT INTO activity_stats (pet_id, chat_id, interval_start, interval_end, messages, weight, "
+            "users, score, level, hp_before, hp_delta, xp_gain, skipped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (pet["id"], pet["chat_id"], start, end, raw, round(sum(per_user.values()), 3), ev["users"],
+             ev["score"], "skipped" if skipped else ev["level"], hp_before, hp - hp_before, xp_gain, int(skipped)),
+        )
+        cur = conn.execute(
+            "UPDATE pets SET hp=?, xp=?, last_tick=?, last_level=?, last_delta=? WHERE id=? AND last_tick=?",
+            (hp, xp, end, "skipped" if skipped else ev["level"], hp - hp_before, pet["id"], start),
+        )
+        if cur.rowcount != 1:
+            raise RuntimeError("час уже обработан")           # откат: повторного начисления не будет
+        if died:
+            conn.execute(
+                "INSERT INTO graveyard (id, chat_id, name, look, born_at, died_at, xp, level, stage) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (pet["id"], pet["chat_id"], pet["name"], pet["look"], pet["born_at"], end, xp,
+                 level_for_xp(xp), stage_for_xp(xp)),
+            )
+            conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
+        return {"pet_id": pet["id"], "chat_id": pet["chat_id"], "died": died, "level": ev["level"],
+                "skipped": skipped, "hp": hp}
+
+
+def tick(now=None):
+    """Обрабатывает все созревшие часы всех питомцев. Возвращает список результатов."""
+    now = int(now if now is not None else time.time())
+    results = []
+    with store.db() as conn:
+        for pet in store.all_pets(conn):
+            while True:
+                try:
+                    res = _process_one(conn, pet["id"], now)
+                except Exception:
+                    break
+                if res is None:
+                    break
+                results.append(res)
+                if res["died"]:
+                    _alive.discard(res["chat_id"])
+                    break
+        store.prune(conn, now)
+    return results
+
+
+def pending_deaths():
+    with store.db() as conn:
+        return store.unnotified_deaths(conn)
+
+
+def mark_notified(pet_id):
+    with store.db() as conn:
+        store.mark_notified(conn, pet_id)
