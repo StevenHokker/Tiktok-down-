@@ -1,8 +1,8 @@
 """Игровая логика тамагочи без Telegram и без картинок.
 
-Центральная механика: раз в час (TICK_SECONDS) оценивается активность чата за
-этот час, HP питомца меняется по таблице, начисляется опыт. Час обрабатывается
-ровно один раз: запись статистики с ключом (питомец, начало часа) и условное
+Центральная механика: раз в 20 минут (TICK_SECONDS) оценивается активность чата за
+этот интервал, HP питомца меняется по таблице, начисляется опыт. Интервал обрабатывается
+ровно один раз: запись статистики с ключом (питомец, начало интервала) и условное
 обновление last_tick не дают начислить или списать HP повторно.
 """
 import json
@@ -198,7 +198,7 @@ def add_interaction(chat_id, pet_id, user_id, kind, now=None):
         store.add_interaction(conn, chat_id, pet_id, user_id, kind, int(now if now is not None else time.time()))
 
 
-# ───────────── часовой расчёт ─────────────
+# ───────────── расчёт раз в 20 минут ─────────────
 
 def mark_startup(now=None):
     """При запуске: если бот долго не работал, запоминаем простой."""
@@ -250,6 +250,8 @@ def _process_one(conn, pet_id, now):
         if died:
             xp_gain = 0
         xp = pet["xp"] + xp_gain
+        new_stage = stage_for_xp(xp)
+        evolved = new_stage if (not died and new_stage != stage_for_xp(pet["xp"])) else None
 
         conn.execute(
             "INSERT INTO activity_stats (pet_id, chat_id, interval_start, interval_end, messages, weight, "
@@ -263,6 +265,8 @@ def _process_one(conn, pet_id, now):
         )
         if cur.rowcount != 1:
             raise RuntimeError("час уже обработан")           # откат: повторного начисления не будет
+        if evolved:
+            store.add_evolution(conn, pet["id"], pet["chat_id"], evolved, end)      # цикл сообщит в чат
         if died:
             conn.execute(
                 "INSERT INTO graveyard (id, chat_id, name, look, born_at, died_at, xp, level, stage) "
@@ -272,7 +276,7 @@ def _process_one(conn, pet_id, now):
             )
             conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
         return {"pet_id": pet["id"], "chat_id": pet["chat_id"], "died": died, "level": ev["level"],
-                "skipped": skipped, "hp": hp}
+                "skipped": skipped, "hp": hp, "evolved": evolved}
 
 
 def tick(now=None):
@@ -294,6 +298,46 @@ def tick(now=None):
                     break
         store.prune(conn, now)
     return results
+
+
+def kill_pet(chat_id, now=None):
+    """Досрочная смерть (команда /killpet). Возвращает вид убитого питомца или None, если живого нет.
+
+    Запись сразу помечается как «сообщено»: о смерти расскажет сама команда, а не часовой цикл.
+    """
+    now = int(now if now is not None else time.time())
+    with store.db() as conn:
+        with store.tx(conn):
+            pet = conn.execute("SELECT * FROM pets WHERE chat_id=?", (chat_id,)).fetchone()
+            if pet is None:
+                return None
+            conn.execute(
+                "INSERT INTO graveyard (id, chat_id, name, look, born_at, died_at, xp, level, stage, notified) "
+                "VALUES (?,?,?,?,?,?,?,?,?,1)",
+                (pet["id"], pet["chat_id"], pet["name"], pet["look"], pet["born_at"], now, pet["xp"],
+                 level_for_xp(pet["xp"]), stage_for_xp(pet["xp"])),
+            )
+            conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
+    _alive.discard(chat_id)
+    view = pet_view({"id": pet["id"], "chat_id": pet["chat_id"], "name": pet["name"], "look": pet["look"],
+                     "xp": pet["xp"], "born_at": pet["born_at"], "hp": 0}, died_at=now)
+    view["killed"] = True
+    return view
+
+
+def pending_evolutions():
+    with store.db() as conn:
+        return store.unnotified_evolutions(conn)
+
+
+def mark_evolution_notified(evo_id):
+    with store.db() as conn:
+        store.mark_evolution_notified(conn, evo_id)
+
+
+def graveyard_rows(chat_id):
+    with store.db() as conn:
+        return store.graveyard(conn, chat_id)
 
 
 def pending_deaths():

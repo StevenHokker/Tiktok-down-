@@ -1,4 +1,4 @@
-"""Telegram-часть тамагочи: команды, сбор активности, часовой планировщик."""
+"""Telegram-часть тамагочи: команды, сбор активности, планировщик (расчёт раз в 20 минут)."""
 import asyncio
 import io
 import time
@@ -20,6 +20,7 @@ _MAX_CACHE = 5000
 _task = None
 _attempts = {}
 _create_locks = {}
+_owner_id = None
 
 
 def _blocked(chat_id, user_id):
@@ -49,6 +50,16 @@ async def _send_card(client, chat_id, view, caption, reply_to=None, action=None)
 
 def _view(row):
     return engine.pet_view(row, time.time())
+
+
+async def _is_owner(client, event):
+    """Создатель: аккаунт, под которым работает бот. main.py тоже закрывает /killpet от чужих."""
+    global _owner_id
+    if getattr(event, "out", False):
+        return True
+    if _owner_id is None:
+        _owner_id = (await client.get_me()).id
+    return event.sender_id == _owner_id
 
 
 # ───────────── сбор активности ─────────────
@@ -171,6 +182,18 @@ async def _interact(client, event):
                      event.id, action)
 
 
+async def _kill_command(client, event):
+    """/killpet: досрочно убивает питомца чата. Только создатель."""
+    if not event.is_group or not await _is_owner(client, event):
+        return
+    view = await _run(engine.kill_pet, event.chat_id)
+    if view is None:
+        await client.send_message(event.chat_id, texts.NO_PET_TO_KILL, reply_to=event.id)
+        return
+    log.info("Питомец %s в чате %s убит командой /killpet", view["name"], event.chat_id)
+    await _send_card(client, event.chat_id, view, texts.kill_report(view), event.id)
+
+
 # ───────────── планировщик ─────────────
 
 async def _notify_deaths(client):
@@ -203,6 +226,33 @@ async def _notify_deaths(client):
             _attempts.pop(dead["id"], None)
 
 
+async def _notify_evolutions(client):
+    """«Вылупился» и «вырос»: сообщение в чат с карточкой. Очередь хранится в базе, потерь при перезапуске нет."""
+    for evo in await _run(engine.pending_evolutions):
+        key = ("evo", evo["id"])
+        try:
+            row = await _run(engine.current_pet, evo["chat_id"])
+            if row is not None and row["id"] == evo["pet_id"]:
+                view = _view(row)
+                view["stage"] = evo["stage"]
+                await _send_card(client, evo["chat_id"], view, texts.evolution_text(view["name"], evo["stage"]))
+            done = True
+        except Exception:
+            _attempts[key] = _attempts.get(key, 0) + 1
+            done = _attempts[key] >= settings.NOTIFY_MAX_ATTEMPTS
+            log.warning("Сообщение о взрослении не ушло (попытка %s)", _attempts[key], exc_info=True)
+        if done:
+            await _run(engine.mark_evolution_notified, evo["id"])
+            _attempts.pop(key, None)
+
+
+async def _graveyard_command(client, event):
+    if not event.is_group:
+        return
+    rows = await _run(engine.graveyard_rows, event.chat_id)
+    await client.send_message(event.chat_id, texts.graveyard_text(rows), reply_to=event.id)
+
+
 async def _loop(client):
     while True:
         try:
@@ -212,6 +262,7 @@ async def _loop(client):
                 if res["died"]:
                     log.info("Питомец %s в чате %s умер", res["pet_id"], res["chat_id"])
             await _run(engine.heartbeat, now)
+            await _notify_evolutions(client)
             await _notify_deaths(client)
         except asyncio.CancelledError:
             raise
@@ -221,7 +272,7 @@ async def _loop(client):
 
 
 def start_tamagotchi(client):
-    """Запускает часовой расчёт. Вызывать из работающего main()."""
+    """Запускает расчёт раз в 20 минут. Вызывать из работающего main()."""
     global _task
     if _task is not None and not _task.done():
         return
@@ -241,6 +292,14 @@ def register_tamagotchi(client):
     @client.on(events.NewMessage(pattern=r"(?i)^/(покормить|погладить|поиграть)(?:@\w+)?\s*$"))
     async def pet_interact(event):
         await _interact(client, event)
+
+    @client.on(events.NewMessage(pattern=r"(?i)^/killpet(?:@\w+)?\s*$"))
+    async def pet_kill(event):
+        await _kill_command(client, event)
+
+    @client.on(events.NewMessage(pattern=r"(?i)^/(?:кладбище|graveyard)(?:@\w+)?\s*$"))
+    async def pet_graveyard(event):
+        await _graveyard_command(client, event)
 
     # Всё, что не команда: считается активностью чата. Команды сюда не попадают.
     @client.on(events.NewMessage(pattern=r"^(?!/)"))

@@ -5,7 +5,7 @@
   состояние: healthy sad weak sick dying dead
   действие:  feed pet play
 Примеры: base.png (на всё), adult.png, baby_sick.png, dead.png, feed.png, elder_play.png.
-Нет точного файла: берётся ближайший. Нет файлов вообще: рисуется встроенная заглушка.
+Нет точного файла: берётся ближайший. Нет файлов вообще: рисуется встроенный персонаж.
 """
 import json
 
@@ -24,6 +24,28 @@ BUILTIN_LOOKS = {
     "blob_lilac": (188, 158, 234),
     "blob_sky": (120, 188, 240),
     "blob_lemon": (240, 214, 100),
+}
+
+# Нарисованные кодом персонажи под конкретные имена (см. creatures.py). В случайный выбор не попадают:
+# их выдаёт только names.json (раздел looks). Цвет нужен для яйца и запасных красок.
+CHARACTER_LOOKS = {
+    "leech": (158, 84, 205),      # хуесос
+    "imp": (236, 84, 78),         # чертоплет
+    "surfer": (54, 190, 190),     # сын амелиуса
+    "vacuum": (228, 72, 78),      # пердун пылесосить
+    "polytech": (104, 158, 224),  # алабуга политех
+    "pig": (255, 174, 196),       # 5opka
+    "beast": (116, 104, 214),     # мистер бист
+    "chomper": (255, 128, 102),   # вротберунчик
+    "meteor": (196, 108, 74),     # зигомет
+    "diva": (232, 72, 150),       # Аля еврейка
+    "wheel": (255, 214, 80),      # сруль
+}
+# Цвет яйца для внешностей с картинками (картинок яйца у них нет).
+FILE_LOOK_COLORS = {
+    "domino": (214, 58, 92), "paws": (240, 160, 70),
+    "srul": (255, 214, 80), "borka": (255, 174, 196), "pylesos": (228, 72, 78),
+    "snail": (214, 170, 96), "mrbeast": (116, 104, 214),
 }
 
 
@@ -90,13 +112,24 @@ def random_pool():
 
 
 def is_known(look):
-    return look in BUILTIN_LOOKS or look in list_variants()
+    return look in BUILTIN_LOOKS or look in CHARACTER_LOOKS or look in list_variants()
+
+
+def look_color(look):
+    """Основной цвет внешности: для яйца и запасных красок."""
+    color = BUILTIN_LOOKS.get(look) or CHARACTER_LOOKS.get(look) or FILE_LOOK_COLORS.get(look)
+    if color:
+        return color
+    colors = list(BUILTIN_LOOKS.values())
+    return colors[sum(ord(ch) for ch in look) % len(colors)]
 
 
 def find_image(look, stage, state, action=None):
     if look in BUILTIN_LOOKS:
         return Found(procedural=True)
     files = _files(look)
+    if look in CHARACTER_LOOKS and not files:
+        return Found(procedural=True)          # нет своей картинки: рисуем персонажа кодом
     if not files:
         return Found(procedural=True)
     has_egg_file = any(f[1] == "egg" for f in files)

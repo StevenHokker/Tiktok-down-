@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evolutions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pet_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    stage TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    notified INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS downtime (
     start_ts INTEGER NOT NULL,
     end_ts INTEGER NOT NULL
@@ -177,6 +185,20 @@ def mark_notified(conn, pet_id):
     conn.execute("UPDATE graveyard SET notified=1 WHERE id=?", (pet_id,))
 
 
+# ───────────── взросление: очередь уведомлений ─────────────
+
+def add_evolution(conn, pet_id, chat_id, stage, ts):
+    conn.execute("INSERT INTO evolutions (pet_id, chat_id, stage, ts) VALUES (?,?,?,?)", (pet_id, chat_id, stage, ts))
+
+
+def unnotified_evolutions(conn):
+    return conn.execute("SELECT * FROM evolutions WHERE notified=0 ORDER BY ts, id").fetchall()
+
+
+def mark_evolution_notified(conn, evo_id):
+    conn.execute("UPDATE evolutions SET notified=1 WHERE id=?", (evo_id,))
+
+
 # ───────────── активность ─────────────
 
 def seen_recently(conn, chat_id, user_id, sig, since):
@@ -207,6 +229,7 @@ def prune(conn, now):
     conn.execute("DELETE FROM activity WHERE ts<?", (now - settings.ACTIVITY_KEEP,))
     conn.execute("DELETE FROM activity_stats WHERE interval_end<?", (now - settings.STATS_KEEP,))
     conn.execute("DELETE FROM downtime WHERE end_ts<?", (now - settings.STATS_KEEP,))
+    conn.execute("DELETE FROM evolutions WHERE notified=1 AND ts<?", (now - settings.STATS_KEEP,))
 
 
 # ───────────── взаимодействия ─────────────

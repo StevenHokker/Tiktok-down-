@@ -31,7 +31,7 @@ STATE_DESCRIPTIONS = {
     ],
     "weak": [
         "Еле держится на ногах. Тишина в чате его подтачивает.",
-        "Слабеет с каждым часом без разговоров.",
+        "Слабеет с каждым часом тишины.",
         "Лежит и смотрит в одну точку. Напишите что-нибудь!",
     ],
     "sick": [
@@ -123,3 +123,78 @@ def caption(view):
         f"❤ {view['hp']}/100 · {STATE_LABELS[view['state']]}\n\n"
         f"{describe(view['state'])}"
     )
+
+
+# ───────────── /killpet ─────────────
+
+NO_PET_TO_KILL = "🔪 Убивать некого: в чате нет живого питомца."
+
+KILL_STORIES = [
+    "{name} даже пикнуть не успел: его схватили за шкирку и прогнали через мясорубку. С другого конца "
+    "вылезли шесть аккуратных котлет и один глаз, который ещё минуту укоризненно моргал.",
+    "{name} лопнул, как перезрелый арбуз. Кишки гирляндой повисли на люстре, ковёр стал красным навсегда, "
+    "а один зуб до сих пор катится по полу и стучит о плинтус.",
+    "Топор вошёл в {name} по самую рукоятку. Брызнуло так, что обои сменили цвет, а из угла ещё долго "
+    "доносилось бульканье.",
+    "{name} разобрали на запчасти без наркоза. Лапы лежат в миске, хвост висит на гвоздике, "
+    "а лужа на полу уже учится быть озером.",
+    "Бензопила взвыла один раз. Потолок теперь в красных веснушках, на стене остался силуэт {name} "
+    "в натуральную величину, и он всё ещё слегка дёргается.",
+    "{name} сплющило катком: остался блин с глазами и тихое «хлюп». Соскрести его можно, "
+    "но лопатой, и лучше всем чатом.",
+]
+
+
+def kill_report(view):
+    story = random.choice(KILL_STORIES).format(name=view["name"])
+    return (
+        f"🔪 Питомец {view['name']} убит.\n\n{story}\n\n"
+        f"Прожил: {format_age_short(view['age'])} · уровень {view['level']} · {STAGE_NAMES[view['stage']]}\n"
+        "Завести нового: /питомец завести"
+    )
+
+
+def format_age_short(seconds):
+    from .engine import format_age
+    return format_age(seconds)
+
+
+# ───────────── взросление ─────────────
+
+HATCHED = "🐣 Питомец {name} вылупился!"
+GREW = "🌱 Питомец {name} вырос! Теперь он {stage}!"
+STAGE_NOUNS = {"baby": "малыш", "teen": "подросток", "adult": "взрослый", "elder": "старейшина"}
+
+
+def evolution_text(name, stage):
+    if stage == "baby":
+        return HATCHED.format(name=name)
+    return GREW.format(name=name, stage=STAGE_NOUNS.get(stage, STAGE_NAMES.get(stage, stage).lower()))
+
+
+# ───────────── кладбище ─────────────
+
+GRAVEYARD_EMPTY = "🪦 На кладбище этого чата пока пусто: ни один питомец ещё не умер."
+GRAVEYARD_SHOW = 15
+
+
+def graveyard_text(rows):
+    """rows: записи из архива, свежие первыми."""
+    import time as _time
+    from .engine import format_age
+    if not rows:
+        return GRAVEYARD_EMPTY
+    lived = lambda r: r["died_at"] - r["born_at"]
+    best = max(rows, key=lived)
+    lines = [
+        "🪦 Кладбище питомцев",
+        f"Похоронено: {len(rows)} · рекорд: {best['name']} ({format_age(lived(best))})",
+        "",
+    ]
+    for i, r in enumerate(rows[:GRAVEYARD_SHOW], 1):
+        date = _time.strftime("%d.%m.%Y", _time.localtime(r["died_at"]))
+        lines.append(f"{i}. {r['name']} · {STAGE_NAMES.get(r['stage'], r['stage'])}, ур. {r['level']} · "
+                     f"прожил {format_age(lived(r))} · † {date}")
+    if len(rows) > GRAVEYARD_SHOW:
+        lines.append(f"…и ещё {len(rows) - GRAVEYARD_SHOW}")
+    return "\n".join(lines)

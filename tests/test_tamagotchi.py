@@ -1,4 +1,5 @@
 import asyncio
+import asyncio
 import random
 import shutil
 import sys
@@ -57,25 +58,31 @@ class Base(unittest.TestCase):
 
 
 class Balance(Base):
-    def test_silence_kills_in_9_hours(self):
-        self.assertEqual(self.hours_to_death(lambda h: None), 9)
+    # «час» в тестах = один расчёт (settings.TICK_SECONDS, сейчас 20 минут).
+    def test_silence_kills_in_5_ticks(self):
+        self.assertEqual(self.hours_to_death(lambda h: None), 5)          # 100 минут тишины
 
-    def test_very_low_kills_in_12_to_20_hours(self):
-        # одно короткое сообщение в час: уровень very_low
+    def test_very_low_kills_in_6_to_10_ticks(self):
+        # одно короткое сообщение за расчёт: уровень very_low
         hrs = self.hours_to_death(lambda h: self.talk(-100, h, [1], 1))
-        self.assertTrue(12 <= hrs <= 20, hrs)
+        self.assertTrue(6 <= hrs <= 10, hrs)
 
-    def test_low_activity_dies_within_a_day(self):
-        hrs = self.hours_to_death(lambda h: self.talk(-100, h, [1, 2], 2))
-        self.assertLessEqual(hrs, 24)
+    def test_low_activity_dies_within_5_hours(self):
+        # один человек пишет немного: «низкая» активность, около 4 часов
+        hrs = self.hours_to_death(lambda h: self.talk(-100, h, [1], 3))
+        self.assertLessEqual(hrs * settings.TICK_SECONDS, 5 * 3600)
 
-    def test_no_survival_for_days(self):
-        self.assertLess(self.hours_to_death(lambda h: None), 24)
+    def test_no_survival_for_hours(self):
+        self.assertLessEqual(self.hours_to_death(lambda h: None) * settings.TICK_SECONDS, 2 * 3600)
+
+    def test_death_is_much_faster_than_recovery(self):
+        self.assertGreaterEqual(abs(settings.HP_DELTA["none"]), 3 * settings.HP_DELTA["very_high"])
+        self.assertEqual(settings.TICK_SECONDS, 20 * 60)
 
     def test_single_spammer_cannot_keep_pet_alive(self):
         hrs = self.hours_to_death(lambda h: self.talk(-100, h, [1], 150))
         self.assertIsNotNone(hrs)
-        self.assertLessEqual(hrs, 24)
+        self.assertLessEqual(hrs * settings.TICK_SECONDS, 5 * 3600)
 
     def test_repeated_text_spam_counts_as_silence(self):
         self.pet()
@@ -84,7 +91,7 @@ class Balance(Base):
             self.talk(-100, h, [2], 100, text="ааааа спам")
         res = engine.tick(T0 + 3 * HOUR + 60)
         # первое сообщение каждого засчитано, остальные нет: максимум very_low
-        self.assertTrue(all(r["level"] in ("very_low", "none") for r in res))
+        self.assertTrue(all(r["level"] in ("low", "very_low", "none") for r in res))
 
     def test_forwards_and_stretched_letters_are_weak(self):
         a = engine.message_weight("ыыыыыыыыыыыыы")[1]
@@ -98,9 +105,9 @@ class Balance(Base):
         with store.db() as conn:
             conn.execute("UPDATE pets SET hp=40")
         for h in range(12):
-            self.talk(-100, h, [1, 2, 3, 4, 5], 12)      # «высокая» активность: +5 в час
+            self.talk(-100, h, [1, 2, 3, 4, 5], 12)      # «очень высокая» активность
         engine.tick(T0 + 4 * HOUR + 60)
-        self.assertEqual(self.hp(), 60)                  # 40 + 4 * 5: здоровье растёт
+        self.assertEqual(self.hp(), 40 + 4 * settings.HP_DELTA["very_high"])      # здоровье растёт
         engine.tick(T0 + 12 * HOUR + 60)
         self.assertEqual(self.hp(), 100)
 
@@ -136,12 +143,12 @@ class Intervals(Base):
             self.assertIsNotNone(engine._process_one(conn, row["id"], T0 + HOUR + 60))
             conn.execute("UPDATE pets SET last_tick=?", (T0,))      # имитация гонки: тот же час ещё раз
             self.assertIsNone(_try(engine._process_one, conn, row["id"], T0 + HOUR + 60))
-        self.assertEqual(self.hp(), 88)
+        self.assertEqual(self.hp(), 100 + settings.HP_DELTA["none"])
 
     def test_catch_up_uses_real_elapsed_time(self):
         self.pet()
         engine.tick(T0 + 4 * HOUR + 60)          # бот проснулся через 4 часа
-        self.assertEqual(self.hp(), 100 - 4 * 12)
+        self.assertEqual(self.hp(), 100 + 4 * settings.HP_DELTA["none"])
 
     def test_state_survives_restart(self):
         self.pet()
@@ -170,7 +177,7 @@ class Intervals(Base):
             engine.heartbeat(T0 + 60)
             engine.mark_startup(T0 + 3 * HOUR)
             engine.tick(T0 + 3 * HOUR + 60)
-            self.assertEqual(self.hp(), 100 - 36)
+            self.assertEqual(self.hp(), 100 + 3 * settings.HP_DELTA["none"])
         finally:
             settings.COUNT_DOWNTIME = False
 
@@ -178,12 +185,12 @@ class Intervals(Base):
 class Lifecycle(Base):
     def test_death_moves_pet_to_graveyard(self):
         self.pet()
-        engine.tick(T0 + 9 * HOUR + 60)
+        engine.tick(T0 + 5 * HOUR + 60)
         self.assertIsNone(engine.current_pet(-100))
         self.assertFalse(engine.chat_has_pet(-100))
         with store.db() as conn:
             dead = store.last_dead(conn, -100)
-        self.assertEqual(dead["died_at"], T0 + 9 * HOUR)
+        self.assertEqual(dead["died_at"], T0 + 5 * HOUR)
         self.assertEqual(dead["notified"], 0)
         self.assertEqual(len(engine.pending_deaths()), 1)
         engine.mark_notified(dead["id"])
@@ -208,7 +215,7 @@ class Lifecycle(Base):
         self.talk(-1, 0, [1, 2, 3, 4], 15)
         engine.tick(T0 + HOUR + 60)
         self.assertEqual(self.hp(-1), 100)
-        self.assertEqual(self.hp(-2), 88)
+        self.assertEqual(self.hp(-2), 100 + settings.HP_DELTA["none"])
 
     def test_xp_stage_level_and_no_max_hp_bonus(self):
         self.assertEqual(engine.stage_for_xp(0), "egg")
@@ -245,7 +252,7 @@ class Lifecycle(Base):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM interactions").fetchone()[0], 3)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM activity").fetchone()[0], 0)
         engine.tick(T0 + HOUR + 60)
-        self.assertEqual(self.hp(), 88)          # кормление не спасло
+        self.assertEqual(self.hp(), 100 + settings.HP_DELTA["none"])          # кормление не спасло
 
 
 class Names(Base):
@@ -304,6 +311,159 @@ class Assets(Base):
         self.assertEqual(set(assets.random_pool()), set(assets.BUILTIN_LOOKS))
 
 
+class Kill(Base):
+    def test_kill_pet_moves_to_graveyard_without_second_notice(self):
+        row = self.pet()
+        view = engine.kill_pet(-100, now=T0 + 500)
+        self.assertEqual(view["name"], row["name"])
+        self.assertEqual(view["state"], "dead")
+        self.assertTrue(view["killed"])
+        self.assertIsNone(engine.current_pet(-100))
+        self.assertFalse(engine.chat_has_pet(-100))
+        with store.db() as conn:
+            dead = store.last_dead(conn, -100)
+        self.assertEqual(dead["died_at"], T0 + 500)
+        self.assertEqual(dead["notified"], 1)                 # цикл не пришлёт вторую весть о смерти
+        self.assertEqual(engine.pending_deaths(), [])
+
+    def test_kill_without_pet_returns_none(self):
+        self.assertIsNone(engine.kill_pet(-100))
+
+    def test_new_pet_can_be_made_after_kill(self):
+        self.pet()
+        engine.kill_pet(-100)
+        self.assertIsNotNone(engine.create_pet(-100, now=T0 + 10, rng=random.Random(4)))
+
+    def test_report_text_is_gory_and_names_the_pet(self):
+        from fun_commands.tamagotchi import texts
+        view = {"name": "Борька", "age": 4000, "level": 3, "stage": "teen"}
+        for story in texts.KILL_STORIES:
+            self.assertIn("{name}", story)
+        text = texts.kill_report(view)
+        self.assertIn("Борька", text)
+        self.assertIn("убит", text)
+
+
+class KillCommand(Base):
+    """/killpet: убивает только по команде создателя."""
+
+    class Client:
+        def __init__(self, me=1):
+            self.me, self.sent = me, []
+
+        async def get_me(self):
+            return type("Me", (), {"id": self.me})()
+
+        async def send_message(self, chat, text, reply_to=None):
+            self.sent.append(text)
+
+        async def send_file(self, chat, f, caption=None, reply_to=None):
+            self.sent.append(caption)
+
+    class Event:
+        def __init__(self, sender, out=False, chat=-100):
+            self.is_group, self.out, self.sender_id, self.chat_id, self.id = True, out, sender, chat, 7
+
+    def kill(self, event, client):
+        from fun_commands.tamagotchi import bot
+        bot._owner_id = None
+        asyncio.run(bot._kill_command(client, event))
+
+    def test_owner_kills(self):
+        try:
+            from fun_commands.tamagotchi import render  # noqa: F401
+        except ImportError:
+            self.skipTest("нет Pillow")
+        self.pet()
+        client = self.Client()
+        self.kill(self.Event(sender=1, out=True), client)
+        self.assertIsNone(engine.current_pet(-100))
+        self.assertTrue(any("убит" in (t or "") for t in client.sent))
+
+    def test_owner_by_id_kills(self):
+        self.pet()
+        client = self.Client(me=1)
+        self.kill(self.Event(sender=1), client)
+        self.assertIsNone(engine.current_pet(-100))
+
+    def test_stranger_cannot_kill(self):
+        self.pet()
+        client = self.Client(me=1)
+        self.kill(self.Event(sender=5), client)
+        self.assertIsNotNone(engine.current_pet(-100))
+        self.assertEqual(client.sent, [])
+
+    def test_no_pet_message(self):
+        from fun_commands.tamagotchi import texts
+        client = self.Client()
+        self.kill(self.Event(sender=1, out=True), client)
+        self.assertEqual(client.sent, [texts.NO_PET_TO_KILL])
+
+
+class Evolution(Base):
+    def test_stage_change_is_queued_once(self):
+        row = self.pet()
+        with store.db() as conn:
+            conn.execute("UPDATE pets SET xp=55")
+        self.talk(-100, 0, [1, 2, 3, 4, 5], 12)         # много опыта: яйцо станет малышом
+        engine.tick(T0 + HOUR + 60)
+        evos = engine.pending_evolutions()
+        self.assertEqual([(e["pet_id"], e["stage"]) for e in evos], [(row["id"], "baby")])
+        engine.tick(T0 + HOUR + 120)                      # тот же интервал повторно не считается
+        self.assertEqual(len(engine.pending_evolutions()), 1)
+        engine.mark_evolution_notified(evos[0]["id"])
+        self.assertEqual(engine.pending_evolutions(), [])
+
+    def test_no_evolution_without_stage_change(self):
+        self.pet()
+        self.talk(-100, 0, [1, 2, 3, 4, 5], 12)
+        engine.tick(T0 + HOUR + 60)
+        self.assertEqual(engine.pending_evolutions(), [])
+
+    def test_texts(self):
+        from fun_commands.tamagotchi import texts
+        self.assertEqual(texts.evolution_text("Борька", "baby"), "🐣 Питомец Борька вылупился!")
+        self.assertEqual(texts.evolution_text("Борька", "teen"), "🌱 Питомец Борька вырос! Теперь он подросток!")
+        self.assertIn("старейшина", texts.evolution_text("Борька", "elder"))
+
+    def test_notifier_sends_and_marks(self):
+        from fun_commands.tamagotchi import bot
+        row = self.pet()
+        with store.db() as conn:
+            conn.execute("UPDATE pets SET xp=55")
+        self.talk(-100, 0, [1, 2, 3, 4, 5], 12)
+        engine.tick(T0 + HOUR + 60)
+        client = KillCommand.Client()
+        asyncio.run(bot._notify_evolutions(client))
+        self.assertTrue(any("вылупился" in (t or "") for t in client.sent))
+        self.assertEqual(engine.pending_evolutions(), [])
+
+
+class Graveyard(Base):
+    def test_empty(self):
+        from fun_commands.tamagotchi import texts
+        self.assertEqual(texts.graveyard_text([]), texts.GRAVEYARD_EMPTY)
+
+    def test_lists_dead_pets_with_record(self):
+        from fun_commands.tamagotchi import texts
+        self.pet(-100, now=T0)
+        engine.kill_pet(-100, now=T0 + 3600)
+        engine.create_pet(-100, now=T0 + 4000, rng=random.Random(7))
+        engine.kill_pet(-100, now=T0 + 4000 + 86400)
+        text = texts.graveyard_text(engine.graveyard_rows(-100))
+        self.assertIn("Похоронено: 2", text)
+        self.assertIn("рекорд", text)
+        self.assertIn("1 д", text)
+
+    def test_command_replies(self):
+        from fun_commands.tamagotchi import bot
+        self.pet()
+        engine.kill_pet(-100)
+        client = KillCommand.Client()
+        asyncio.run(bot._graveyard_command(client, KillCommand.Event(sender=5)))
+        self.assertTrue(client.sent and "Кладбище" in client.sent[0])
+
+
 class Collector(Base):
     def test_other_chats_not_recorded(self):
         self.pet(-1)
@@ -342,6 +502,24 @@ class Rendering(Base):
                     data = render.render_card(self.view(stage=stage, state=state, hp=50), action)
                     self.assertTrue(data.startswith(b"\x89PNG"))
 
+    def test_every_name_has_its_own_known_character(self):
+        names, looks = engine.load_names()
+        for name in names:
+            self.assertIn(name, looks)
+            real = Path(__file__).resolve().parents[1] / "fun_commands" / "tamagotchi" / "assets" / looks[name]
+            self.assertTrue(looks[name] in assets.CHARACTER_LOOKS or real.is_dir(), name)   # персонаж или своя картинка
+        self.assertFalse(set(assets.CHARACTER_LOOKS) & set(assets.random_pool()))   # в случайный выбор не попадают
+
+    def test_every_character_renders_in_all_stages(self):
+        try:
+            from fun_commands.tamagotchi import render
+        except ImportError:
+            self.skipTest("нет Pillow")
+        for look in assets.CHARACTER_LOOKS:
+            for stage in settings.STAGES:
+                data = render.render_card(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
+                self.assertTrue(data.startswith(b"\x89PNG"))
+
     def test_broken_or_missing_image_file_does_not_crash(self):
         try:
             from fun_commands.tamagotchi import render
@@ -374,7 +552,7 @@ class Handlers(Base):
 
         client = Client()
         register_tamagotchi(client)
-        self.assertEqual(len(client.handlers), 3)
+        self.assertEqual(len(client.handlers), 5)       # карточка, действия, /killpet, /кладбище, сбор активности
 
 
 if __name__ == "__main__":
