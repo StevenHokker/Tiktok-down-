@@ -46,14 +46,25 @@ _device = {
     if getattr(_config, key, None)
 }
 
-client = TelegramClient(
-    SESSION_NAME,
-    API_ID,
-    API_HASH,
-    lang_code="ru",
-    system_lang_code="ru-RU",
-    **_device,
-)
+# Смена аккаунта (/сменаакк): если на прошлом запуске вошли в новый аккаунт, подменяем файл
+# сессии сейчас, пока клиент не создан и файл никто не держит. Белый список (whitelist.db) не трогаем.
+from administration import account_switch
+
+account_switch.apply_pending_swap(SESSION_NAME)
+
+
+def _new_client(session):
+    return TelegramClient(
+        session,
+        API_ID,
+        API_HASH,
+        lang_code="ru",
+        system_lang_code="ru-RU",
+        **_device,
+    )
+
+
+client = _new_client(SESSION_NAME)
 
 
 # ═══════════ ДОСТУП: белый список, права команд, владелец ═══════════
@@ -1033,6 +1044,13 @@ register_log_viewer(client, _original_add_event_handler, is_owner_event)
 from administration.themes import register_themes
 register_themes(client, _original_add_event_handler, is_owner_event)
 
+# Смена аккаунта бота: /сменаакк. Только владелец, только «Избранное».
+from administration.account_switch import register_account_switch
+register_account_switch(
+    client, _original_add_event_handler, is_owner_event,
+    SESSION_NAME, _new_client, lambda: OWNER_ID,
+)
+
 from internals.human_behavior import install_human_behavior
 install_human_behavior(client)
 
@@ -1079,6 +1097,13 @@ async def main():
     # считались бы чужими и получали отказ.
     me = await client.get_me()
     OWNER_ID = me.id
+
+    # У каждого аккаунта свой кэш чатов: после смены аккаунта подгружаем диалоги и проверяем,
+    # состоит ли новый аккаунт в чатах белого списка. Сам список не меняется.
+    access_ok, access_missing = await account_switch.warm_whitelist_access(client, ALLOWED_CHATS)
+    await account_switch.announce_switch(
+        client, SESSION_NAME, access_ok, access_missing, len(ALLOWED_CHATS),
+    )
 
     from internals.members_cache import start_members_refresher
     start_members_refresher(client)

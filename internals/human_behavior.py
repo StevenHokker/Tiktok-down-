@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import math
 import random
 import time
 
@@ -28,15 +29,34 @@ MIN_GAP_PER_CHAT = 0
 GAP_JITTER = (1.0, 2.2)     # во сколько раз пауза может вырасти
 # Не больше стольких сообщений в минуту на чат (лимит Telegram ~20/мин): без FloodWait.
 MAX_PER_MINUTE = 15
+# И не больше стольких на весь аккаунт, во всех чатах вместе.
+GLOBAL_PER_MINUTE = 25
+GLOBAL_GAP = (0.4, 1.3)     # минимальная пауза между любыми двумя отправками (сек)
 
 # Пометить сообщение прочитанным перед ответом. По умолчанию выключено: у владельца аккаунта
 # в чате пропадут непрочитанные.
 READ_BEFORE_REPLY = True
+READ_DELAY = (0.3, 1.4)     # пауза «открыл чат» перед отметкой «прочитано»
 
 # Пауза перед внутренними командами владельца (/cmdlog, /botlog): их отчёт
 # уходит в «Избранное», где обычная задержка отправки не действует.
 INTERNAL_DELAY = (1.0, 1.0)
-FIXED_DELAY = 1.5  # единственная задержка перед отправкой
+
+# Время набора считается от длины текста: у каждого сообщения своя скорость (знаков в секунду).
+TYPING_CPS = (4.5, 9.0)
+TYPING_LIMITS = (0.9, 8.0)  # короче и дольше индикатор «печатает» не бывает (сек)
+LONG_TEXT = 120             # текст длиннее набирается в два захода с паузой между ними
+# «Прочитал и подумал» перед началом набора: чаще около 1,3 с, иногда заметно дольше.
+THINK_MEDIAN, THINK_SIGMA, THINK_LIMITS = 1.3, 0.45, (0.5, 6.0)
+SLOW_CHANCE, SLOW_EXTRA = 0.03, (4.0, 12.0)   # редко «отвлёкся» ещё на несколько секунд
+# Сразу после запуска ответы растягиваются, чтобы накопившиеся команды не вылетели пачкой.
+COLD_START_SEC, COLD_START_SPREAD = 90, 12.0
+# Серия быстрых ответов в одном чате: после BURST_FREE сообщений за BURST_WINDOW секунд
+# перед следующим добавляется пауза.
+BURST_WINDOW, BURST_FREE, BURST_EXTRA = 20, 3, (2.0, 6.0)
+
+# Общий множитель всех пауз. В config.py: HUMAN_PROFILE = "быстрый" | "обычный" | "осторожный"
+PROFILES = {"быстрый": 0.6, "обычный": 1.0, "осторожный": 1.6}
 
 _LOCKS_LIMIT = 500
 _VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
@@ -63,6 +83,38 @@ def _fire(coro):
     task.add_done_callback(_BG.discard)
 
 
+def speed_factor():
+    """Множитель пауз из config.py (HUMAN_PROFILE или число HUMAN_SPEED); по умолчанию 1."""
+    try:
+        import config
+    except Exception:
+        return 1.0
+    value = getattr(config, "HUMAN_SPEED", None)
+    if isinstance(value, (int, float)) and 0.2 <= value <= 5:
+        return float(value)
+    return PROFILES.get(str(getattr(config, "HUMAN_PROFILE", "обычный")).lower(), 1.0)
+
+
+def _lognorm(median, sigma, limits, rng=random):
+    return min(limits[1], max(limits[0], rng.lognormvariate(math.log(median), sigma)))
+
+
+def typing_duration(text, rng=random):
+    """Сколько держать индикатор «печатает»: зависит от длины текста и скорости «набора»."""
+    n = len((text or "").strip())
+    seconds = 0.4 + n / rng.uniform(*TYPING_CPS)
+    seconds = min(TYPING_LIMITS[1], max(TYPING_LIMITS[0], seconds))
+    return seconds * speed_factor()
+
+
+def think_delay(rng=random):
+    """Пауза между «увидел сообщение» и началом набора."""
+    delay = _lognorm(THINK_MEDIAN, THINK_SIGMA, THINK_LIMITS, rng)
+    if rng.random() < SLOW_CHANCE:
+        delay += rng.uniform(*SLOW_EXTRA)
+    return delay * speed_factor()
+
+
 async def internal_pause():
     """Случайная пауза перед выполнением внутренней команды."""
     await asyncio.sleep(random.uniform(*INTERNAL_DELAY))
@@ -78,6 +130,8 @@ def install_human_behavior(client):
     chat_locks = {}
     last_sent = {}
     sent_log = {}          # key -> времена последних отправок (для лимита в минуту)
+    global_log = []        # времена отправок по всем чатам (общий лимит аккаунта)
+    started = time.monotonic()
     read_done = set()      # (key, msg_id), которые уже помечены прочитанными
 
     def chat_key(entity, entity_id):
@@ -118,14 +172,30 @@ def install_human_behavior(client):
                 kwargs["reply_to"] = default_reply[1]
 
     async def pace(key):
-        """Пауза между сообщениями чата (случайная) и лимит сообщений в минуту."""
+        """Пауза между сообщениями чата (случайная), лимит в минуту и пауза после серии ответов."""
         now = time.monotonic()
+        k = speed_factor()
         gap = MIN_GAP_PER_CHAT * random.uniform(*GAP_JITTER) if MIN_GAP_PER_CHAT else 0
         wait = gap - (now - last_sent[key]) if key in last_sent else 0
         stamps = [t for t in sent_log.get(key, ()) if now - t < 60]
         sent_log[key] = stamps
         if MAX_PER_MINUTE and len(stamps) >= MAX_PER_MINUTE:
             wait = max(wait, 60 - (now - stamps[0]) + random.uniform(0.2, 1.0))
+        if BURST_FREE and sum(1 for t in stamps if now - t < BURST_WINDOW) >= BURST_FREE:
+            wait += random.uniform(*BURST_EXTRA) * k
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+    async def pace_global():
+        """Общий темп аккаунта: пауза между любыми отправками и лимит в минуту на все чаты."""
+        now = time.monotonic()
+        global_log[:] = [t for t in global_log if now - t < 60]
+        wait = 0
+        if GLOBAL_PER_MINUTE and len(global_log) >= GLOBAL_PER_MINUTE:
+            wait = 60 - (now - global_log[0]) + random.uniform(0.2, 1.0)
+        if global_log and GLOBAL_GAP:
+            gap = random.uniform(*GLOBAL_GAP) * speed_factor()
+            wait = max(wait, gap - (now - global_log[-1]))
         if wait > 0:
             await asyncio.sleep(wait)
 
@@ -133,6 +203,13 @@ def install_human_behavior(client):
         now = time.monotonic()
         last_sent[key] = now
         sent_log.setdefault(key, []).append(now)
+        global_log.append(now)
+
+    def think():
+        delay = think_delay()
+        if time.monotonic() - started < COLD_START_SEC:
+            delay += random.uniform(0, COLD_START_SPREAD) * speed_factor()
+        return delay
 
     async def maybe_read(entity, key, kwargs):
         reply_to = kwargs.get("reply_to")
@@ -144,10 +221,24 @@ def install_human_behavior(client):
         if len(read_done) > 2000:
             read_done.clear()
         read_done.add(mark)
+        await asyncio.sleep(random.uniform(*READ_DELAY) * speed_factor())
         try:
             await client.send_read_acknowledge(entity, max_id=reply_to)
         except Exception:
             pass
+
+    async def type_text(entity, text):
+        """Индикатор «печатает» на время, пропорциональное тексту. Длинный текст: два захода."""
+        total = typing_duration(text)
+        parts = [total] if len(text) <= LONG_TEXT else [total * 0.6, total * 0.4]
+        for i, duration in enumerate(parts):
+            try:
+                async with client.action(entity, "typing"):
+                    await asyncio.sleep(duration)
+            except Exception:
+                await asyncio.sleep(duration)
+            if i < len(parts) - 1:
+                await asyncio.sleep(random.uniform(0.5, 2.0) * speed_factor())
 
     async def human_send_message(*args, **kwargs):
         # Параметры прежних версий принимаем, но Telethon их не получает.
@@ -184,13 +275,10 @@ def install_human_behavior(client):
         # Одно сообщение в чат за раз: ответы не вылетают пачкой.
         async with get_lock(key):
             await pace(key)
+            await pace_global()
             await maybe_read(entity, key, kwargs)
-
-            try:
-                async with client.action(entity, "typing"):
-                    await asyncio.sleep(FIXED_DELAY)
-            except Exception:
-                await asyncio.sleep(FIXED_DELAY)
+            await asyncio.sleep(think())
+            await type_text(entity, text)
 
             try:
                 return await original_send_message(*args, **kwargs)
@@ -212,8 +300,9 @@ def install_human_behavior(client):
         key = chat_key(entity, entity_id)
         async with get_lock(key):
             await pace(key)
+            await pace_global()
             await maybe_read(entity, key, kwargs)
-            await asyncio.sleep(FIXED_DELAY)
+            await asyncio.sleep(think() + random.uniform(0.3, 1.2) * speed_factor())
         cm = None
         try:                                   # индикатор не получился — шлём без него
             cm = client.action(entity, action_kind(file))
@@ -237,7 +326,8 @@ def install_human_behavior(client):
     client._human_behavior_installed = True
 
     log.info(
-        "Human Behavior активен: пауза перед отправкой %.1f сек, пауза между сообщениями "
-        "в чате %.1f–%.1f сек, не больше %d сообщений в минуту на чат, файлы с индикатором загрузки",
-        FIXED_DELAY, MIN_GAP_PER_CHAT * GAP_JITTER[0], MIN_GAP_PER_CHAT * GAP_JITTER[1], MAX_PER_MINUTE,
+        "Human Behavior активен: набор %.1f–%.1f сек по длине текста, пауза «подумать» ~%.1f сек, "
+        "не больше %d сообщений в минуту на чат и %d на весь аккаунт, файлы с индикатором загрузки, "
+        "множитель пауз %.1f",
+        TYPING_LIMITS[0], TYPING_LIMITS[1], THINK_MEDIAN, MAX_PER_MINUTE, GLOBAL_PER_MINUTE, speed_factor(),
     )

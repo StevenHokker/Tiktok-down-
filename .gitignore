@@ -13,6 +13,8 @@ tokens.json
 *.session
 *.session-*
 *.session*
+*_pending.json
+*_switch_report.json
 cookies.txt
 cookies.json
 *.pem
