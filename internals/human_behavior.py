@@ -36,7 +36,7 @@ READ_BEFORE_REPLY = True
 # Пауза перед внутренними командами владельца (/cmdlog, /botlog): их отчёт
 # уходит в «Избранное», где обычная задержка отправки не действует.
 INTERNAL_DELAY = (1.0, 1.0)
-FIXED_DELAY = 1.2  # единственная задержка перед отправкой
+FIXED_DELAY = 1.5  # единственная задержка перед отправкой
 
 _LOCKS_LIMIT = 500
 _VIDEO_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
@@ -184,7 +184,7 @@ def install_human_behavior(client):
         # Одно сообщение в чат за раз: ответы не вылетают пачкой.
         async with get_lock(key):
             await pace(key)
-            _fire(maybe_read(entity, key, kwargs))
+            await maybe_read(entity, key, kwargs)
 
             try:
                 async with client.action(entity, "typing"):
@@ -212,7 +212,7 @@ def install_human_behavior(client):
         key = chat_key(entity, entity_id)
         async with get_lock(key):
             await pace(key)
-            _fire(maybe_read(entity, key, kwargs))
+            await maybe_read(entity, key, kwargs)
             await asyncio.sleep(FIXED_DELAY)
         cm = None
         try:                                   # индикатор не получился — шлём без него
