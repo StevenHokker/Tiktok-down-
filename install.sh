@@ -9,7 +9,7 @@ say() { printf '\n==> %s\n' "$*"; }
 if [ -n "$TERMUX_VERSION" ] || [ -d /data/data/com.termux ]; then
     say "Termux: ставлю программы"
     pkg update -y
-    pkg install -y python git nodejs ffmpeg nano python-pillow
+    pkg install -y python git nodejs ffmpeg nano python-pillow python-numpy libcairo
     PIP="pip"
 else
     command -v python3 >/dev/null || { echo "Нужен Python 3.9+ (python3)."; exit 1; }

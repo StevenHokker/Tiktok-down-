@@ -1,6 +1,7 @@
 """Telegram-часть тамагочи: команды, сбор активности, планировщик (расчёт раз в 20 минут)."""
 import asyncio
 import io
+import threading
 import time
 
 from telethon import events
@@ -21,6 +22,7 @@ _task = None
 _attempts = {}
 _create_locks = {}
 _owner_id = None
+_gif_lock = threading.Lock()      # GIF рисуем по одному: на телефоне это самая тяжёлая операция
 
 
 def _blocked(chat_id, user_id):
@@ -46,6 +48,97 @@ async def _send_card(client, chat_id, view, caption, reply_to=None, action=None)
     except Exception:
         log.warning("Карточка питомца не нарисована, отправляю текст", exc_info=True)
         return await client.send_message(chat_id, caption, reply_to=reply_to)
+
+
+def _gif_job(view, action, gains):
+    from . import anim
+    with _gif_lock:
+        return anim.render_action_gif(view, action, gains)
+
+
+def _video_job(view, action, gains):
+    from . import anim
+    with _gif_lock:
+        return anim.render_action_video(view, action, gains)
+
+
+_video_checked = None
+
+
+def _video_ready():
+    """Есть ли ffmpeg. Если нет, один раз пишем в лог и дальше сразу идём в GIF."""
+    global _video_checked
+    if _video_checked is None:
+        from . import anim
+        _video_checked = bool(anim.ffmpeg_path())
+        if not _video_checked:
+            log.warning("ffmpeg не найден: действия питомца идут GIF-ом. В Termux: pkg install ffmpeg")
+    return _video_checked
+
+
+class _NoAction:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+def _upload_action(client, chat_id):
+    """Пока готовим видео, в чате висит «отправляет видео». Клиенты без .action работают и так."""
+    maker = getattr(client, "action", None)
+    try:
+        return maker(chat_id, "video") if callable(maker) else _NoAction()
+    except Exception:
+        return _NoAction()
+
+
+async def _send_video(client, chat_id, caption, reply_to, packed):
+    data, thumb, width, height, duration = packed
+    bio = io.BytesIO(data)
+    bio.name = "pet.mp4"
+    extra = {"supports_streaming": True}
+    try:
+        from telethon.tl.types import DocumentAttributeAnimated, DocumentAttributeVideo
+        extra["attributes"] = [DocumentAttributeVideo(duration=int(round(duration)), w=width, h=height, supports_streaming=True),
+                               DocumentAttributeAnimated()]                    # без звука, играет по кругу как GIF
+    except Exception:
+        pass
+    if thumb:
+        pic = io.BytesIO(thumb)
+        pic.name = "thumb.jpg"
+        extra["thumb"] = pic                                                  # превью видно сразу, пока видео догружается
+    return await client.send_file(chat_id, bio, caption=caption, reply_to=reply_to, **extra)
+
+
+async def _send_gif(client, chat_id, caption, reply_to, data):
+    bio = io.BytesIO(data)
+    bio.name = "pet.gif"
+    extra = {}
+    try:
+        from telethon.tl.types import DocumentAttributeAnimated
+        extra["attributes"] = [DocumentAttributeAnimated()]
+    except Exception:
+        pass
+    return await client.send_file(chat_id, bio, caption=caption, reply_to=reply_to, **extra)
+
+
+async def _send_action(client, chat_id, view, caption, reply_to, action, gains):
+    """Действие: видео (быстро и чётко). Нет ffmpeg: GIF. Не вышло совсем: обычная картинка."""
+    if settings.ANIM_ENABLED:
+        async with _upload_action(client, chat_id):
+            if settings.ANIM_FORMAT == "video" and _video_ready():
+                try:
+                    packed = await _run(_video_job, view, action, gains)
+                    return await _send_video(client, chat_id, caption, reply_to, packed)
+                except Exception:
+                    log.warning("Видео действия не вышло, пробую GIF", exc_info=True)
+            try:
+                data = await _run(_gif_job, view, action, gains)
+                return await _send_gif(client, chat_id, caption, reply_to, data)
+            except Exception:
+                log.warning("Анимация действия не вышла, отправляю картинку", exc_info=True)
+    return await _send_card(client, chat_id, view, caption, reply_to, action)
 
 
 def _view(row):
@@ -168,18 +261,20 @@ async def _pet_command(client, event):
 
 
 async def _interact(client, event):
-    """Косметика: только картинка и запись в историю. HP, опыт и возраст не трогаем."""
+    """/покормить, /погладить, /поиграть: смешной бонус к HP и опыту, кулдаун, анимация."""
     if not event.is_group:
         return
     action = ACTION_COMMANDS[event.pattern_match.group(1).lower()]
-    row = await _run(engine.current_pet, event.chat_id)
-    if row is None:
+    res = await _run(engine.interact, event.chat_id, event.sender_id or 0, action)
+    if res["status"] == "no_pet":
         await client.send_message(event.chat_id, texts.NEEDS_PET, reply_to=event.id)
         return
-    view = _view(row)
-    await _run(engine.add_interaction, event.chat_id, row["id"], event.sender_id, action)
-    await _send_card(client, event.chat_id, view, texts.reaction(action, view["state"], view["name"]),
-                     event.id, action)
+    view = _view(res["row"])
+    if res["status"] == "cooldown":
+        await client.send_message(event.chat_id, texts.cooldown_text(action, view["name"], res["wait"]), reply_to=event.id)
+        return
+    caption = texts.interaction_text(action, view["state"], view["name"], res["xp_gain"])
+    await _send_action(client, event.chat_id, view, caption, event.id, action, (0, res["xp_gain"]))
 
 
 async def _kill_command(client, event):
@@ -235,7 +330,7 @@ async def _notify_evolutions(client):
             if row is not None and row["id"] == evo["pet_id"]:
                 view = _view(row)
                 view["stage"] = evo["stage"]
-                await _send_card(client, evo["chat_id"], view, texts.evolution_text(view["name"], evo["stage"]))
+                await _send_card(client, evo["chat_id"], view, texts.evolution_text(view["name"], evo["stage"], view["age"]))
             done = True
         except Exception:
             _attempts[key] = _attempts.get(key, 0) + 1
@@ -244,6 +339,21 @@ async def _notify_evolutions(client):
         if done:
             await _run(engine.mark_evolution_notified, evo["id"])
             _attempts.pop(key, None)
+
+
+async def _send_notices(client, results):
+    """Редкие короткие сообщения о самочувствии: только текст, без картинок, чтобы не засорять чат."""
+    for res in results:
+        notice = res.get("notice")
+        if not notice or res["died"]:
+            continue
+        try:
+            row = await _run(engine.current_pet, res["chat_id"])
+            if row is None:
+                continue
+            await client.send_message(res["chat_id"], texts.notice_text(notice, row["name"]))
+        except Exception:
+            log.warning("Уведомление о самочувствии не ушло", exc_info=True)
 
 
 async def _graveyard_command(client, event):
@@ -262,6 +372,7 @@ async def _loop(client):
                 if res["died"]:
                     log.info("Питомец %s в чате %s умер", res["pet_id"], res["chat_id"])
             await _run(engine.heartbeat, now)
+            await _send_notices(client, results)
             await _notify_evolutions(client)
             await _notify_deaths(client)
         except asyncio.CancelledError:

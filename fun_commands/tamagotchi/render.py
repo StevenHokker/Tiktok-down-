@@ -8,7 +8,7 @@
 import io
 import math
 
-from . import assets, creatures, engine, gfx, room, settings, texts
+from . import aging, assets, creatures, engine, gfx, room, settings, texts
 from .gfx import OUT, WHITE, Canvas, dark, light, mix
 
 W, H = 900, 1200
@@ -112,19 +112,25 @@ def _sticker_fx(tile, size, stage, state, top_px):
 # ───────────── питомец ─────────────
 
 def make_tile(view, action=None, size=TILE):
-    """Квадрат с питомцем под текущую стадию, состояние и действие."""
+    """Квадрат с питомцем под текущую стадию, состояние и действие. Поверх рисуется старение."""
     look, stage, state = view["look"], view["stage"], view["state"]
     found = assets.find_image(look, stage, state, action)
     mood = "happy" if action and state not in ("dying", "dead") else None
     tile = None
+    from_file = False
     if not found.procedural:
         try:
             tile, top = _sticker(found, size, stage, state)
             _sticker_fx(tile, size, stage, state, top)
+            from_file = True
         except Exception:
             tile = None
     if tile is None:
         tile = creatures.make_creature(look, assets.look_color(look), size, stage, state, mood)
+    try:
+        tile = aging.apply(tile, stage, float(view.get("age") or 0), seed=int(view.get("id") or 0), extras=from_file)
+    except Exception:
+        pass                                         # старение это украшение: без него тоже работаем
     return tile
 
 
@@ -242,8 +248,28 @@ def _level_progress(xp, level):
     return max(0.0, min(1.0, (xp - lo) / max(1, hi - lo))), f"{xp}/{hi}"
 
 
-def render_card(view, action=None):
-    """PNG-карточка (байты). Бросает ImportError, если нет Pillow."""
+def _put_text(img, xy, text, font, fill, anchor="mm", stroke_width=0, stroke_fill=None):
+    """Текст на прозрачный слой без тёмной каймы по краям (обычный draw.text на RGBA красит края в чёрный)."""
+    from PIL import Image, ImageDraw
+    probe = ImageDraw.Draw(img)
+    l, t, r, b = probe.textbbox(xy, text, font=font, anchor=anchor, stroke_width=stroke_width)
+    pad = 3
+    l, t = max(0, int(l) - pad), max(0, int(t) - pad)
+    r, b = min(img.size[0], int(r) + pad), min(img.size[1], int(b) + pad)
+    if r <= l or b <= t:
+        return
+    base = tuple(stroke_fill if (stroke_width and stroke_fill) else fill)[:3]
+    layer = Image.new("RGBA", (r - l, b - t), base + (0,))
+    ImageDraw.Draw(layer).text((xy[0] - l, xy[1] - t), text, font=font, fill=tuple(fill)[:3] + (255,), anchor=anchor,
+                               stroke_width=stroke_width, stroke_fill=(tuple(stroke_fill)[:3] + (255,)) if stroke_fill else None)
+    img.alpha_composite(layer, (l, t))
+
+
+def _layers(view, action=None, with_pet=True):
+    """Слои карточки: фон, комната, маска комнаты, оформление поверх и тайл питомца.
+
+    with_pet=False: комната пустая (без питомца, тени и эффектов), её анимирует anim.py.
+    """
     from PIL import Image, ImageDraw
     look, stage, state = view["look"], view["stage"], view["state"]
     pal = room.palette_for(look, assets.look_color(look))
@@ -255,20 +281,20 @@ def render_card(view, action=None):
     sc = STAGE_SCALE.get(stage, 1.0)
     found = assets.find_image(look, stage, state, action)
     scale_shadow = sc if found.procedural or found.scale_stage else 1.0
-    _soft_shadow(scene, FEET[0], FEET[1] - 4, 104 * (0.5 + 0.5 * scale_shadow), 19 * (0.5 + 0.5 * scale_shadow))
     tile = make_tile(view, action)
-    hop = 14 if action and state not in ("dying", "dead") else 0
-    scene.alpha_composite(tile, (FEET[0] - TILE // 2, FEET[1] - int(TILE * 0.94) - hop))
-    if view.get("killed"):
-        scene.alpha_composite(_blood_layer())
-    if action:
-        scene.alpha_composite(_action_layer(action))
+    if with_pet:
+        _soft_shadow(scene, FEET[0], FEET[1] - 4, 104 * (0.5 + 0.5 * scale_shadow), 19 * (0.5 + 0.5 * scale_shadow))
+        hop = 14 if action and state not in ("dying", "dead") else 0
+        scene.alpha_composite(tile, (FEET[0] - TILE // 2, FEET[1] - int(TILE * 0.94) - hop))
+        if view.get("killed"):
+            scene.alpha_composite(_blood_layer())
+        if action:
+            scene.alpha_composite(_action_layer(action))
     mask = Image.new("L", scene.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, scene.size[0] - 1, scene.size[1] - 1), 38, fill=255)
-    img.paste(scene.convert("RGB"), (ROOM_X, ROOM_Y), mask)
 
     # ── надписи, которые нужно измерить ──
-    probe = ImageDraw.Draw(img)
+    probe = ImageDraw.Draw(Image.new("RGB", (8, 8)))
     name, name_font = _fit(probe, view["name"], 560, 52)
     name_w = probe.textlength(name, font=name_font)
     badge = f"{texts.STAGE_NAMES[stage]} · ур. {view['level']}"
@@ -334,21 +360,30 @@ def render_card(view, action=None):
     for kind, cx, bcol, _ in buttons:
         c.part(lambda p, cx=cx: p.ell(cx, 1096, 48), bcol, ow=2.2, shade=3.4, hl=1.4)
         _icon(c, kind, cx, 1096, 48)
-    img.alpha_composite(c.result(W, H))
+    overlay = c.result(W, H)
 
     # ── текст ──
-    d = ImageDraw.Draw(img)
-    d.text((450, 71), name, font=name_font, fill=WHITE, anchor="mm", stroke_width=5, stroke_fill=OUT)
-    d.text((ROOM_X + 22 + 66, ROOM_Y + 46), badge, font=_font(28), fill=INK, anchor="lm")
+    _put_text(overlay, (450, 71), name, name_font, WHITE, "mm", 5, OUT)
+    _put_text(overlay, (ROOM_X + 22 + 66, ROOM_Y + 46), badge, _font(28), INK, "lm")
     if action_text:
-        d.text((450, ROOM_Y + room.RH - 43), action_text, font=_font(32), fill=INK if action else WHITE, anchor="mm")
-    d.text((850 - 28, 881), f"{hp}/{settings.MAX_HP}", font=_font(30), fill=INK, anchor="rm")
-    d.text((850 - 28, 936), xp_text, font=_font(22), fill=(110, 100, 130), anchor="rm")
-    d.text((66 + sw / 2, 988), state_label, font=_font(30), fill=WHITE, anchor="mm", stroke_width=2, stroke_fill=dark(color, 0.45))
-    d.text((840, 988), f"Возраст: {engine.format_age(view['age'])}", font=_font(26), fill=INK, anchor="rm")
+        _put_text(overlay, (450, ROOM_Y + room.RH - 43), action_text, _font(32), INK if action else WHITE, "mm")
+    _put_text(overlay, (850 - 28, 881), f"{hp}/{settings.MAX_HP}", _font(30), INK, "rm")
+    _put_text(overlay, (850 - 28, 936), xp_text, _font(22), (110, 100, 130), "rm")
+    _put_text(overlay, (66 + sw / 2, 988), state_label, _font(30), WHITE, "mm", 2, dark(color, 0.45))
+    _put_text(overlay, (840, 988), f"Возраст: {engine.format_age(view['age'])}", _font(26), INK, "rm")
     for _, cx, _, title in buttons:
-        d.text((cx, 1166), title, font=_font(24), fill=INK, anchor="mm")
+        _put_text(overlay, (cx, 1166), title, _font(24), INK, "mm")
 
+    return {"bg": img, "scene": scene, "mask": mask, "overlay": overlay, "tile": tile,
+            "shadow_scale": scale_shadow}
+
+
+def render_card(view, action=None):
+    """PNG-карточка (байты). Бросает ImportError, если нет Pillow."""
+    L = _layers(view, action, with_pet=True)
+    img = L["bg"]
+    img.paste(L["scene"].convert("RGB"), (ROOM_X, ROOM_Y), L["mask"])
+    img.alpha_composite(L["overlay"])
     out = io.BytesIO()
     img.convert("RGB").save(out, "PNG", compress_level=4)
     return out.getvalue()

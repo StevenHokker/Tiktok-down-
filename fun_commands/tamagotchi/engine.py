@@ -125,8 +125,63 @@ def record_message(chat_id, user_id, ts, text, media_id=None, forwarded=False, n
     return weight
 
 
-def evaluate_activity(per_user):
-    """per_user: {user_id: вес за час}. Возвращает уровень, очки и число участников."""
+DAY = 86400
+
+
+def age_params(age):
+    """Множители сложности для возраста age (секунды): пороги, потери, восстановление."""
+    d = max(0.0, age) / DAY
+    return {
+        "score": 1.0 + (d / settings.AGE_SCALE_DAYS) ** settings.AGE_SCALE_POWER,
+        "drain": 1.0 + (d / settings.AGE_LOSS_DAYS) ** settings.AGE_LOSS_POWER,
+        "gain": settings.AGE_GAIN_FLOOR + (1.0 - settings.AGE_GAIN_FLOOR) / (1.0 + (d / settings.AGE_GAIN_DAYS) ** settings.AGE_GAIN_POWER),
+    }
+
+
+def _round_half_up(x):
+    return int(math.floor(x + 0.5))
+
+
+def hp_delta_for(level, age=0):
+    """Изменение HP за расчёт: базовая таблица, пересчитанная под возраст.
+
+    Потери никогда не округляются до нуля: недостаточная активность всегда стоит здоровья.
+    """
+    base = settings.HP_DELTA[level]
+    p = age_params(age)
+    if base > 0:
+        return _round_half_up(base * p["gain"])
+    return -max(1, _round_half_up(-base * p["drain"]))
+
+
+def activity_rules(age=0):
+    """Пороги уровней активности для питомца возраста age: (название, очки, участники)."""
+    mult = age_params(age)["score"]
+    return [(name, round(min_score * mult, 2), min_users) for name, min_score, min_users in settings.ACTIVITY_RULES]
+
+
+def survival_hint(age=0):
+    """Минимальная активность, при которой HP не падает: (уровень, очки, участники)."""
+    rules = {name: (score, users) for name, score, users in activity_rules(age)}
+    for level in reversed(settings.LEVEL_ORDER):
+        if level in rules and hp_delta_for(level, age) >= 0:
+            return level, rules[level][0], rules[level][1]
+    name = settings.ACTIVITY_RULES[0][0]
+    return name, rules[name][0], rules[name][1]
+
+
+def need_summary(age=0):
+    """Требование «чтобы не слабеть» человеческими словами: (сообщений за 20 минут, человек)."""
+    _, score, users = survival_hint(age)
+    people = max(users, -(-int(math.ceil(score)) // 3))        # один человек даёт не больше USER_CAP очков
+    return int(math.ceil(score)), people
+
+
+def evaluate_activity(per_user, age=0):
+    """per_user: {user_id: вес за окно}. Возвращает уровень, очки и число участников.
+
+    age: возраст питомца в секундах. Чем он старше, тем выше пороги очков (settings.AGE_SCALE_*).
+    """
     weights = {u: w for u, w in per_user.items() if w and w > 0}
     if not weights:
         return {"level": "none", "score": 0.0, "users": 0, "top_share": 0.0}
@@ -137,7 +192,7 @@ def evaluate_activity(per_user):
     top_share = max(eff.values()) / score
 
     level = "very_low"
-    for name, min_score, min_users in settings.ACTIVITY_RULES:
+    for name, min_score, min_users in activity_rules(age):
         if score >= min_score and users >= min_users:
             level = name
             break
@@ -198,6 +253,32 @@ def add_interaction(chat_id, pet_id, user_id, kind, now=None):
         store.add_interaction(conn, chat_id, pet_id, user_id, kind, int(now if now is not None else time.time()))
 
 
+def interact(chat_id, user_id, kind, now=None):
+    """/покормить, /погладить, /поиграть: немного опыта и кулдаун. Здоровье не трогаем никогда.
+
+    Возвращает {"status": "no_pet" | "cooldown" | "ok", ...}. Всё в одной транзакции.
+    """
+    now = int(now if now is not None else time.time())
+    xp_gain = settings.ACTION_XP[kind]
+    with store.db() as conn:
+        with store.tx(conn):
+            pet = store.get_pet(conn, chat_id)
+            if pet is None:
+                return {"status": "no_pet"}
+            who = user_id if settings.COOLDOWN_PER_USER else None
+            last = store.last_interaction_ts(conn, pet["id"], kind, who)
+            if last is not None and now - last < settings.ACTION_COOLDOWN:
+                return {"status": "cooldown", "wait": settings.ACTION_COOLDOWN - (now - last), "row": pet}
+            xp = pet["xp"] + xp_gain
+            conn.execute("UPDATE pets SET xp=? WHERE id=?", (xp, pet["id"]))
+            store.add_interaction(conn, chat_id, pet["id"], user_id, kind, now)
+            new_stage = stage_for_xp(xp)
+            if new_stage != stage_for_xp(pet["xp"]):
+                store.add_evolution(conn, pet["id"], chat_id, new_stage, now)
+            row = store.get_pet(conn, chat_id)
+    return {"status": "ok", "row": row, "xp_gain": xp_gain}
+
+
 # ───────────── расчёт раз в 20 минут ─────────────
 
 def mark_startup(now=None):
@@ -240,8 +321,9 @@ def _process_one(conn, pet_id, now):
             ev = {"level": "none", "score": 0.0, "users": 0}
             delta = xp_gain = 0
         else:
-            ev = evaluate_activity(per_user)
-            delta = settings.HP_DELTA[ev["level"]]
+            age = start + settings.TICK_SECONDS / 2.0 - pet["born_at"]       # возраст в середине интервала
+            ev = evaluate_activity(per_user, age)
+            delta = hp_delta_for(ev["level"], age)
             xp_gain = settings.XP_GAIN[ev["level"]]
 
         hp_before = pet["hp"]
@@ -276,15 +358,49 @@ def _process_one(conn, pet_id, now):
             )
             conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
         return {"pet_id": pet["id"], "chat_id": pet["chat_id"], "died": died, "level": ev["level"],
-                "skipped": skipped, "hp": hp, "evolved": evolved}
+                "skipped": skipped, "hp": hp, "xp": xp, "age": end - pet["born_at"], "evolved": evolved, "notice": None}
+
+
+def _decide_notice(conn, pet_id, hp, xp, now):
+    """Редкое сообщение о самочувствии: None, "warn", "crit" или "recover".
+
+    Состояние эпизода (0 обычно, 1 предупредили, 2 сказали «при смерти») и время последнего сообщения
+    лежат в meta. Эпизод сбрасывается, только когда питомец поправился до NOTICE_RECOVER_HP.
+    """
+    key = f"notice:{pet_id}"
+    level, last_ts = 0, 0
+    raw = store.get_meta(conn, key)
+    if raw:
+        try:
+            level, last_ts = (int(x) for x in raw.split(":"))
+        except ValueError:
+            level, last_ts = 0, 0
+    kind = None
+    if hp >= settings.NOTICE_RECOVER_HP:
+        if level > 0:
+            kind, level = "recover", 0
+    elif hp < settings.NOTICE_CRIT_HP:
+        if level < 2 and now - last_ts >= settings.NOTICE_CRIT_GAP:
+            kind, level = "crit", 2
+    elif hp < settings.NOTICE_WARN_HP:
+        if level < 1 and now - last_ts >= settings.NOTICE_MIN_GAP:
+            kind, level = "warn", 1
+    if kind:
+        store.set_meta(conn, key, f"{level}:{now}")
+    return kind
 
 
 def tick(now=None):
-    """Обрабатывает все созревшие часы всех питомцев. Возвращает список результатов."""
+    """Обрабатывает все созревшие часы всех питомцев. Возвращает список результатов.
+
+    В последнем результате по каждому живому питомцу может быть "notice": редкое сообщение
+    о самочувствии (см. _decide_notice).
+    """
     now = int(now if now is not None else time.time())
     results = []
     with store.db() as conn:
         for pet in store.all_pets(conn):
+            last = None
             while True:
                 try:
                     res = _process_one(conn, pet["id"], now)
@@ -293,9 +409,17 @@ def tick(now=None):
                 if res is None:
                     break
                 results.append(res)
+                last = res
                 if res["died"]:
                     _alive.discard(res["chat_id"])
+                    store.del_meta(conn, f"notice:{pet['id']}")
                     break
+            if last is not None and not last["died"]:
+                kind = _decide_notice(conn, pet["id"], last["hp"], last["xp"], now)
+                if kind:
+                    msgs, people = need_summary(last["age"])
+                    last["notice"] = {"kind": kind, "hp": last["hp"], "stage": stage_for_xp(last["xp"]),
+                                      "need_msgs": msgs, "need_users": people}
         store.prune(conn, now)
     return results
 
@@ -318,6 +442,7 @@ def kill_pet(chat_id, now=None):
                  level_for_xp(pet["xp"]), stage_for_xp(pet["xp"])),
             )
             conn.execute("DELETE FROM pets WHERE id=?", (pet["id"],))
+            store.del_meta(conn, f"notice:{pet['id']}")
     _alive.discard(chat_id)
     view = pet_view({"id": pet["id"], "chat_id": pet["chat_id"], "name": pet["name"], "look": pet["look"],
                      "xp": pet["xp"], "born_at": pet["born_at"], "hp": 0}, died_at=now)

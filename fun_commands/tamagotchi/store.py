@@ -230,6 +230,7 @@ def prune(conn, now):
     conn.execute("DELETE FROM activity_stats WHERE interval_end<?", (now - settings.STATS_KEEP,))
     conn.execute("DELETE FROM downtime WHERE end_ts<?", (now - settings.STATS_KEEP,))
     conn.execute("DELETE FROM evolutions WHERE notified=1 AND ts<?", (now - settings.STATS_KEEP,))
+    conn.execute("DELETE FROM interactions WHERE ts<?", (now - settings.STATS_KEEP,))
 
 
 # ───────────── взаимодействия ─────────────
@@ -239,6 +240,16 @@ def add_interaction(conn, chat_id, pet_id, user_id, kind, now):
         "INSERT INTO interactions (chat_id, pet_id, user_id, kind, ts) VALUES (?,?,?,?,?)",
         (chat_id, pet_id, user_id, kind, now),
     )
+
+
+def last_interaction_ts(conn, pet_id, kind, user_id=None):
+    """Время последнего действия kind над питомцем (только этого участника, если user_id задан)."""
+    if user_id is None:
+        row = conn.execute("SELECT MAX(ts) AS t FROM interactions WHERE pet_id=? AND kind=?", (pet_id, kind)).fetchone()
+    else:
+        row = conn.execute("SELECT MAX(ts) AS t FROM interactions WHERE pet_id=? AND kind=? AND user_id=?",
+                           (pet_id, kind, user_id)).fetchone()
+    return row["t"] if row else None
 
 
 # ───────────── служебное ─────────────
@@ -254,6 +265,10 @@ def set_meta(conn, key, value):
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, str(value)),
     )
+
+
+def del_meta(conn, key):
+    conn.execute("DELETE FROM meta WHERE key=?", (key,))
 
 
 def add_gap(conn, start, end):

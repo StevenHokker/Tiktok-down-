@@ -116,13 +116,72 @@ def reaction(kind, state, name):
     return random.choice(REACTIONS[kind][group]).format(name=name)
 
 
+def need_line(age):
+    """Что нужно, чтобы питомец не слабел. Пока требования почти не выросли, строка пустая."""
+    from . import engine
+    if engine.age_params(age)["score"] < 1.25:
+        return ""
+    msgs, people = engine.need_summary(age)
+    return f"Чтобы не слабеть, нужно около {msgs} сообщений за 20 минут от {people}+ человек."
+
+
 def caption(view):
-    return (
+    text = (
         f"🐾 {view['name']}\n"
         f"{STAGE_NAMES[view['stage']]} · уровень {view['level']} · опыт {view['xp']}\n"
         f"❤ {view['hp']}/100 · {STATE_LABELS[view['state']]}\n\n"
         f"{describe(view['state'])}"
     )
+    extra = need_line(view["age"]) if view["state"] != "dead" else ""
+    return f"{text}\n\n{extra}" if extra else text
+
+
+# ───────────── уход ─────────────
+
+COOLDOWN_WHAT = {"feed": "кормить", "pet": "гладить", "play": "играть с питомцем"}
+
+
+def format_wait(seconds):
+    minutes = max(1, -(-int(seconds) // 60))
+    if minutes >= 60:
+        return "1 ч"
+    return f"{minutes} мин"
+
+
+def cooldown_text(kind, name, wait):
+    return f"⏳ {name} пока не готов: {COOLDOWN_WHAT[kind]} снова можно через {format_wait(wait)}."
+
+
+def interaction_text(kind, state, name, xp_gain):
+    return f"{reaction(kind, state, name)}\n✨ +{xp_gain} опыта"
+
+
+# ───────────── редкие уведомления о самочувствии ─────────────
+
+NOTICES = {
+    "warn": [
+        "🤒 {name} занемог ({hp}/100). {need}",
+        "🤧 {name} слабеет ({hp}/100). {need}",
+    ],
+    "crit": [
+        "🚨 {name} на грани ({hp}/100). Пишите срочно, иначе не дотянет. {need}",
+        "🆘 {name} при смерти ({hp}/100). Ещё немного тишины, и всё. {need}",
+    ],
+    "recover": [
+        "💚 {name} оклемался ({hp}/100). Не расслабляйтесь.",
+        "🌿 {name} пришёл в себя ({hp}/100). Продолжайте болтать.",
+    ],
+    "recover_elder": [
+        "💚 {name} отдышался ({hp}/100). Старость не радость: держите темп.",
+    ],
+}
+
+
+def notice_text(notice, name):
+    kind = notice["kind"]
+    key = "recover_elder" if kind == "recover" and notice.get("stage") == "elder" else kind
+    need = f"Чтобы не слабеть, нужно около {notice['need_msgs']} сообщений за 20 минут от {notice['need_users']}+ человек."
+    return random.choice(NOTICES[key]).format(name=name, hp=notice["hp"], need=need)
 
 
 # ───────────── /killpet ─────────────
@@ -166,10 +225,16 @@ GREW = "🌱 Питомец {name} вырос! Теперь он {stage}!"
 STAGE_NOUNS = {"baby": "малыш", "teen": "подросток", "adult": "взрослый", "elder": "старейшина"}
 
 
-def evolution_text(name, stage):
+def evolution_text(name, stage, age=None):
     if stage == "baby":
         return HATCHED.format(name=name)
-    return GREW.format(name=name, stage=STAGE_NOUNS.get(stage, STAGE_NAMES.get(stage, stage).lower()))
+    text = GREW.format(name=name, stage=STAGE_NOUNS.get(stage, STAGE_NAMES.get(stage, stage).lower()))
+    if stage in ("adult", "elder") and age is not None and need_line(age):
+        text += "\n" + OLDER_HARDER + " " + need_line(age)
+    return text
+
+
+OLDER_HARDER = "С возрастом жить труднее."
 
 
 # ───────────── кладбище ─────────────
