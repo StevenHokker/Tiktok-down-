@@ -102,7 +102,7 @@ async def _send_video(client, chat_id, caption, reply_to, packed):
     data, thumb, width, height, duration = packed
     bio = io.BytesIO(data)
     bio.name = "pet.mp4"
-    extra = {"supports_streaming": True, "force_document": False}
+    extra = {"supports_streaming": True, "force_document": False, "nosound_video": True}
     try:
         from telethon.tl.types import DocumentAttributeAnimated, DocumentAttributeVideo
         attrs = [DocumentAttributeVideo(duration=int(round(duration)), w=width, h=height, supports_streaming=True)]
