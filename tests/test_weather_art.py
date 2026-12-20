@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
+from tests._stubs import needs_cairosvg  # noqa: E402
 
 from fun_commands import weather  # noqa: E402
 from fun_commands.weather_art import pipeline  # noqa: E402
@@ -140,13 +141,10 @@ class WeatherArtTest(unittest.TestCase):
         diff = ImageChops.difference(ref, pipeline._grade(im)).getextrema()
         self.assertLessEqual(max(hi for _, hi in diff), 4)
 
+    @needs_cairosvg
     def test_jpeg_output(self):
         data = weather.render_weather(weather.parse_weather(PLACE, forecast(0, 1)), "JPEG")
         self.assertEqual(data[:3], b"\xff\xd8\xff")
-        try:
-            import cairosvg  # noqa: F401
-        except ImportError:
-            return
         from PIL import Image
         import io
         self.assertEqual(Image.open(io.BytesIO(data)).size, (1080, 1600))

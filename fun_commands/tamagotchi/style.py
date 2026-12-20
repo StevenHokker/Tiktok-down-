@@ -7,7 +7,7 @@
 """
 from PIL import Image, ImageChops, ImageDraw
 
-from .gfx import OUT, WHITE, mix
+from .gfx import OUT, mix
 
 TAPE_YELLOW = (255, 204, 0)
 SCOTCH = (255, 238, 160)

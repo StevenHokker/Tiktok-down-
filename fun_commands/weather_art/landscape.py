@@ -7,7 +7,7 @@
 import math
 import random
 
-from .svgkit import INK, WHITE, Frame, Pen, blob, lerp, n, scallop, smooth
+from .svgkit import INK, WHITE, Pen, blob, lerp, scallop, smooth
 
 W_, H_ = 1080, 1600
 
@@ -437,12 +437,6 @@ def draw_flower(doc, x, y, col, rnd):
 def tuft_pen(pen, x, y, rnd):
     for dx, hh in ((-5, 10), (0, 15), (5, 11)):
         pen.m(x + dx, y).q(x + dx + rnd.uniform(-3, 3), y - hh * 0.6, x + dx * 1.5, y - hh)
-
-
-def draw_tuft(doc, x, y, color, rnd):
-    pen = Pen()
-    tuft_pen(pen, x, y, rnd)
-    doc.path(pen.d(), stroke=color, sw=2.4)
 
 
 # ───────────── сборка слоёв ─────────────

@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
+from tests._stubs import needs_cairosvg  # noqa: E402
 
 from fun_commands import weather  # noqa: E402
 
@@ -48,11 +49,13 @@ class WeatherTest(unittest.TestCase):
     def test_temperature_format(self):
         self.assertEqual([weather.fmt_temp(t) for t in (3.6, -3.2, 0.2, None)], ["+4°", "−3°", "0°", "—"])
 
+    @needs_cairosvg
     def test_render_every_theme(self):
         for code in (0, 2, 3, 45, 61, 73, 95, 777):
             for is_day in (1, 0):
                 self.assertTrue(poster(code, is_day).startswith(b"\x89PNG"), (code, is_day))
 
+    @needs_cairosvg
     def test_poster_size_and_every_hero(self):
         import io
         from PIL import Image
@@ -61,6 +64,7 @@ class WeatherTest(unittest.TestCase):
                 png = poster(code, is_day)
                 self.assertEqual(Image.open(io.BytesIO(png)).size, (1080, 1600), (code, is_day))
 
+    @needs_cairosvg
     def test_odd_data_does_not_break_render(self):
         place = dict(PLACE, name="Петропавловск-Камчатский-на-Очень-Длинном-Названии", admin1=\
                      "Очень длинная область с очень длинным названием края")
@@ -74,6 +78,7 @@ class WeatherTest(unittest.TestCase):
             data["daily"][key] = data["daily"][key][:1]
         self.assertTrue(weather.render_weather(weather.parse_weather(PLACE, data)).startswith(b"\x89PNG"))
 
+    @needs_cairosvg
     def test_country_flag(self):
         w = weather.parse_weather(dict(PLACE, country_code="ru"), forecast(0))
         self.assertEqual(w["cc"], "RU")

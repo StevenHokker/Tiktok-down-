@@ -31,6 +31,7 @@ from work_commands.youtube import download_youtube
 
 OWNER_ID = None
 START_TIME = None
+_STARTUP_TASKS = set()   # ссылки на фоновые задачи запуска, чтобы их не собрал сборщик мусора
 
 import config as _config
 
@@ -1109,9 +1110,19 @@ async def main():
     start_members_refresher(client)
 
     # Суд, не успевший закончиться до перезапуска, продолжается с того же места.
+    # Идёт в фоне: отправка сообщений суда не должна задерживать запуск остального.
     try:
         from fun_commands.sud.court import resume_trials
-        await resume_trials(client)
+
+        async def _resume_court():
+            try:
+                await resume_trials(client)
+            except Exception:
+                log.exception("Не удалось возобновить суд после перезапуска")
+
+        _bg = asyncio.create_task(_resume_court())
+        _STARTUP_TASKS.add(_bg)
+        _bg.add_done_callback(_STARTUP_TASKS.discard)
     except Exception:
         log.exception("Не удалось возобновить суд после перезапуска")
 

@@ -12,7 +12,6 @@ from . import backdrop, landscape
 from .characters import draw_hero
 from .flags import flag_sprite
 from .landscape import H_, W_
-from .sky_numpy import generate_noise_numpy, generate_paper_grain_numpy, generate_sky_numpy
 from .svgkit import Doc, Frame, lerp
 from .ui import draw_ui, sun_marker_glow
 
@@ -72,6 +71,7 @@ _GRAIN = {}
 def _grain_image(size, seed=7):
     """Зерно бумаги (L), посчитанное один раз: у всех открыток одно и то же зерно, лишние секунды не нужны."""
     from PIL import Image
+    from .sky_numpy import generate_paper_grain_numpy   # NumPy грузится при первой открытке, не при старте бота
     key = (size, seed)
     if key not in _GRAIN:
         _GRAIN.clear()
@@ -94,6 +94,7 @@ def _vertical_band(size, y0, y1, peak):
 def _haze(width, y0, y1, color, peak, noise_seed):
     """Дымка у земли — только полоса y0..y1 (не весь холст): цветная заливка, градиентная маска и лёгкий шум."""
     from PIL import Image, ImageChops
+    from .sky_numpy import generate_noise_numpy
     h = y1 - y0
     mask = _vertical_band((width, h), 0, h, peak)
     noise = generate_noise_numpy(width, h, cells=3, octaves=2, seed=noise_seed, scale=8)
@@ -203,6 +204,7 @@ PARALLEL = False                 # True: слои SVG в потоках (на б
 def compose_weather_card(spec):
     """spec → готовая RGB-картинка 1080 × 1600."""
     from PIL import Image
+    from .sky_numpy import generate_sky_numpy
     layers = build_svg_layers(spec)
 
     def make_sky():

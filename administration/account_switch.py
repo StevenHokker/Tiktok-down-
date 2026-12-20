@@ -209,13 +209,17 @@ class _Info:
 # ═══════════ ПРОВЕРКА ДОСТУПА К ЧАТАМ БЕЛОГО СПИСКА ═══════════
 
 async def _resolvable(client, chat_ids):
-    ok, missing = [], []
-    for cid in chat_ids:
+    async def check(cid):
         try:
             await client.get_input_entity(cid)
-            ok.append(cid)
+            return True
         except Exception:
-            missing.append(cid)
+            return False
+
+    # Чаты проверяются одновременно: при холодном кэше каждая проверка может ходить в сеть.
+    results = await asyncio.gather(*(check(cid) for cid in chat_ids))
+    ok = [cid for cid, found in zip(chat_ids, results) if found]
+    missing = [cid for cid, found in zip(chat_ids, results) if not found]
     return ok, missing
 
 

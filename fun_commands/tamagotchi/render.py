@@ -417,5 +417,5 @@ def render_card(view, action=None, fmt="PNG"):
     if fmt == "JPEG":
         img.save(out, "JPEG", quality=95, subsampling=0)
     else:
-        img.save(out, "PNG", compress_level=4)
+        img.save(out, "PNG", compress_level=1)
     return out.getvalue()

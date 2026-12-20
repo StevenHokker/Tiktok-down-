@@ -11,7 +11,6 @@ CairoSVG («ручной» вектор тремя слоями) → Pillow (г�
 import asyncio
 import datetime
 import math
-import random
 import time
 
 from telethon import events
@@ -125,7 +124,6 @@ K = 1
 W_, H_ = 1080, 1600
 INK = (14, 10, 26)
 WHITE = (255, 255, 255)
-PM = 20                                   # поле вокруг наклейки под обводку и жёсткую тень
 
 DAY_SKY = {
     "clear": ((48, 168, 255), (150, 226, 255)), "partly": ((70, 158, 242), (170, 216, 252)),

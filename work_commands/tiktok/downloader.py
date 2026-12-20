@@ -4,7 +4,6 @@ import subprocess
 import tempfile
 import shutil
 import urllib.parse
-import yt_dlp
 
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 from administration.bot_logging import get_logger
@@ -55,6 +54,8 @@ def download_video(url):
                 "aria2c": ["-x", "8", "-s", "8", "-k", "1M"]
             },
         })
+
+    import yt_dlp   # тяжёлый импорт: только при первом скачивании
 
     try:
         with yt_dlp.YoutubeDL(options) as ydl:

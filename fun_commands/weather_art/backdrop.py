@@ -1,5 +1,4 @@
 """Реквизит неба: звёзды и искры (светятся), птицы, облака-массовка, осадки."""
-import math
 
 from .characters import draw_cloud, draw_drops, draw_flakes, spark_d
 from .landscape import W_

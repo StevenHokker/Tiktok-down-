@@ -2,6 +2,7 @@
 import sys
 import tempfile
 import types
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -22,7 +23,6 @@ config.API_HASH = "test"
 config.SESSION_NAME = "test"
 config.DOWNLOAD_DIR = str(Path(_TMP) / "downloads")
 config.MAX_FILE_SIZE = 10 * 1024 * 1024
-config.HOMOGLYPHS_ENABLED = False  # старые тесты сравнивают текст дословно
 sys.modules["config"] = config
 
 # Тяжёлые библиотеки подставляем, только если они не установлены.
@@ -31,3 +31,14 @@ for name in ("telethon", "telethon.events", "telethon.errors", "yt_dlp"):
         __import__(name)
     except ImportError:
         sys.modules[name] = mock.MagicMock()
+
+
+def _has_cairosvg():
+    try:
+        import cairosvg  # noqa: F401
+        return True
+    except Exception:       # нет модуля или нет системной libcairo
+        return False
+
+
+needs_cairosvg = unittest.skipUnless(_has_cairosvg(), "нет cairosvg (pip install cairosvg, нужна libcairo)")

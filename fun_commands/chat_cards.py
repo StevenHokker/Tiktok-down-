@@ -12,7 +12,6 @@ from telethon import events
 from administration.bot_logging import get_logger
 from internals import blocked_users
 from fun_commands import chat_stats as cs
-from fun_commands import stat_cards as sk
 
 log = get_logger("chat_cards")
 
@@ -174,6 +173,7 @@ def _me_sync(chat_id, user_id, hidden):
 def render_hours(data):
     """Картинка /часы: тепловая карта «день недели × час», столбики по часам и по дням недели."""
     days = max(1, min(30, int((time.time() - data["since"]) // 86400) + 1))
+    from fun_commands import stat_cards as sk   # тянет numpy: грузим при первой картинке
     return sk.hours_card(data, cs._period(data["since"]), days, DAY_NAMES, DAY_FULL)
 
 
@@ -181,6 +181,7 @@ def render_me(data, photo, uid):
     """Карточка /я: аватарка, итоги, график по дням, график по часам, любимые слова."""
     today = datetime.date.today()
     labels = [(today - datetime.timedelta(days=DAILY_DAYS - 1 - i)).strftime("%d") for i in range(DAILY_DAYS)]
+    from fun_commands import stat_cards as sk
     return sk.me_card(data, photo, uid, labels)
 
 

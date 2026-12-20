@@ -496,11 +496,14 @@ class Rendering(Base):
             from fun_commands.tamagotchi import render
         except ImportError:
             self.skipTest("нет Pillow")
-        # Полный перебор 5 × 6 × 4 = 120 карточек занимал ~100 с. Действие выбираем со сдвигом (i + j) % 4:
-        # так в 30 карточках встречается каждая пара стадия–состояние, стадия–действие и состояние–действие.
+        # Тест ловит падения, а не пиксели. Полный перебор 5 × 6 × 4 = 120 карточек занимал ~100 с,
+        # 30 пар стадия–состояние ~60 с. Берём по два состояния на стадию (j = i и i + 3): так встречаются
+        # все стадии и все состояния, включая «мёртв» и «умирает» у разных стадий, а действие идёт по кругу.
         actions = (None, "feed", "pet", "play")
+        bands = settings.STATE_BANDS
         for i, stage in enumerate(settings.STAGES):
-            for j, (_, state) in enumerate(settings.STATE_BANDS):
+            for j in sorted({i % len(bands), (i + 3) % len(bands)}):
+                state = bands[j][1]
                 action = actions[(i + j) % len(actions)]
                 data = render.render_card(self.view(stage=stage, state=state, hp=50), action)
                 self.assertTrue(data.startswith(b"\x89PNG"), (stage, state, action))
@@ -519,12 +522,14 @@ class Rendering(Base):
         except ImportError:
             self.skipTest("нет Pillow")
         # Все 55 пар «персонаж × стадия» проверяем на самом существе (рисуется за ~0,2 с), а целую карточку
-        # (комната + панель, ~1,3 с) рисуем по одной на персонажа, сдвигая стадию: раньше было 55 карточек.
+        # (комната + панель, ~2 с) рисуем только у каждого третьего персонажа.
         for i, look in enumerate(assets.CHARACTER_LOOKS):
             for stage in settings.STAGES:
                 tile = render.make_tile(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
                 self.assertEqual(tile.size, (render.TILE, render.TILE), (look, stage))
                 self.assertIsNotNone(tile.getbbox(), (look, stage))        # существо не пустое
+            if i % 3:       # карточка отличается у персонажей только палитрой комнаты: каждого третьего хватает
+                continue
             stage = settings.STAGES[i % len(settings.STAGES)]
             data = render.render_card(self.view(look=look, stage=stage, state="sick", hp=30), "pet")
             self.assertTrue(data.startswith(b"\x89PNG"), (look, stage))

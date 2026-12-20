@@ -113,6 +113,36 @@ def _glow_tone(fill):
     return mix(fill, (255, 244, 222), 0.5)
 
 
+_NOISE_N = 1024
+_noise_base = None
+
+
+def _noise(size, at):
+    """Гауссов шум нужного размера. Генерируется один раз и режется по координатам детали:
+    зерно получается непрерывным по холсту, а effect_noise на каждую деталь больше не зовётся."""
+    global _noise_base
+    w, h = size
+    if w > _NOISE_N or h > _NOISE_N:
+        return Image.effect_noise(size, 52)
+    if _noise_base is None:
+        _noise_base = Image.effect_noise((_NOISE_N, _NOISE_N), 52)
+    x = at[0] % (_NOISE_N - w + 1)
+    y = at[1] % (_NOISE_N - h + 1)
+    return _noise_base.crop((x, y, x + w, y + h))
+
+
+def _blur(img, r):
+    """Гауссово размытие. Большие радиусы считаются на уменьшенной копии (в 2–4 раза быстрее,
+    для мягких теней и бликов разницы на глаз нет); маленькие остаются точными."""
+    if r < 6:
+        return img.filter(ImageFilter.GaussianBlur(r))
+    f = 2 if r < 14 else 4
+    w, h = img.size
+    small = img.resize((max(1, w // f), max(1, h // f)), Image.BILINEAR)
+    small = small.filter(ImageFilter.GaussianBlur(r / f))
+    return small.resize((w, h), Image.BILINEAR)
+
+
 _LUT = [0 if v < 5 else min(255, (v - 5) * 12) for v in range(256)]
 
 
@@ -209,7 +239,7 @@ class Canvas:
         if shade or hl:
             d = max(1, int(rad * 0.55))
             if shade:
-                moved = ImageChops.offset(sub, -d, -d).filter(ImageFilter.GaussianBlur(rad))
+                moved = _blur(ImageChops.offset(sub, -d, -d), rad)
                 soft = ImageChops.multiply(sub, ImageChops.invert(moved))
                 a = min(0.9, 0.42 + shade * 0.085)
                 self.img.paste(tuple(shade_col or _shade_tone(fill3))[:3] + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.5))))
@@ -218,7 +248,7 @@ class Canvas:
                 rim = ImageChops.subtract(sub, ImageChops.offset(sub, -int(thin * 0.8), -thin))
                 self.img.paste(tuple(shade_col or _shade_tone(fill3))[:3] + (150,), at, rim)
             if hl:
-                moved = ImageChops.offset(sub, d, d).filter(ImageFilter.GaussianBlur(rad * 0.9))
+                moved = _blur(ImageChops.offset(sub, d, d), rad * 0.9)
                 soft = ImageChops.multiply(sub, ImageChops.invert(moved))
                 a = min(0.8, 0.22 + hl * 0.28)
                 self.img.paste(_glow_tone(fill3) + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.4))))
@@ -227,7 +257,7 @@ class Canvas:
                 self.img.paste(light(fill3, 0.55) + (255,), at, rim.point(lambda v: int(v * 0.8)))
         g = self.grain if tex is None else tex
         if g > 0 and min(bw, bh) > 18 and min(fill3) < 236:
-            noise = Image.effect_noise(sub.size, 52)
+            noise = _noise(sub.size, at)
             dk = ImageChops.multiply(sub, noise.point(lambda v, g=g: int(max(0, v - 132) * 7 * g)))
             lt = ImageChops.multiply(sub, noise.point(lambda v, g=g: int(max(0, 124 - v) * 7 * g)))
             self.img.paste(_shade_tone(fill3) + (255,), at, dk.point(lambda v: v // 2))
@@ -252,7 +282,7 @@ class Canvas:
             return
         layer = Image.new("L", (self.W, self.H), 0)
         fn(Pen(ImageDraw.Draw(layer), self.k, 255))
-        sub = layer.crop(box).filter(ImageFilter.GaussianBlur(r))
+        sub = _blur(layer.crop(box), r)
         if mask is not None:
             sub = ImageChops.multiply(sub, mask.crop(box))
         if alpha < 1.0:

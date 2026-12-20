@@ -120,10 +120,6 @@ def _vgrad(c, y0, y1, top, bot, x0=0, x1=None):
     c.img.paste(img.convert("RGBA"), (int(x0 * c.k), int(y0 * c.k)))
 
 
-def _shadow_under(c, x, y, rx, ry, a=90):
-    c.shadow(x, y, rx, ry, a)
-
-
 def _leaf(c, x, y, ang, ln, wd, col):
     """Лист: заострённый, с жилкой. ang в градусах: 0 вправо, -90 вверх."""
     a = math.radians(ang)

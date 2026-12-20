@@ -135,18 +135,6 @@ def scallop(cx, cy, r, bumps, rnd=None, jit=0.08, squash=1.0, fr=ID):
     return pen.z().d()
 
 
-def wobble(p0, p1, rnd, amp=1.5, seg=3):
-    """Точки неровной «от руки» линии между p0 и p1."""
-    out = []
-    for i in range(seg + 1):
-        t = i / seg
-        x, y = p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t
-        if 0 < i < seg:
-            x, y = x + rnd.uniform(-amp, amp), y + rnd.uniform(-amp, amp)
-        out.append((x, y))
-    return out
-
-
 def shift_d(d, dx, dy):
     """Сдвигает абсолютные координаты d-строки (M/L/Q/C/Z): так две обводки склеиваются в один <path>."""
     import re

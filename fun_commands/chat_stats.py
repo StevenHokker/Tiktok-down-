@@ -36,7 +36,6 @@ MONTH_HOURS = PERIOD_HOURS["месяц"]
 KEEP_HOURS = MONTH_HOURS + 24
 RECENT_HOURS = 48               # окно, где дочитанное сверяется с уже посчитанным
 TOP_N = 10
-PER_ROW = 5                    # колонок в одном ряду вертикальной картинки
 FLUSH_EVERY = 30
 BACKFILL_LIMIT = None           # без лимита: стоп на первом сообщении старше нужного срока
 BACKFILL_PAUSE_EVERY = 500
@@ -703,25 +702,7 @@ def _top_all_sync(chat_id, hidden, hours=None, with_words=True):
 # ───────────────────────── отрисовка ─────────────────────────
 
 W = 1080
-TOP_Y = 232
-AVATAR_D = 132
-MAX_BAR = 620
-MIN_BAR = 130
-LABEL_H = 150
-FOOT_H = 70
-BASELINE = TOP_Y + AVATAR_D + 24 + MAX_BAR
-H = BASELINE + LABEL_H + FOOT_H
 
-BG_TOP = (24, 20, 54)
-BG_BOTTOM = (60, 24, 84)
-RANK_COLORS = [(255, 196, 46), (178, 190, 210), (214, 140, 82)]          # золото, серебро, бронза
-EXTRA_COLORS = [(92, 156, 255), (126, 214, 160), (186, 150, 255), (255, 140, 170), (110, 220, 230)]
-
-
-def _rank_color(i):
-    return RANK_COLORS[i] if i < len(RANK_COLORS) else EXTRA_COLORS[(i - len(RANK_COLORS)) % len(EXTRA_COLORS)]
-TEXT = (245, 246, 255)
-MUTED = (170, 176, 205)
 
 _FONT_DIRS = [
     "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu/",
@@ -782,48 +763,6 @@ def _fit(draw, text, max_w, size, min_size, bold=False):
     return text, f
 
 
-def _center(draw, cx, y, text, font, fill):
-    w = draw.textlength(text, font=font)
-    draw.text((cx - w / 2, y), text, font=font, fill=fill)
-
-
-def _gradient(w=W, h=H, top=BG_TOP, bottom=BG_BOTTOM):
-    from PIL import Image, ImageDraw
-    im = Image.new("RGB", (w, h), top)
-    d = ImageDraw.Draw(im)
-    for y in range(h):
-        t = y / max(1, h - 1)
-        d.line([(0, y), (w, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(top, bottom)))
-    return im
-
-
-def _avatar_image(photo, name, uid, d):
-    """Круглая аватарка: фото из кэша, а если фото нет, цветной круг с инициалом."""
-    from PIL import Image, ImageDraw
-    S = d * 2
-    base = None
-    if photo:
-        try:
-            base = Image.open(io.BytesIO(photo)).convert("RGB").resize((S, S), Image.LANCZOS)
-        except Exception:
-            base = None
-    if base is None:
-        hue = (abs(int(uid)) * 47) % 360
-        import colorsys
-        r, g, b = colorsys.hsv_to_rgb(hue / 360, 0.55, 0.85)
-        base = Image.new("RGB", (S, S), (int(r * 255), int(g * 255), int(b * 255)))
-        dd = ImageDraw.Draw(base)
-        initial = (_clean(name) or "?")[0].upper()
-        f = _font(int(S * 0.5), True)
-        w = dd.textlength(initial, font=f)
-        dd.text(((S - w) / 2, S * 0.2), initial, font=f, fill=(255, 255, 255))
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, S - 1, S - 1), fill=255)
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    out.paste(base, (0, 0), mask)
-    return out.resize((d, d), Image.LANCZOS)
-
-
 def render(title, subtitle, columns, photos, extra="", stats=None):
     """Картинка топа за 24 часа (/стата и /слова). columns: [{uid, name, value, label, sub, others}].
     stats: плитки с итогами [(значение, подпись)]. Рисует fun_commands/stat_cards.py."""
@@ -839,10 +778,6 @@ def render(title, subtitle, columns, photos, extra="", stats=None):
 
 def _num(n):
     return f"{int(n):,}".replace(",", " ")
-
-
-def _right(draw, x, y, text, font, fill):
-    draw.text((x - draw.textlength(text, font=font), y), text, font=font, fill=fill)
 
 
 def render_all(data, photos, kind="msgs", title="Статистика сообщений"):

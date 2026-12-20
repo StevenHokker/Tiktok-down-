@@ -5,7 +5,7 @@
 """
 import math
 
-from .svgkit import INK, WHITE, Frame, Pen, blob, dot_d, lerp, n, smooth
+from .svgkit import INK, WHITE, Frame, Pen, blob, lerp, smooth
 
 CLOUD_COL = {                             # заливка, тень, блик
     "partly": ((252, 253, 255), (188, 206, 238), (255, 255, 255)),
@@ -76,17 +76,6 @@ def draw_drop(doc, fr, cx, cy, r, ow, fill=(96, 184, 255)):
     doc.path(drop_d(cx, cy, r, fr), fill=fill, stroke=INK, sw=ow)
     px, py = fr(cx - r * 0.45, cy + r * 0.05)
     doc.path(blob(px, py, fr.len(r) * 0.24, pts=6), fill=WHITE)
-
-
-def draw_flake(doc, fr, cx, cy, r, ow):
-    for w, col in ((ow * 2.6, INK), (ow, WHITE)):
-        pen = Pen(fr)
-        for i in range(3):
-            a = math.radians(i * 60 + 15)
-            pen.m(cx - r * math.cos(a), cy - r * math.sin(a)).l(cx + r * math.cos(a), cy + r * math.sin(a))
-        doc.path(pen.d(), stroke=col, sw=w)
-    px, py = fr(cx, cy)
-    doc.path(blob(px, py, fr.len(r) * 0.22, pts=6), fill=WHITE)
 
 
 def draw_drops(doc, fr, items, ow, fill=(96, 184, 255)):
