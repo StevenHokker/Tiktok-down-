@@ -12,6 +12,7 @@ from telethon import events
 from administration.bot_logging import get_logger
 from internals import blocked_users
 from fun_commands import chat_stats as cs
+from fun_commands import stat_cards as sk
 
 log = get_logger("chat_cards")
 
@@ -170,202 +171,17 @@ def _me_sync(chat_id, user_id, hidden):
 
 # ───────────────────────── отрисовка ─────────────────────────
 
-def _heat_color(t):
-    """0..1 → от фона плитки к бирюзовому, жёлтому и оранжевому."""
-    stops = [(0.0, (30, 74, 84)), (0.35, (120, 220, 190)), (0.7, (255, 184, 77)), (1.0, (255, 122, 89))]
-    for (a, ca), (b, cb) in zip(stops, stops[1:]):
-        if t <= b:
-            k = (t - a) / (b - a)
-            return tuple(int(x + (y - x) * k) for x, y in zip(ca, cb))
-    return stops[-1][1]
-
-
-def _bars(d, x0, y0, w, h, values, color, peak_color, labels, label_every=1, size=22):
-    """Столбики с подписями; самый высокий выделяется цветом."""
-    n = len(values)
-    gap = 6
-    bw = (w - gap * (n - 1)) / n
-    biggest = max(values) or 1
-    peak = values.index(max(values))
-    d.rounded_rectangle((x0 - 14, y0 - 14, x0 + w + 14, y0 + h + 62), radius=26, fill=cs.A_TILE)
-    for i, v in enumerate(values):
-        bh = max(6, int((h - 10) * v / biggest)) if v else 6
-        x = x0 + i * (bw + gap)
-        fill = peak_color if i == peak and v else (color if v else cs.A_TRACK)
-        d.rounded_rectangle((x, y0 + h - bh, x + bw, y0 + h), radius=min(8, bw / 2), fill=fill)
-        if labels and i % label_every == 0:
-            cs._center(d, x + bw / 2, y0 + h + 14, labels[i], cs._font(size), cs.MUTED)
-
-
-def _header(im, d, title, subtitle, note, pad=54):
-    t, f = cs._fit(d, title, cs.W - 2 * pad, 68, 38, True)
-    d.text((pad, 62), t, font=f, fill=cs.TEXT)
-    t, f = cs._fit(d, subtitle, cs.W - 2 * pad, 32, 20)
-    d.text((pad, 146), t, font=f, fill=cs.MUTED)
-    if note:
-        d.text((pad, 190), note, font=cs._font(26), fill=cs.MUTED)
-
-
-def _tiles(d, y, tiles, pad=54):
-    gap = 24
-    tw = (cs.W - 2 * pad - gap * (len(tiles) - 1)) / len(tiles)
-    for i, (label, value) in enumerate(tiles):
-        x0 = pad + i * (tw + gap)
-        d.rounded_rectangle((x0, y, x0 + tw, y + 130), radius=28, fill=cs.A_TILE)
-        vt, vf = cs._fit(d, value, tw - 30, 56, 24, True)
-        d.text((x0 + 22, y + 14), vt, font=vf, fill=cs.TEXT)
-        lt, lf = cs._fit(d, label, tw - 30, 26, 16)
-        d.text((x0 + 22, y + 88), lt, font=lf, fill=cs.MUTED)
-
-
-def _section(d, y, title, pad=54):
-    d.text((pad, y + 14), title, font=cs._font(42, True), fill=cs.TEXT)
-    d.line([(pad, y + 74), (cs.W - pad, y + 74)], fill=(255, 255, 255, 50), width=2)
-
-
 def render_hours(data):
     """Картинка /часы: тепловая карта «день недели × час», столбики по часам и по дням недели."""
-    from PIL import ImageDraw
-    PAD = 54
-    cell_h, label_w = 56, 64
-    grid_w = cs.W - 2 * PAD - label_w
-    cell_w = grid_w / 24
-    heat_h = cell_h * 7 + 54
-    H2 = 244 + 170 + 84 + heat_h + 30 + 84 + 270 + 30 + 84 + 7 * 78 + 60
-    im = cs._gradient(cs.W, H2, cs.A_BG_TOP, cs.A_BG_BOTTOM).convert("RGBA")
-    d = ImageDraw.Draw(im)
     days = max(1, min(30, int((time.time() - data["since"]) // 86400) + 1))
-    by_hour, by_day = data["by_hour"], data["by_day"]
-    peak_h = by_hour.index(max(by_hour))
-    night = round(data["night"] * 100 / data["total"])
-    _header(im, d, "Когда чат живёт", cs._period(data["since"]), f"дней в сборе: {days}")
-    _tiles(d, 244, [("самый живой час", f"{peak_h:02d}:00"),
-                    ("самый живой день", DAY_FULL[by_day.index(max(by_day))]),
-                    ("ночью (00–06)", f"{night}%")])
-
-    y = 244 + 170
-    _section(d, y, "День недели × час")
-    y += 84 + 6
-    biggest = max(max(r) for r in data["grid"]) or 1
-    for wd in range(7):
-        ry = y + wd * cell_h
-        d.text((PAD, ry + 12), DAY_NAMES[wd], font=cs._font(28, True), fill=cs.MUTED)
-        for hr in range(24):
-            n = data["grid"][wd][hr]
-            color = _heat_color((n / biggest) ** 0.6) if n else cs.A_TRACK
-            x = PAD + label_w + hr * cell_w
-            d.rounded_rectangle((x + 2, ry + 2, x + cell_w - 2, ry + cell_h - 2), radius=8, fill=color)
-    for hr in range(0, 24, 3):
-        cs._center(d, PAD + label_w + hr * cell_w + cell_w / 2, y + 7 * cell_h + 8, f"{hr:02d}",
-                   cs._font(24), cs.MUTED)
-    y += heat_h + 30
-
-    _section(d, y, "Сообщения по часам")
-    y += 84 + 14
-    _bars(d, PAD + 14, y, cs.W - 2 * PAD - 28, 190, by_hour, cs.A_ACCENT[3], cs.A_ACCENT[0],
-          [f"{h:02d}" for h in range(24)], label_every=3)
-    y += 270 + 30 - 14
-
-    _section(d, y, "Сообщения по дням недели")
-    y += 84
-    top = max(by_day) or 1
-    for wd in range(7):
-        ry = y + wd * 78
-        color = cs.A_ACCENT[wd % len(cs.A_ACCENT)]
-        d.text((PAD, ry + 8), DAY_NAMES[wd], font=cs._font(34, True), fill=cs.TEXT)
-        x0, right = PAD + 86, cs.W - PAD
-        vt = cs._num(by_day[wd])
-        cs._right(d, right, ry + 8, vt, cs._font(30, True), cs.MUTED)
-        room = right - x0 - d.textlength(vt, font=cs._font(30, True)) - 24
-        d.rounded_rectangle((x0, ry + 14, x0 + room, ry + 40), radius=13, fill=cs.A_TRACK)
-        d.rounded_rectangle((x0, ry + 14, x0 + max(26, int(room * by_day[wd] / top)), ry + 40), radius=13,
-                            fill=color)
-    return cs._to_png(im.convert("RGB"))
+    return sk.hours_card(data, cs._period(data["since"]), days, DAY_NAMES, DAY_FULL)
 
 
 def render_me(data, photo, uid):
     """Карточка /я: аватарка, итоги, график по дням, график по часам, любимые слова."""
-    from PIL import ImageDraw
-    PAD, AV = 54, 170
-    words = data["words"]
-    H2 = (300 + 3 * 154 + 84 + 270 + 30 + 84 + 270 + 30 + (84 + 84 * len(words) if words else 0)
-          + (84 + 84 * len(data["own"]) if data.get("own") else 0) + 40)
-    im = cs._gradient(cs.W, H2, cs.A_BG_TOP, cs.A_BG_BOTTOM).convert("RGBA")
-    d = ImageDraw.Draw(im)
-
-    d.ellipse((PAD - 6, 56 - 6, PAD + AV + 6, 56 + AV + 6), fill=cs.RANK_COLORS[0])
-    im.alpha_composite(cs._avatar_image(photo, data["name"], uid, AV), (PAD, 56))
-    x0 = PAD + AV + 36
-    t, f = cs._fit(d, data["name"], cs.W - x0 - PAD, 62, 32, True)
-    d.text((x0, 66), t, font=f, fill=cs.TEXT)
-    place = f"{data['rank30']} место из {data['of30']} за месяц" if data["rank30"] else "за месяц не писал(а)"
-    t, f = cs._fit(d, place, cs.W - x0 - PAD, 34, 20)
-    d.text((x0, 142), t, font=f, fill=cs.MUTED)
-    sub = f"{data['share']}% сообщений чата" if data["d30"] else ""
-    if data["kind"]:
-        sub = (sub + " · " if sub else "") + data["kind"]
-    t, f = cs._fit(d, sub, cs.W - x0 - PAD, 30, 18)
-    d.text((x0, 192), t, font=f, fill=cs.A_ACCENT[1])
-
-    cs_num = cs._num
-    _tiles(d, 270, [("за сутки", cs_num(data["d1"])), ("за неделю", cs_num(data["d7"])),
-                    ("за месяц", cs_num(data["d30"]))])
-    alltime = f"{cs_num(data['total'])}"
-    rank_all = f"{data['rank_all']} из {data['of_all']}" if data["rank_all"] else "нет"
-    _tiles(d, 270 + 154, [("всего", alltime), ("место за всё время", rank_all),
-                          ("дней подряд", cs_num(data["streak"]))])
-    wk = f"{data['week_rank']} из {data['week_of']}" if data["week_rank"] else "не писал(а)"
-    wk_label = "место за неделю" + (f", было {data['week_prev']}" if data["week_prev"] else "")
-    _tiles(d, 270 + 2 * 154, [("к прошлой неделе", data["trend"]), ("слов на сообщение", data["wpm"]),
-                              (wk_label, wk)])
-
-    y = 300 + 3 * 154 - 30
-    _section(d, y, "Сообщения по дням")
-    y += 84 + 14
     today = datetime.date.today()
     labels = [(today - datetime.timedelta(days=DAILY_DAYS - 1 - i)).strftime("%d") for i in range(DAILY_DAYS)]
-    _bars(d, PAD + 14, y, cs.W - 2 * PAD - 28, 190, data["daily"], cs.A_ACCENT[2], cs.A_ACCENT[0],
-          labels, label_every=3, size=20)
-    y += 270 + 30 - 14
-
-    peak_h = data["hours"].index(max(data["hours"])) if data["d30"] else 0
-    _section(d, y, f"Когда пишет · пик в {peak_h:02d}:00")
-    y += 84 + 14
-    _bars(d, PAD + 14, y, cs.W - 2 * PAD - 28, 190, data["hours"], cs.A_ACCENT[3], cs.A_ACCENT[0],
-          [f"{h:02d}" for h in range(24)], label_every=3)
-    y += 270 + 30 - 14
-
-    if words:
-        _section(d, y, "Любимые слова")
-        y += 84
-        top = words[0][1] or 1
-        for i, (w, n) in enumerate(words):
-            ry = y + i * 84
-            color = cs.A_ACCENT[i % len(cs.A_ACCENT)]
-            vt = cs_num(n)
-            cs._right(d, cs.W - PAD, ry + 6, vt, cs._font(30, True), cs.MUTED)
-            room = cs.W - 2 * PAD - d.textlength(vt, font=cs._font(30, True)) - 24
-            t, f = cs._fit(d, w, room, 36, 22, True)
-            d.text((PAD, ry + 2), t, font=f, fill=cs.TEXT)
-            d.rounded_rectangle((PAD, ry + 50, cs.W - PAD, ry + 70), radius=10, fill=cs.A_TRACK)
-            d.rounded_rectangle((PAD, ry + 50, PAD + max(26, int((cs.W - 2 * PAD) * n / top)), ry + 70),
-                                radius=10, fill=color)
-        y += 84 * len(words)
-    if data.get("own"):
-        _section(d, y, "Фирменные слова")
-        y += 84
-        for i, (w, n, pct) in enumerate(data["own"]):
-            ry = y + i * 84
-            color = cs.A_ACCENT[(i + 2) % len(cs.A_ACCENT)]
-            vt = f"{cs_num(n)} · {pct}% от чата"
-            cs._right(d, cs.W - PAD, ry + 6, vt, cs._font(30, True), cs.MUTED)
-            room = cs.W - 2 * PAD - d.textlength(vt, font=cs._font(30, True)) - 24
-            t, f = cs._fit(d, w, room, 36, 22, True)
-            d.text((PAD, ry + 2), t, font=f, fill=cs.TEXT)
-            d.rounded_rectangle((PAD, ry + 50, cs.W - PAD, ry + 70), radius=10, fill=cs.A_TRACK)
-            d.rounded_rectangle((PAD, ry + 50, PAD + max(26, int((cs.W - 2 * PAD) * pct / 100)), ry + 70),
-                                radius=10, fill=color)
-    return cs._to_png(im.convert("RGB"))
+    return sk.me_card(data, photo, uid, labels)
 
 
 # ───────────────────────── команды ─────────────────────────

@@ -824,93 +824,17 @@ def _avatar_image(photo, name, uid, d):
     return out.resize((d, d), Image.LANCZOS)
 
 
-def render(title, subtitle, columns, photos, extra=""):
-    """columns: [{uid, name, value, label, sub}]. Колонки идут рядами по PER_ROW штук,
-    шкала у всех рядов общая. Возвращает PNG-байты."""
-    from PIL import ImageDraw
-
-    biggest = max((c["value"] for c in columns), default=1) or 1
-
-    nested = any(c.get("others") for c in columns)      # внутри колонок будут 2 и 3 места
-    min_bar = 270 if nested else MIN_BAR
-
-    def bar_h(c):
-        return int(min_bar + (MAX_BAR - min_bar) * (c["value"] / biggest))
-
-    blocks = [columns[i:i + PER_ROW] for i in range(0, len(columns), PER_ROW)] or [[]]
-    layout, y = [], TOP_Y
-    for blk in blocks:
-        base = y + AVATAR_D + 24 + max((bar_h(c) for c in blk), default=MIN_BAR)
-        layout.append((blk, base))
-        y = base + 120
-    height = layout[-1][1] + LABEL_H + FOOT_H
-
-    im = _gradient(W, height).convert("RGBA")
-    d = ImageDraw.Draw(im)
-
-    t, f = _fit(d, title, W - 120, 64, 36, True)
-    _center(d, W / 2, 56, t, f, TEXT)
-    t, f = _fit(d, subtitle, W - 120, 30, 20)
-    _center(d, W / 2, 130, t, f, MUTED)
-    if extra:
-        t, f = _fit(d, extra, W - 120, 26, 18)
-        _center(d, W / 2, 174, t, f, MUTED)
-
-    slot = (W - 60) / PER_ROW
-    bar_w = int(slot * 0.92) if nested else min(150, int(slot * 0.72))
-    rank = 0
-    for blk, base in layout:
-        start_x = (W - slot * len(blk)) / 2
-        d.line([(40, base), (W - 40, base)], fill=(255, 255, 255, 60), width=3)
-        for j, c in enumerate(blk):
-            cx = start_x + slot * j + slot / 2
-            color = _rank_color(rank)
-            top = base - bar_h(c)
-            x0, x1 = int(cx - bar_w / 2), int(cx + bar_w / 2)
-            d.rounded_rectangle((x0, top, x1, base), radius=30, fill=color, corners=(True, True, False, False))
-            shade = tuple(max(0, v - 38) for v in color)
-            if not nested:
-                d.rounded_rectangle((x0 + bar_w * 0.62, top, x1, base), radius=30, fill=shade,
-                                corners=(False, True, False, False))
-
-            vf = _fit(d, str(c["value"]), bar_w - 10, 44, 24, True)
-            _center(d, cx, top + 22, vf[0], vf[1], (30, 24, 50))
-
-            av = _avatar_image(photos.get(c["uid"]), c["name"], c["uid"], AVATAR_D)
-            ay = top - AVATAR_D - 14
-            d.ellipse((cx - AVATAR_D / 2 - 6, ay - 6, cx + AVATAR_D / 2 + 6, ay + AVATAR_D + 6), fill=color)
-            im.alpha_composite(av, (int(cx - AVATAR_D / 2), int(ay)))
-
-            for place, (uid, name, n) in enumerate(c.get("others", ())[:3]):
-                sd = 42
-                sx, sy = x0 + 9, top + 86 + place * 58
-                d.ellipse((sx - 2, sy - 2, sx + sd + 2, sy + sd + 2), fill=(255, 255, 255))
-                im.alpha_composite(_avatar_image(photos.get(uid), name, uid, sd), (sx, sy))
-                tx = sx + sd + 9
-                t, f = _fit(d, name, x1 - 6 - tx, 22, 16, True)
-                d.text((tx, sy - 1), t, font=f, fill=(30, 24, 50))
-                d.text((tx, sy + 23), _num(n), font=_font(20), fill=(30, 24, 50))
-
-            r = 24
-            bx, by = cx + AVATAR_D / 2 - 8, ay + 8
-            d.ellipse((bx - r, by - r, bx + r, by + r), fill=(30, 24, 50), outline=color, width=4)
-            _center(d, bx, by - 17, str(rank + 1), _font(28 if rank < 9 else 24, True), TEXT)
-
-            t, f = _fit(d, c["label"], slot - 12, 34, 20, True)
-            _center(d, cx, base + 22, t, f, TEXT)
-            if c.get("sub") and not nested:
-                t, f = _fit(d, c["sub"], slot - 12, 26, 16)
-                _center(d, cx, base + 22 + 46, t, f, MUTED)
-            rank += 1
-
-    return _to_png(im.convert("RGB"))
-
-
-A_BG_TOP = (8, 30, 40)
-A_BG_BOTTOM = (14, 62, 70)
-A_TRACK = (30, 74, 84)
-A_TILE = (22, 58, 70)
-A_ACCENT = [(255, 122, 89), (255, 184, 77), (120, 220, 190), (110, 190, 255), (190, 160, 255)]
+def render(title, subtitle, columns, photos, extra="", stats=None):
+    """Картинка топа за 24 часа (/стата и /слова). columns: [{uid, name, value, label, sub, others}].
+    stats: плитки с итогами [(значение, подпись)]. Рисует fun_commands/stat_cards.py."""
+    from fun_commands import stat_cards as sk
+    if columns and "others" in columns[0]:
+        rows = [{"word": c["label"], "total": c["value"], "leaders": c.get("others", [])} for c in columns]
+        return sk.words_card(title, subtitle, stats or [], rows, photos,
+                             "Топ слов и первая тройка по каждому", extra)
+    rows = [{"uid": c["uid"], "name": c["name"], "value": c["value"], "sub": c.get("sub", "")}
+            for c in columns]
+    return sk.people_card(title, subtitle, stats or [], rows, photos, note=extra)
 
 
 def _num(n):
@@ -921,106 +845,23 @@ def _right(draw, x, y, text, font, fill):
     draw.text((x - draw.textlength(text, font=font), y), text, font=font, fill=fill)
 
 
-def _word_blocks(im, d, data, photos, top):
-    """Блоки в два столбца: слово, сколько раз сказано и три участника с аватарками."""
-    PAD, GAP, BW, BH, AV = 40, 20, 490, 250, 84
-    for i, (word, _uid, _name, total) in enumerate(data["words"]):
-        x = PAD + (i % 2) * (BW + GAP)
-        y = top + (i // 2) * (BH + GAP)
-        color = A_ACCENT[i % len(A_ACCENT)]
-        d.rounded_rectangle((x, y, x + BW, y + BH), radius=28, fill=A_TILE)
-        d.rounded_rectangle((x + 24, y + 62, x + BW - 24, y + 66), radius=2, fill=color)
-        count = _num(total)
-        room = BW - 48 - d.textlength(count, font=_font(30, True)) - 20
-        t, f = _fit(d, f"{i + 1}. {word}", room, 38, 22, True)
-        d.text((x + 24, y + 14), t, font=f, fill=TEXT)
-        _right(d, x + BW - 24, y + 20, count, _font(30, True), color)
-        cell = (BW - 16) / 3
-        for place, (uid, name, n) in enumerate(data["leaders"].get(word, [])):
-            cx = x + 8 + cell * place + cell / 2
-            ay = y + 84
-            d.ellipse((cx - AV / 2 - 5, ay - 5, cx + AV / 2 + 5, ay + AV + 5), fill=RANK_COLORS[place])
-            av = _avatar_image(photos.get(uid), name, uid, AV)
-            im.alpha_composite(av, (int(cx - AV / 2), ay))
-            t, f = _fit(d, name, cell - 10, 24, 18)
-            _center(d, cx, ay + AV + 14, t, f, TEXT)
-            _center(d, cx, ay + AV + 46, _num(n), _font(24, True), MUTED)
-
-
 def render_all(data, photos, kind="msgs", title="Статистика сообщений"):
-    """Картинка за период: плитки с итогами и горизонтальные полосы. kind: msgs или words."""
-    from PIL import ImageDraw
-    by_words = kind == "words"
-    rows = data["words"] if by_words else data["people"]
-    PAD, ROW, AV = 54, 104, 76
-    head_h, tiles_h, sec_h = 244, 170, 84
-    body_h = (len(rows) + 1) // 2 * 270 if by_words else ROW * len(rows)
-    H2 = head_h + tiles_h + sec_h + body_h + 70
-    im = _gradient(W, H2, A_BG_TOP, A_BG_BOTTOM).convert("RGBA")
-    d = ImageDraw.Draw(im)
-
+    """Картинка за период (неделя, месяц, всё время). kind: msgs или words. Рисует stat_cards.py."""
+    from fun_commands import stat_cards as sk
     days = max(1, int((time.time() - data["since"]) // 86400) + 1)
-    t, f = _fit(d, title, W - 2 * PAD, 68, 38, True)
-    d.text((PAD, 62), t, font=f, fill=TEXT)
-    t, f = _fit(d, _period(data["since"]), W - 2 * PAD, 32, 20)
-    d.text((PAD, 146), t, font=f, fill=MUTED)
-    d.text((PAD, 190), f"дней в сборе: {days}", font=_font(26), fill=MUTED)
-
-    if by_words:
-        tiles = [("слов", _num(data["word_total"])), ("разных слов", _num(data["word_unique"])),
-                 ("слов в сутки", _num(round(data["word_total"] / days)))]
-    else:
-        tiles = [("сообщений", _num(data["total"])), ("участников", _num(data["participants"])),
-                 ("в сутки", _num(round(data["total"] / days)))]
-    gap = 24
-    tw = (W - 2 * PAD - gap * 2) / 3
-    for i, (label, value) in enumerate(tiles):
-        x0 = PAD + i * (tw + gap)
-        d.rounded_rectangle((x0, head_h, x0 + tw, head_h + 130), radius=28, fill=A_TILE)
-        vt, vf = _fit(d, value, tw - 30, 56, 28, True)
-        d.text((x0 + 22, head_h + 14), vt, font=vf, fill=TEXT)
-        d.text((x0 + 22, head_h + 88), label, font=_font(26), fill=MUTED)
-
-    def section(y, title):
-        d.text((PAD, y + 14), title, font=_font(42, True), fill=TEXT)
-        d.line([(PAD, y + 74), (W - PAD, y + 74)], fill=(255, 255, 255, 50), width=2)
-
-    def row(y, i, uid, name, label, value, peak, sub, who=False):
-        color = A_ACCENT[i % len(A_ACCENT)]
-        av = _avatar_image(photos.get(uid), name, uid, AV)
-        ay = y + (ROW - AV) // 2
-        d.ellipse((PAD - 5, ay - 5, PAD + AV + 5, ay + AV + 5), fill=color)
-        im.alpha_composite(av, (PAD, ay))
-        x0 = PAD + AV + 30
-        right = W - PAD
-        vtxt = _num(value) + (f"  ·  {sub}" if sub else "")
-        vw = d.textlength(vtxt, font=_font(28, True))
-        room = right - x0 - vw - 24
-        lt, lf = _fit(d, label, room, 38, 22, True)
-        d.text((x0, y + 6), lt, font=lf, fill=TEXT)
-        if who:                                  # после слова: кто говорит его чаще всех
-            lw = d.textlength(lt, font=lf)
-            left = room - lw - 16
-            if left > 80:
-                st, sf = _fit(d, "— " + name, left, 24, 16)
-                d.text((x0 + lw + 16, y + 6 + 12), st, font=sf, fill=MUTED)
-        _right(d, right, y + 12, vtxt, _font(28, True), MUTED)
-        by = y + 6 + 58
-        d.rounded_rectangle((x0, by, right, by + 22), radius=11, fill=A_TRACK)
-        w = max(30, int((right - x0) * value / peak))
-        d.rounded_rectangle((x0, by, x0 + w, by + 22), radius=11, fill=color)
-
-    y = head_h + tiles_h
-    section(y, "Топ слов и первая тройка по каждому" if by_words else "Кто пишет")
-    y += sec_h
-    if by_words:
-        _word_blocks(im, d, data, photos, y + 10)
-    else:
-        for i, (uid, name, n) in enumerate(rows):
-            share = f"{round(n * 100 / data['total'])}%"
-            row(y, i, uid, name, name, n, rows[0][2] or 1, share)
-            y += ROW
-    return _to_png(im.convert("RGB"))
+    note = f"дней в сборе: {days}"
+    if kind == "words":
+        items = [(_num(data["word_total"]), "слов"), (_num(data["word_unique"]), "разных слов"),
+                 (_num(round(data["word_total"] / days)), "слов в сутки")]
+        rows = [{"word": w, "total": c, "leaders": data["leaders"].get(w, [])}
+                for w, _uid, _name, c in data["words"]]
+        return sk.words_card(title, _period(data["since"]), items, rows, photos,
+                             "Топ слов и первая тройка по каждому", note)
+    items = [(_num(data["total"]), "сообщений"), (_num(data["participants"]), "участников"),
+             (_num(round(data["total"] / days)), "в сутки")]
+    rows = [{"uid": u, "name": n, "value": c, "sub": f"{round(c * 100 / data['total'])}%"}
+            for u, n, c in data["people"]]
+    return sk.people_card(title, _period(data["since"]), items, rows, photos, note=note)
 
 
 def _to_png(im):
@@ -1298,7 +1139,8 @@ def register_chat_stats(client):
             photos = await _with_avatars(event.client, [u for u, _, _ in rows])
             png = await loop.run_in_executor(
                 None, render, "Топ по сообщениям", _window_period(),
-                render_messages(rows, total), photos, f"за 24 часа · всего сообщений: {total}")
+                render_messages(rows, total), photos, "за 24 часа",
+                [(_num(total), "сообщений за 24 часа")])
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
@@ -1356,7 +1198,7 @@ def register_chat_stats(client):
             photos = await _with_avatars(event.client, [u for top in leaders.values() for u, _, _ in top])
             png = await loop.run_in_executor(
                 None, render, "Топ слов", _window_period(),
-                render_words(rows, leaders), photos, "за 24 часа · первая тройка по каждому слову")
+                render_words(rows, leaders), photos, "за 24 часа")
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(

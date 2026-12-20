@@ -46,7 +46,7 @@ class ChatStatsTest(unittest.TestCase):
         png = chat_stats.render("Топ по сообщениям", "за 24 часа", chat_stats.render_messages(rows, total), {})
         self.assertTrue(png.startswith(b"\x89PNG"))
         from PIL import Image
-        self.assertEqual(Image.open(io.BytesIO(png)).size, (chat_stats.W, chat_stats.H))
+        self.assertEqual(Image.open(io.BytesIO(png)).size[0], chat_stats.W)
         png2 = chat_stats.render("Топ слов", "x", chat_stats.render_words(wr), {})
 
     def test_flush_buffers(self):
@@ -209,7 +209,7 @@ class ChatStatsTest(unittest.TestCase):
         png = chat_stats.render("Топ", "x", chat_stats.render_messages(rows, total), {})
         w, hh = Image.open(io.BytesIO(png)).size
         self.assertEqual(w, chat_stats.W)
-        self.assertGreater(hh, chat_stats.H)                  # второй ряд колонок
+        self.assertGreater(hh, 1200)                          # десять строк рейтинга
         self.assertTrue(chat_stats.render_all(data, {}).startswith(b"\x89PNG"))
 
     def _fill(self):
