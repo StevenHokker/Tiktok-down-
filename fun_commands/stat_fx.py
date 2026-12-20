@@ -1,4 +1,4 @@
-"""Эффекты карточек статистики: NumPy (фон, свечение, глитч), CairoSVG (векторные лучи, дуги, кольца), Pillow (холст).
+"""Эффекты карточек статистики: NumPy (глитч, развёртка, зерно), CairoSVG (векторные лучи, дуги, кольца), Pillow (холст).
 
 Те же библиотеки, что в /погоде (fun_commands/weather_art): numpy считает массивы целиком, cairosvg рисует
 тонкий вектор, Pillow склеивает. Если cairosvg не поставлен, вектор рисуется Pillow по тому же списку
@@ -12,18 +12,20 @@ import random
 
 import numpy as np
 
-BG = (8, 8, 11)
-ICE = (96, 206, 255)
-BLUE = (52, 96, 255)
-VIOLET = (160, 84, 255)
-AMBER = (255, 190, 84)
-MINT = (92, 240, 190)
-CRIMSON = (255, 42, 46)
-PALE = (255, 226, 212)
+# Палитра только красно-чёрная с белым. Старые имена ICE/BLUE/VIOLET/AMBER/MINT оставлены
+# (на них ссылаются тесты и другие места), но теперь это оттенки красного и белый.
+BG = (2, 1, 2)
+ICE = (236, 232, 232)          # белый
+BLUE = (112, 14, 20)           # тёмно-красный
+VIOLET = (178, 22, 30)         # красный средний
+AMBER = (255, 112, 98)         # горячий красный
+MINT = (255, 255, 255)
+CRIMSON = (255, 34, 40)
+PALE = (255, 232, 226)
 
-# тепловая шкала: холодный синий → фиолетовый → красный → оранжевый → бледный (самое жаркое)
-_THERMAL = [(0.0, (58, 92, 214)), (0.28, (150, 78, 228)), (0.55, (255, 42, 46)),
-            (0.8, (255, 138, 70)), (1.0, (255, 234, 216))]
+# тепловая шкала: тёмно-красный → красный → горячий красный → белый (самое жаркое)
+_THERMAL = [(0.0, (96, 12, 18)), (0.30, (168, 20, 28)), (0.58, (255, 34, 40)),
+            (0.82, (255, 120, 108)), (1.0, (255, 246, 240))]
 
 
 def thermal(t):
@@ -45,7 +47,7 @@ def _noise(w, h, cells, octaves, seed):
     """Гладкий шум 0..1 (float32, h×w): случайная сетка, растянутая bicubic-ом. Считается в 1/4 разрешения."""
     from PIL import Image
     rng = np.random.default_rng(seed)
-    k = 4
+    k = 8                                           # дымка гладкая: считаем в 1/8 разрешения
     lw, lh = max(2, w // k), max(2, h // k)
     total = np.zeros((lh, lw), np.float32)
     amp, norm = 1.0, 0.0
@@ -62,16 +64,16 @@ def _noise(w, h, cells, octaves, seed):
 
 
 def background(w, h, seed=1):
-    """Чёрная плёнка с холодной синей дымкой и красными пятнами, как на референсе. RGB-картинка Pillow."""
+    """Чёрная плёнка с мягкой дымкой: тёмно-красные размытые пятна. RGB-картинка Pillow."""
     from PIL import Image
     w, h = int(w), int(h)
     n1 = _noise(w, h, 3, 3, seed)
     n2 = _noise(w, h, 5, 2, seed + 7)
-    haze_b = np.clip((n1 - 0.42) * 2.4, 0, 1) ** 1.5
-    haze_r = np.clip((n2 - 0.52) * 2.8, 0, 1) ** 2.0
+    haze_a = np.clip((n1 - 0.55) * 2.6, 0, 1) ** 1.8
+    haze_r = np.clip((n2 - 0.62) * 3.0, 0, 1) ** 2.2
     out = np.empty((h, w, 3), np.uint8)
     for c in range(3):
-        ch = BG[c] + haze_b * (6, 14, 50)[c] + haze_r * (38, 4, 9)[c]
+        ch = BG[c] + haze_a * (12, 1, 3)[c] + haze_r * (30, 2, 6)[c]
         out[..., c] = np.clip(ch, 0, 255)
     return Image.fromarray(out, "RGB")
 
@@ -204,42 +206,36 @@ def _glitch(a, boxes, rnd, bands):
         dx = rnd.choice((-1, 1)) * rnd.randint(12, 80)
         seg = a[y0:y0 + bh].copy()
         out = np.roll(seg, dx, axis=1)
-        out[..., 0] = np.roll(seg[..., 0], dx + rnd.randint(6, 20), axis=1)
-        out[..., 2] = np.roll(seg[..., 2], dx - rnd.randint(6, 20), axis=1)
+        out[..., 0] = np.maximum(out[..., 0], np.roll(seg[..., 0], dx + rnd.randint(6, 20), axis=1))  # красный «призрак», голубой не появляется
         a[y0:y0 + bh] = out
         busy[max(0, y0 - 3):y0 + bh + 3] = True
         done += 1
     return a
 
 
-def post(im, boxes, seed=1, bands=8, bloom=0.5):
-    """Глитч-полосы, свечение ярких мест, хроматическая аберрация, строчная развёртка, виньетка, зерно. → PIL RGB."""
+def post(im, boxes, seed=1, bands=7, bloom=0.12):
+    """Глитч-полосы, красная аберрация, строчная развёртка, виньетка, зерно. Размытия нет: картинка резкая. → PIL RGB."""
     from PIL import Image, ImageFilter
     rnd = random.Random(seed)
     a = np.array(im.convert("RGB"), dtype=np.uint8)
     h, w, _ = a.shape
     if bands:
         a = _glitch(a, boxes, rnd, bands)
-    # свечение: яркое уменьшаем, размываем, добавляем обратно
-    small = Image.fromarray(a).resize((max(2, w // 4), max(2, h // 4)), Image.BOX)
-    s = np.asarray(small, np.float32)
-    s = np.clip((s - 80.0) / 175.0, 0.0, 1.0) * s
-    blur = Image.fromarray(s.astype(np.uint8)).filter(ImageFilter.GaussianBlur(5))
-    glow = np.asarray(blur.resize((w, h), Image.BILINEAR), np.float32)
-    f = a.astype(np.float32) + glow * bloom
-    # аберрация: красный и синий каналы чуть разъезжаются
-    f[..., 0] = np.roll(f[..., 0], 1, axis=1)
-    f[..., 2] = np.roll(f[..., 2], -1, axis=1)
-    # строчная развёртка и виньетка
-    rows = 1.0 - 0.09 * (np.arange(h) % 3 == 0)
+    f = a.astype(np.float32)
+    if bloom:                                                       # необязательное свечение, по умолчанию выключено
+        small = Image.fromarray(a).resize((max(2, w // 4), max(2, h // 4)), Image.BOX)
+        s_ = np.asarray(small, np.float32)
+        s_ = np.clip((s_ - 80.0) / 175.0, 0.0, 1.0) * s_
+        blur = Image.fromarray(s_.astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))
+        f += np.asarray(blur.resize((w, h), Image.BILINEAR), np.float32) * bloom
+    rows = 1.0 - 0.10 * (np.arange(h) % 3 == 0)                    # строчная развёртка
     f *= rows[:, None, None]
     yy = np.abs(np.linspace(-1, 1, h, dtype=np.float32))[:, None]
     xx = np.abs(np.linspace(-1, 1, w, dtype=np.float32))[None, :]
-    f *= (1.0 - 0.22 * (xx ** 2 + yy ** 2 * 0.35))[..., None]
-    # зерно: крупное, ступенчатое (PNG остаётся лёгким)
-    rng = np.random.default_rng(seed)
+    f *= (1.0 - 0.16 * (xx ** 2 + yy ** 2 * 0.35))[..., None]
+    rng = np.random.default_rng(seed)                              # зерно, ступенчатое: PNG остаётся лёгким
     gh, gw = h // 2 + 1, w // 2 + 1
-    g = np.round(rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32) * 1.1) * 3.0
+    g = np.round(rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32) * 1.0) * 3.0
     g = np.repeat(np.repeat(g, 2, 0), 2, 1)[:h, :w]
     f += g[..., None]
     return Image.fromarray(np.clip(f, 0, 255).astype(np.uint8), "RGB")

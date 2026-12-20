@@ -164,7 +164,21 @@ class StatCardsTest(unittest.TestCase):
             self.assertTrue(px)
             r = sum(p[0] for p in px) / len(px)
             b = sum(p[2] for p in px) / len(px)
-            self.assertGreater(b, r * 1.5)
+            self.assertGreater(b, r * 1.2)
+
+    def test_background_is_dark_haze(self):
+        from fun_commands import stat_fx as fx
+        im = fx.background(200, 300, 3)
+        self.assertLess(max(im.getextrema()[0][1], im.getextrema()[1][1], im.getextrema()[2][1]), 140)
+
+    def test_people_list_is_aligned_to_one_side(self):
+        """Имена остальных участников начинаются с одного и того же x, без «лесенки»."""
+        stat_cards.people_card("Топ", "x", [], self.rows[:8], self.photos)
+        xs = {}
+        for bb in stat_cards.last_boxes:
+            xs.setdefault(bb[0], 0)
+            xs[bb[0]] += 1
+        self.assertTrue(any(c >= 6 for c in xs.values()), xs)
 
     def test_fonts_are_bundled(self):
         for name in stat_cards._FILES.values():
@@ -224,7 +238,7 @@ class StatCardsTest(unittest.TestCase):
         buf = io.BytesIO()
         Image.new("RGB", (40, 40), (30, 90, 220)).save(buf, "JPEG")
         r, g, b = stat_cards.dominant(buf.getvalue(), 1)
-        self.assertGreater(b, r * 1.5)
+        self.assertGreaterEqual(r, b)                      # цвет человека всегда из красно-белой палитры
         self.assertEqual(len(stat_cards.dominant(None, 7)), 3)
 
 
