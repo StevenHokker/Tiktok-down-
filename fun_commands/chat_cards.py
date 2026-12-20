@@ -78,6 +78,27 @@ def _me_sync(chat_id, user_id, hidden):
                             (chat_id, user_id)).fetchone()
         total_all = conn.execute("SELECT cnt FROM all_msgs WHERE chat_id=? AND user_id=?",
                                  (chat_id, user_id)).fetchone()
+        w7 = int(cs._window_start(hours=7 * 24))
+        w14 = int(cs._window_start(hours=14 * 24))
+        week_now = conn.execute(
+            "SELECT user_id, SUM(cnt) FROM msgs WHERE chat_id=? AND hour>=? GROUP BY user_id",
+            (chat_id, w7)).fetchall()
+        week_prev = conn.execute(
+            "SELECT user_id, SUM(cnt) FROM msgs WHERE chat_id=? AND hour>=? AND hour<? GROUP BY user_id",
+            (chat_id, w14, w7)).fetchall()
+        mine_words = conn.execute(
+            "SELECT word, SUM(cnt) c FROM words WHERE chat_id=? AND user_id=? AND hour>=? "
+            "GROUP BY word HAVING c>=4 ORDER BY c DESC LIMIT 150", (chat_id, user_id, start)).fetchall()
+        chat_words = {}
+        if mine_words:
+            hid = tuple(hidden)
+            hcond = f" AND user_id NOT IN ({','.join('?' * len(hid))})" if hid else ""
+            marks = ",".join("?" * len(mine_words))
+            for w, c in conn.execute(
+                    f"SELECT word, SUM(cnt) FROM words WHERE chat_id=? AND hour>=?{hcond} "
+                    f"AND word IN ({marks}) GROUP BY word",
+                    (chat_id, start) + hid + tuple(w for w, _ in mine_words)):
+                chat_words[w] = c
     finally:
         conn.close()
     total_all = total_all[0] if total_all else 0
@@ -114,7 +135,31 @@ def _me_sync(chat_id, user_id, hidden):
     kind = PARTS[parts.index(max(parts))][0] if d30 else None
     first = min((h for h, _ in mine), default=now_h) * 3600
     active_days = max(1, min(30, int((time.time() - first) // 86400) + 1))
+    prev7 = sum(n for h, n in mine if cs._window_start(hours=14 * 24) <= h < cs._window_start(hours=7 * 24))
+    if prev7:
+        pct = round((d7 - prev7) * 100 / prev7)
+        trend = f"{pct:+d}%" if pct else "0%"
+    else:
+        trend = "новое" if d7 else "нет"
+    wpm = f"{word_total / d30:.1f}".replace(".", ",") if d30 else "нет"
+
+    def _rank(rows):
+        rows = sorted(((u, n) for u, n in rows if u not in hidden), key=lambda r: (-r[1], r[0]))
+        pos = next((i for i, (u, _) in enumerate(rows, 1) if u == user_id), None)
+        return pos, len(rows)
+    week_rank, week_of = _rank(week_now)
+    week_prev_rank, _ = _rank(week_prev)
+
+    own = []
+    msg_share = d30 / chat_month if chat_month else 0
+    for w, u in mine_words:
+        share = u / max(chat_words.get(w, u), u)
+        if msg_share and share / msg_share >= 1.5 and share >= 0.25:
+            own.append((w, u, round(share * 100)))
+    own.sort(key=lambda r: -(r[1] * r[2]))
     return {
+        "trend": trend, "wpm": wpm, "week_rank": week_rank, "week_of": week_of,
+        "week_prev": week_prev_rank, "own": own[:5],
         "name": name[0] if name else "Участник", "d1": d1, "d7": d7, "d30": d30, "total": total_all,
         "rank30": rank30, "of30": len(month_people), "rank_all": rank_all, "of_all": len(all_people),
         "share": round(d30 * 100 / chat_month) if chat_month else 0, "daily": daily, "hours": hours,
@@ -243,7 +288,8 @@ def render_me(data, photo, uid):
     from PIL import ImageDraw
     PAD, AV = 54, 170
     words = data["words"]
-    H2 = 300 + 2 * 154 + 84 + 270 + 30 + 84 + 270 + 30 + (84 + 84 * len(words) if words else 0) + 40
+    H2 = (300 + 3 * 154 + 84 + 270 + 30 + 84 + 270 + 30 + (84 + 84 * len(words) if words else 0)
+          + (84 + 84 * len(data["own"]) if data.get("own") else 0) + 40)
     im = cs._gradient(cs.W, H2, cs.A_BG_TOP, cs.A_BG_BOTTOM).convert("RGBA")
     d = ImageDraw.Draw(im)
 
@@ -268,8 +314,12 @@ def render_me(data, photo, uid):
     rank_all = f"{data['rank_all']} из {data['of_all']}" if data["rank_all"] else "нет"
     _tiles(d, 270 + 154, [("всего", alltime), ("место за всё время", rank_all),
                           ("дней подряд", cs_num(data["streak"]))])
+    wk = f"{data['week_rank']} из {data['week_of']}" if data["week_rank"] else "не писал(а)"
+    wk_label = "место за неделю" + (f", было {data['week_prev']}" if data["week_prev"] else "")
+    _tiles(d, 270 + 2 * 154, [("к прошлой неделе", data["trend"]), ("слов на сообщение", data["wpm"]),
+                              (wk_label, wk)])
 
-    y = 300 + 2 * 154 - 30
+    y = 300 + 3 * 154 - 30
     _section(d, y, "Сообщения по дням")
     y += 84 + 14
     today = datetime.date.today()
@@ -299,6 +349,21 @@ def render_me(data, photo, uid):
             d.text((PAD, ry + 2), t, font=f, fill=cs.TEXT)
             d.rounded_rectangle((PAD, ry + 50, cs.W - PAD, ry + 70), radius=10, fill=cs.A_TRACK)
             d.rounded_rectangle((PAD, ry + 50, PAD + max(26, int((cs.W - 2 * PAD) * n / top)), ry + 70),
+                                radius=10, fill=color)
+        y += 84 * len(words)
+    if data.get("own"):
+        _section(d, y, "Фирменные слова")
+        y += 84
+        for i, (w, n, pct) in enumerate(data["own"]):
+            ry = y + i * 84
+            color = cs.A_ACCENT[(i + 2) % len(cs.A_ACCENT)]
+            vt = f"{cs_num(n)} · {pct}% от чата"
+            cs._right(d, cs.W - PAD, ry + 6, vt, cs._font(30, True), cs.MUTED)
+            room = cs.W - 2 * PAD - d.textlength(vt, font=cs._font(30, True)) - 24
+            t, f = cs._fit(d, w, room, 36, 22, True)
+            d.text((PAD, ry + 2), t, font=f, fill=cs.TEXT)
+            d.rounded_rectangle((PAD, ry + 50, cs.W - PAD, ry + 70), radius=10, fill=cs.A_TRACK)
+            d.rounded_rectangle((PAD, ry + 50, PAD + max(26, int((cs.W - 2 * PAD) * pct / 100)), ry + 70),
                                 radius=10, fill=color)
     return cs._to_png(im.convert("RGB"))
 
