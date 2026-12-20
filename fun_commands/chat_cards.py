@@ -214,7 +214,7 @@ def register_chat_cards(client):
             await cs._send_png(event, await loop.run_in_executor(None, render_hours, data))
         except ImportError:
             await event.client.send_human_message(
-                event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
+                event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /часы", exc_info=True)
 
@@ -243,6 +243,6 @@ def register_chat_cards(client):
             await cs._send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
-                event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
+                event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /я", exc_info=True)

@@ -170,6 +170,63 @@ class StatCardsTest(unittest.TestCase):
         for name in stat_cards._FILES.values():
             self.assertTrue((stat_cards._DIR / name).exists(), name)
 
+    def test_vector_layer_is_valid_svg_and_has_pillow_fallback(self):
+        import sys
+        import xml.dom.minidom
+        from fun_commands import stat_fx as fx
+        vec = fx.Vec(10, 20, 200, 120)
+        vec.line(10, 20, 180, 100, fx.ICE, 2, 0.8)
+        vec.arc(100, 80, 40, 0, 270, fx.CRIMSON, 4, 0.9)
+        vec.poly([(20, 30), (90, 40), (50, 100)], fx.AMBER, 0.5)
+        vec.dot(120, 60, 6, fx.PALE)
+        xml.dom.minidom.parseString(vec.svg())             # CairoSVG получает корректный SVG
+        saved = sys.modules.get("cairosvg", "absent")
+        sys.modules["cairosvg"] = None                      # как будто cairosvg не поставлен
+        try:
+            layer = vec.render()
+        finally:
+            if saved == "absent":
+                sys.modules.pop("cairosvg", None)
+            else:
+                sys.modules["cairosvg"] = saved
+        self.assertEqual(layer.size, (200, 120))
+        self.assertGreater(max(layer.getextrema()[0]) + max(layer.getextrema()[2]), 0)
+
+    def test_glitch_never_touches_text_rows(self):
+        import numpy as np
+        from fun_commands import stat_fx as fx
+        rnd = random.Random(5)
+        a = np.random.default_rng(1).integers(0, 255, (400, 300, 3), dtype=np.uint8)
+        before = a.copy()
+        out = fx._glitch(a, [(0, 100, 300, 160), (0, 250, 300, 300)], rnd, 12)
+        self.assertTrue((out[94:167] == before[94:167]).all())
+        self.assertTrue((out[244:307] == before[244:307]).all())
+        self.assertFalse((out == before).all())
+
+    def test_me_card_is_compact(self):
+        labels = [f"{d:02d}" for d in range(1, 29)]
+        png = stat_cards.me_card(self._me(), self.photos[1], 1, labels)
+        w, h = self.Image.open(io.BytesIO(png)).size
+        self.assertEqual(w, stat_cards.W)
+        self.assertLess(h, 2700)
+
+    def test_avatars_are_dense(self):
+        im = stat_cards.mosaic(self.photos[1], "Вася", 90)
+        self.assertEqual(im.size, (90, 90))
+        big = stat_cards.matrix(self.photos[1], "Вася", 300, 300, 10, hot=True)
+        small = stat_cards.matrix(self.photos[1], "Вася", 300, 300, 16, hot=True)
+        self.assertGreater(big.width // 6 * (big.height // 9), small.width // 10 * (small.height // 14))
+
+    def test_text_matrix_and_dominant_colour(self):
+        art = stat_cards.text_matrix("21", 240, 130)
+        self.assertGreater(art.split()[3].getbbox()[2], 40)
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 40), (30, 90, 220)).save(buf, "JPEG")
+        r, g, b = stat_cards.dominant(buf.getvalue(), 1)
+        self.assertGreater(b, r * 1.5)
+        self.assertEqual(len(stat_cards.dominant(None, 7)), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

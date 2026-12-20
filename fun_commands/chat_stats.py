@@ -1144,7 +1144,7 @@ def register_chat_stats(client):
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
-                event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
+                event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /стата", exc_info=True)
 
@@ -1176,7 +1176,7 @@ def register_chat_stats(client):
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
-                event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
+                event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /%s %s", command, period, exc_info=True)
 
@@ -1202,6 +1202,6 @@ def register_chat_stats(client):
             await _send_png(event, png)
         except ImportError:
             await event.client.send_human_message(
-                event.chat_id, "Для картинки нужен Pillow: pkg install python-pillow", reply_to=event.id)
+                event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /слова", exc_info=True)
