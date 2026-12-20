@@ -22,7 +22,7 @@ _task = None
 _attempts = {}
 _create_locks = {}
 _owner_id = None
-_gif_lock = threading.Lock()      # GIF рисуем по одному: на телефоне это самая тяжёлая операция
+_render_lock = threading.Lock()   # видео рисуем по одному: на телефоне это самая тяжёлая операция
 
 
 def _blocked(chat_id, user_id):
@@ -41,38 +41,32 @@ async def _send_card(client, chat_id, view, caption, reply_to=None, action=None)
     """Карточка картинкой. Любая проблема с графикой: уходит обычный текст."""
     try:
         from . import render
-        data = await _run(render.render_card, view, action)
+        data = await _run(render.render_card, view, action, "JPEG")
         bio = io.BytesIO(data)
-        bio.name = "pet.png"
+        bio.name = "pet.jpg"
         return await client.send_file(chat_id, bio, caption=caption, reply_to=reply_to)
     except Exception:
         log.warning("Карточка питомца не нарисована, отправляю текст", exc_info=True)
         return await client.send_message(chat_id, caption, reply_to=reply_to)
 
 
-def _gif_job(view, action, gains):
+def _video_job(view, action, gains, light=False):
     from . import anim
-    with _gif_lock:
-        return anim.render_action_gif(view, action, gains)
-
-
-def _video_job(view, action, gains):
-    from . import anim
-    with _gif_lock:
-        return anim.render_action_video(view, action, gains)
+    with _render_lock:
+        return anim.render_action_video(view, action, gains, light=light)
 
 
 _video_checked = None
 
 
 def _video_ready():
-    """Есть ли ffmpeg. Если нет, один раз пишем в лог и дальше сразу идём в GIF."""
+    """Есть ли ffmpeg. Если нет, один раз пишем в лог и дальше шлём обычную картинку."""
     global _video_checked
     if _video_checked is None:
         from . import anim
         _video_checked = bool(anim.ffmpeg_path())
         if not _video_checked:
-            log.warning("ffmpeg не найден: действия питомца идут GIF-ом. В Termux: pkg install ffmpeg")
+            log.warning("ffmpeg не найден: видео действий питомца не будет, шлю картинку. В Termux: pkg install ffmpeg")
     return _video_checked
 
 
@@ -94,14 +88,14 @@ def _upload_action(client, chat_id):
 
 
 async def _send_video(client, chat_id, caption, reply_to, packed):
+    """Настоящее видео (не GIF): атрибут «видео» без атрибута «анимация», с миниатюрой и потоковым воспроизведением."""
     data, thumb, width, height, duration = packed
     bio = io.BytesIO(data)
     bio.name = "pet.mp4"
-    extra = {"supports_streaming": True}
+    extra = {"supports_streaming": True, "force_document": False}
     try:
-        from telethon.tl.types import DocumentAttributeAnimated, DocumentAttributeVideo
-        extra["attributes"] = [DocumentAttributeVideo(duration=int(round(duration)), w=width, h=height, supports_streaming=True),
-                               DocumentAttributeAnimated()]                    # без звука, играет по кругу как GIF
+        from telethon.tl.types import DocumentAttributeVideo
+        extra["attributes"] = [DocumentAttributeVideo(duration=int(round(duration)), w=width, h=height, supports_streaming=True)]
     except Exception:
         pass
     if thumb:
@@ -111,33 +105,19 @@ async def _send_video(client, chat_id, caption, reply_to, packed):
     return await client.send_file(chat_id, bio, caption=caption, reply_to=reply_to, **extra)
 
 
-async def _send_gif(client, chat_id, caption, reply_to, data):
-    bio = io.BytesIO(data)
-    bio.name = "pet.gif"
-    extra = {}
-    try:
-        from telethon.tl.types import DocumentAttributeAnimated
-        extra["attributes"] = [DocumentAttributeAnimated()]
-    except Exception:
-        pass
-    return await client.send_file(chat_id, bio, caption=caption, reply_to=reply_to, **extra)
-
-
 async def _send_action(client, chat_id, view, caption, reply_to, action, gains):
-    """Действие: видео (быстро и чётко). Нет ffmpeg: GIF. Не вышло совсем: обычная картинка."""
-    if settings.ANIM_ENABLED:
+    """Действие: всегда видео. Первая попытка полная, вторая лёгкая (меньше кадр, быстрый режим).
+
+    Видео не вышло совсем (нет ffmpeg или он упал дважды): обычная картинка, не GIF.
+    """
+    if settings.ANIM_ENABLED and _video_ready():
         async with _upload_action(client, chat_id):
-            if settings.ANIM_FORMAT == "video" and _video_ready():
+            for light in (False, True):
                 try:
-                    packed = await _run(_video_job, view, action, gains)
+                    packed = await _run(_video_job, view, action, gains, light)
                     return await _send_video(client, chat_id, caption, reply_to, packed)
                 except Exception:
-                    log.warning("Видео действия не вышло, пробую GIF", exc_info=True)
-            try:
-                data = await _run(_gif_job, view, action, gains)
-                return await _send_gif(client, chat_id, caption, reply_to, data)
-            except Exception:
-                log.warning("Анимация действия не вышла, отправляю картинку", exc_info=True)
+                    log.warning("Видео действия не вышло (лёгкий режим: %s)", light, exc_info=True)
     return await _send_card(client, chat_id, view, caption, reply_to, action)
 
 
@@ -303,9 +283,9 @@ async def _notify_deaths(client):
             stage=texts.STAGE_NAMES.get(dead["stage"], dead["stage"]))
         try:
             try:
-                data = await _run(render.render_card, view, None)
+                data = await _run(render.render_card, view, None, "JPEG")
                 bio = io.BytesIO(data)
-                bio.name = "pet_dead.png"
+                bio.name = "pet_dead.jpg"
                 sent = await client.send_file(dead["chat_id"], bio, caption=caption)
             except ImportError:
                 sent = await client.send_message(dead["chat_id"], caption)

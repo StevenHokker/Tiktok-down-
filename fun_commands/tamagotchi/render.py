@@ -8,7 +8,7 @@
 import io
 import math
 
-from . import aging, assets, creatures, engine, gfx, room, settings, texts
+from . import aging, assets, creatures, engine, gfx, room, settings, style, texts
 from .gfx import OUT, WHITE, Canvas, dark, light, mix
 
 W, H = 900, 1200
@@ -88,7 +88,8 @@ def _sticker(found, size, stage, state):
     a.paste(img.getchannel("A"), (pad, pad))
     white = _blur_grow(a, 12)
     outline = _blur_grow(a, 17)
-    st = Image.new("RGBA", (w, h), OUT + (0,))
+    st = Image.new("RGBA", (w + 10, h + 12), OUT + (0,))
+    st.paste((34, 20, 56, 120), (10, 12), outline)                   # жёсткая тень наклейки, как у плашек погоды
     st.paste(OUT + (255,), (0, 0), outline)
     st.paste((255, 255, 255, 255), (0, 0), white)
     st.alpha_composite(img, (pad, pad))
@@ -210,20 +211,11 @@ def _blood_layer():
 # ───────────── оформление ─────────────
 
 def _background(pal, state):
-    from PIL import Image, ImageDraw
     top = light(pal["wall"], 0.55)
     bot = light(pal["rug"], 0.5)
     if state in ("dying", "dead"):
         top, bot = mix(top, (120, 120, 150), 0.45), mix(bot, (90, 90, 120), 0.45)
-    img = Image.new("RGBA", (W, H), top + (255,))
-    d = ImageDraw.Draw(img)
-    for y in range(H):
-        d.line([(0, y), (W, y)], fill=mix(top, bot, y / H) + (255,))
-    dot = mix(top, WHITE, 0.5)
-    for row, y in enumerate(range(30, H, 80)):
-        for x in range(30 + (40 if row % 2 else 0), W, 80):
-            d.ellipse((x - 6, y - 6, x + 6, y + 6), fill=dot + (255,))
-    return img
+    return style.background(top, bot, mix(top, WHITE, 0.55), (W, H))
 
 
 def _icon(c, kind, cx, cy, r):
@@ -306,32 +298,34 @@ def _layers(view, action=None, with_pet=True):
     c = Canvas(W, H, 2)
     bw = max(360, min(820, name_w + 150))
     bx0, bx1 = 450 - bw / 2, 450 + bw / 2
-    for s in (-1, 1):
-        x = bx0 if s < 0 else bx1
-        c.part(lambda p, s=s, x=x: p.poly([(x + s * 6, 46), (x - s * 52, 46), (x - s * 30, 76), (x - s * 52, 106), (x + s * 6, 106)]),
-               dark(acc, 0.2), ow=1.8, shade=0, hl=0)
-    _rr_fill(c, bx0, 30, bx1, 112, 30, acc, ow=2.2, shade=3.0, hl=1.2)
-    c.pen(mix(acc, WHITE, 0.3)).rrect(bx0 + 22, 40, bx1 - 22, 46, 3)
-    creatures.star4(c, bx0 + 28, 70, 10, (255, 240, 150))
-    creatures.star4(c, bx1 - 28, 70, 10, (255, 240, 150))
 
-    # рамка комнаты
-    c.part(lambda p: (p.rrect(ROOM_X - 16, ROOM_Y - 16, ROOM_X + room.RW + 16, ROOM_Y + room.RH + 16, 54),
-                      p.rrect(ROOM_X, ROOM_Y, ROOM_X + room.RW, ROOM_Y + room.RH, 38, fill=0)),
+    # рамка комнаты: жёсткая тень, дерево, заклёпки
+    fx0, fy0, fx1, fy1 = ROOM_X - 16, ROOM_Y - 16, ROOM_X + room.RW + 16, ROOM_Y + room.RH + 16
+    style.hard_shadow(c, fx0, fy0, fx1, fy1, 54, 12, 14)
+    c.pen(OUT + (0,)).rrect(ROOM_X, ROOM_Y, ROOM_X + room.RW, ROOM_Y + room.RH, 38)      # окно комнаты остаётся прозрачным
+    c.part(lambda p: (p.rrect(fx0, fy0, fx1, fy1, 54), p.rrect(ROOM_X, ROOM_Y, ROOM_X + room.RW, ROOM_Y + room.RH, 38, fill=0)),
            mix(WOOD, (120, 120, 130), 0.55) if state == "dead" else WOOD, ow=2.4, shade=3.2, hl=1.6)
+    for rx in (ROOM_X + 74, ROOM_X + room.RW - 74):
+        for ry in (ROOM_Y - 8, ROOM_Y + room.RH + 8):
+            style.rivet(c, rx, ry, 4.6)
 
     # бейдж стадии и плашка действия
     bdw = badge_w + 74
+    style.hard_shadow(c, ROOM_X + 22, ROOM_Y + 20, ROOM_X + 22 + bdw, ROOM_Y + 72, 26, 5, 6)
     _rr_fill(c, ROOM_X + 22, ROOM_Y + 20, ROOM_X + 22 + bdw, ROOM_Y + 72, 26, (255, 255, 255), ow=2.0, shade=2.0, hl=0)
     creatures.star4(c, ROOM_X + 50, ROOM_Y + 46, 11, (255, 206, 70), ow=1.0)
     if action_text:
         aw = action_w + 60
         col = (255, 214, 90) if action else (74, 70, 96)
+        style.hard_shadow(c, 450 - aw / 2, ROOM_Y + room.RH - 68, 450 + aw / 2, ROOM_Y + room.RH - 18, 25, 5, 6)
         _rr_fill(c, 450 - aw / 2, ROOM_Y + room.RH - 68, 450 + aw / 2, ROOM_Y + room.RH - 18, 25, col, ow=2.0, shade=2.0, hl=0.8)
 
     # панель
     px0, py0, px1, py1 = 40, 822, 860, 1024
+    style.hard_shadow(c, px0, py0, px1, py1, 36, 10, 12)
     _rr_fill(c, px0, py0, px1, py1, 36, (255, 252, 247), ow=2.4, shade=3.0, hl=0)
+    for rx in (px0 + 16, px1 - 16):
+        style.rivet(c, rx, py1 - 14, 4.4)
     color = STATE_COLORS[state]
     hp = max(0, min(settings.MAX_HP, int(view["hp"])))
     creatures.heart(c, 86, 880, 23, color if state != "dead" else (170, 170, 180), ow=1.4)
@@ -343,6 +337,7 @@ def _layers(view, action=None, with_pet=True):
         c.clip(fill, lambda p: [p.line([(tx0 + (tx1 - tx0) * i / 10, ty0), (tx0 + (tx1 - tx0) * i / 10, ty1)], 1.6, caps=False) for i in range(1, 10)],
                dark(color, 0.14))
         c.clip(fill, lambda p: p.rrect(tx0 + 8, ty0 + 5, fx1 - 8, ty0 + 12, 3), light(color, 0.5))
+        c.pen(WHITE).ell(tx0 + 16, ty0 + 9, 2.6)                                   # блик на начале полоски
     # опыт
     prog, xp_text = _level_progress(int(view["xp"]), int(view["level"]))
     ex0, ex1, ey0, ey1 = 126, 690, 926, 946
@@ -353,17 +348,38 @@ def _layers(view, action=None, with_pet=True):
     # состояние
     state_label = texts.STATE_LABELS[state]
     sw = probe.textlength(state_label, font=_font(30)) + 60
+    style.hard_shadow(c, 66, 966, 66 + sw, 1010, 22, 4, 5)
     _rr_fill(c, 66, 966, 66 + sw, 1010, 22, color, ow=2.0, shade=2.0, hl=0.8)
 
     # кнопки
     buttons = (("feed", 300, (255, 216, 130), "покормить"), ("pet", 450, (255, 196, 216), "погладить"), ("play", 600, (166, 212, 255), "поиграть"))
     for kind, cx, bcol, _ in buttons:
+        style.hard_shadow_ell(c, cx, 1096, 48, 6, 8)
         c.part(lambda p, cx=cx: p.ell(cx, 1096, 48), bcol, ow=2.2, shade=3.4, hl=1.4)
         _icon(c, kind, cx, 1096, 48)
+        creatures.star4(c, cx - 33, 1066, 8, (255, 255, 255), ow=0.8)
     overlay = c.result(W, H)
 
+    # ── лента с именем: чуть наклонена, жёсткая тень, надпись с объёмом ──
+    rb = Canvas(W, 170, 2)
+    for s_ in (-1, 1):
+        x = bx0 if s_ < 0 else bx1
+        rb.pen(OUT).poly([(x + s_ * 6 + 5, 46 + 8), (x - s_ * 52 + 5, 46 + 8), (x - s_ * 30 + 5, 76 + 8), (x - s_ * 52 + 5, 106 + 8), (x + s_ * 6 + 5, 106 + 8)])
+    style.hard_shadow(rb, bx0, 30, bx1, 112, 30, 6, 9)
+    for s_ in (-1, 1):
+        x = bx0 if s_ < 0 else bx1
+        rb.part(lambda p, s_=s_, x=x: p.poly([(x + s_ * 6, 46), (x - s_ * 52, 46), (x - s_ * 30, 76), (x - s_ * 52, 106), (x + s_ * 6, 106)]),
+                dark(acc, 0.2), ow=1.8, shade=0, hl=0)
+    _rr_fill(rb, bx0, 30, bx1, 112, 30, acc, ow=2.2, shade=3.0, hl=1.2)
+    rb.pen(mix(acc, WHITE, 0.3)).rrect(bx0 + 22, 40, bx1 - 22, 46, 3)
+    creatures.star4(rb, bx0 + 28, 70, 10, (255, 240, 150))
+    creatures.star4(rb, bx1 - 28, 70, 10, (255, 240, 150))
+    ribbon = rb.result(W, 170)
+    _put_text(ribbon, (454, 76), name, name_font, dark(acc, 0.5), "mm", 5, dark(acc, 0.5))
+    _put_text(ribbon, (450, 71), name, name_font, WHITE, "mm", 5, OUT)
+    overlay.alpha_composite(ribbon.rotate(-1.4, resample=Image.BICUBIC, center=(450, 71)))
+
     # ── текст ──
-    _put_text(overlay, (450, 71), name, name_font, WHITE, "mm", 5, OUT)
     _put_text(overlay, (ROOM_X + 22 + 66, ROOM_Y + 46), badge, _font(28), INK, "lm")
     if action_text:
         _put_text(overlay, (450, ROOM_Y + room.RH - 43), action_text, _font(32), INK if action else WHITE, "mm")
@@ -372,18 +388,34 @@ def _layers(view, action=None, with_pet=True):
     _put_text(overlay, (66 + sw / 2, 988), state_label, _font(30), WHITE, "mm", 2, dark(color, 0.45))
     _put_text(overlay, (840, 988), f"Возраст: {engine.format_age(view['age'])}", _font(26), INK, "rm")
     for _, cx, _, title in buttons:
-        _put_text(overlay, (cx, 1166), title, _font(24), INK, "mm")
+        _put_text(overlay, (cx, 1166), title, _font(24), INK, "mm", 4, WHITE)
+
+    # ── скотч и ленты по краям ──
+    for tx, ty, ang in ((ROOM_X - 10, ROOM_Y - 10, 38), (ROOM_X + room.RW + 10, ROOM_Y - 10, -38),
+                        (px0 + 16, py0 + 6, 38), (px1 - 16, py0 + 6, -38)):
+        style.stick_tape(overlay, tx, ty, ang, 84, 30)
+    overlay.alpha_composite(style.hazard(W, 14), (0, 0))
+    overlay.alpha_composite(style.hazard(W, 14), (0, H - 14))
 
     return {"bg": img, "scene": scene, "mask": mask, "overlay": overlay, "tile": tile,
             "shadow_scale": scale_shadow}
 
 
-def render_card(view, action=None):
-    """PNG-карточка (байты). Бросает ImportError, если нет Pillow."""
+def finish_static(img):
+    """Цвет, зерно и сдвиг краски для готового кадра карточки. То же самое делает анимация."""
+    return style.finish(img, style.grain(img.size))
+
+
+def render_card(view, action=None, fmt="PNG"):
+    """Карточка (байты): PNG по умолчанию или JPEG q95. Бросает ImportError, если нет Pillow."""
     L = _layers(view, action, with_pet=True)
     img = L["bg"]
     img.paste(L["scene"].convert("RGB"), (ROOM_X, ROOM_Y), L["mask"])
     img.alpha_composite(L["overlay"])
+    img = finish_static(img.convert("RGB"))
     out = io.BytesIO()
-    img.convert("RGB").save(out, "PNG", compress_level=4)
+    if fmt == "JPEG":
+        img.save(out, "JPEG", quality=95, subsampling=0)
+    else:
+        img.save(out, "PNG", compress_level=4)
     return out.getvalue()

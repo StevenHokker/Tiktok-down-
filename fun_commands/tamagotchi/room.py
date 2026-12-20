@@ -411,6 +411,52 @@ def _candle(c, x, y):
     c.part(lambda q: q.poly([(x, y - 62), (x + 4, y - 52), (x, y - 46), (x - 4, y - 52)]), (255, 244, 170), ow=0, shade=0, hl=0)
 
 
+# ───────────── свет и растр ─────────────
+
+SHAFT = {   # цвет и сила луча из окна по самочувствию
+    "healthy": ((255, 240, 176), 58), "sad": ((236, 238, 250), 40), "weak": ((214, 222, 240), 28),
+    "sick": ((214, 236, 200), 28), "dying": ((170, 180, 230), 22), "dead": ((120, 140, 230), 40),
+}
+
+
+def _shaft(c, state):
+    """Мягкий луч из окна на стену и пол, как свет из окна в открытках."""
+    col, alpha = SHAFT[state]
+    layer = Image.new("RGBA", c.img.size, (0, 0, 0, 0))
+    k = c.k
+    ImageDraw.Draw(layer).polygon([(k * x, k * y) for x, y in ((92, 290), (250, 290), (500, 620), (196, 620))], fill=col + (alpha,))
+    c.img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(7 * k)))
+
+
+_HT = {}
+
+
+def _halftone():
+    """Комикс-растр в углах комнаты: точки крупнее к краю. Считается один раз на всё."""
+    if "m" not in _HT:
+        k = 2
+        mask = Image.new("L", (RW * k, RH * k), 0)
+        d = ImageDraw.Draw(mask)
+        step = 18
+        for row, y in enumerate(range(0, RH + step, step)):
+            for x in range((step // 2) * (row % 2), RW + step, step):
+                dx, dy = (x - RW * 0.5) / (RW * 0.5), (y - RH * 0.5) / (RH * 0.5)
+                edge = max(0.0, (dx * dx + dy * dy) ** 0.5 - 0.78) * (1.0 + 0.35 * max(0.0, dx + dy))
+                r = min(7.0, 9.0 * edge) * k
+                if r > 0.9 * k:
+                    d.ellipse((x * k - r, y * k - r, x * k + r, y * k + r), fill=255)
+        _HT["m"] = mask.reduce(k).point(lambda v: int(v * 0.30))
+    return _HT["m"]
+
+
+def _sparkles(c, state):
+    """Пылинки и искры в луче света: только у бодрых питомцев."""
+    if state not in ("healthy", "sad"):
+        return
+    for x, y, r in ((170, 330, 7), (236, 410, 5), (330, 470, 6), (120, 480, 4), (290, 360, 4)):
+        star4(c, x, y, r, (255, 255, 255), ow=0.7)
+
+
 # ───────────── сборка комнаты ─────────────
 
 def _grade(img, state):
@@ -450,6 +496,7 @@ def draw_room(look, base, stage, state):
         _frame(c, 330, 208, 62, 78, "sun", pal)
     _floor(c, pal)
     _rug(c, pal)
+    _shaft(c, state)
     if stage == "adult":
         _plant_floor(c, 92, 470)
     if stage == "elder":
@@ -461,8 +508,10 @@ def draw_room(look, base, stage, state):
         _blocks(c, 78, 478)
     _bowl(c, 702 if stage not in ("elder", "teen") else 128, 548 if stage not in ("elder", "teen") else 552)
     _ball(c, 130 if stage in ("egg", "baby", "adult") else 710, 590)
+    _sparkles(c, state)
     room = c.result(RW, RH)
     out = _grade(room, state).convert("RGBA")
+    out.paste((24, 14, 46, 255), (0, 0), _halftone())
     if state == "dead":
         cd = Canvas(RW, RH, 2)
         _candle(cd, 706, 566)

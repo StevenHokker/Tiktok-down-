@@ -2,12 +2,12 @@
 
 Карточка (фон, рамка, панель HP, надписи) считается один раз слоями из render._layers. Дальше на
 каждый кадр рисуется только комната: лучи, тень, питомец с «резиной» (сжатие и растяжение, прыжки,
-переворот), летающие предметы, сердечки, конфетти, всплывающие слова и плавающие «+1». Спрайты
-рисуются один раз и кэшируются, на кадр остаются дешёвые вставки.
+переворот), летающие предметы, сердечки, конфетти, всплывающие слова со взрывом-наклейкой и плавающие
+«+1». Спрайты рисуются один раз и кэшируются, на кадр остаются дешёвые вставки.
 
-Основной формат это видео H.264 (MP4) через ffmpeg: полная чёткость без 256 цветов, плавные градиенты
-и в разы меньше вес, чем у GIF, поэтому и отправляется быстрее. Кадры идут в ffmpeg по мере рисования,
-так что кодирование идёт параллельно с отрисовкой. Нет ffmpeg: render_action_gif (нужен только Pillow).
+Формат один: видео H.264 (MP4) через ffmpeg. Кадры идут в ffmpeg по мере рисования, так что
+кодирование идёт параллельно с отрисовкой. Цвет, зерно и сдвиг краски (style.finish) считаются
+для неподвижной части один раз, а для комнаты на каждый кадр: это три быстрых операции.
 """
 import io
 import math
@@ -17,8 +17,8 @@ import shutil
 import subprocess
 import tempfile
 
-from . import creatures, gfx, render, room, settings
-from .gfx import OUT, WHITE, Canvas
+from . import creatures, gfx, render, room, settings, style
+from .gfx import OUT, WHITE, Canvas, mix
 
 RW, RH = room.RW, room.RH
 CX = render.FEET[0]
@@ -80,6 +80,16 @@ def _glove(c):
     c.part(lambda p: p.rrect(28, 124, 98, 150, 10), (230, 70, 84), ow=2.0, shade=2.0, hl=1.0)
 
 
+def _burst(c):
+    """Белый взрыв-наклейка за всплывающим словом."""
+    pts = []
+    for i in range(32):
+        a = math.pi * i / 16
+        rr = 1.0 if i % 2 == 0 else 0.80
+        pts.append((150 + 138 * rr * math.cos(a), 90 + 80 * rr * math.sin(a)))
+    c.part(lambda p: p.poly(pts), (255, 255, 255), ow=2.4, shade=3.0, hl=0.0, shade_col=(206, 210, 232))
+
+
 def _crumb(c):
     c.part(lambda p: p.ell(10, 10, 6), (226, 178, 110), ow=1.2, shade=0.8, hl=0.4)
 
@@ -99,6 +109,7 @@ def sprites():
     _S["note"] = _mk(48, 72, _note)
     _S["glove"] = _mk(130, 152, _glove)
     _S["crumb"] = _mk(20, 20, _crumb)
+    _S["burst"] = _mk(300, 180, _burst)
     return _S
 
 
@@ -109,12 +120,15 @@ def _text(txt, size, fill, stroke=OUT):
     from PIL import Image, ImageDraw
     font = gfx.font(size)
     sw = max(3, size // 8)
+    dep = max(3, size // 14)                                         # объём: жёсткая тень буквы, как у заголовка погоды
     probe = ImageDraw.Draw(Image.new("RGB", (8, 8)))
     l, t, r, b = probe.textbbox((0, 0), txt, font=font, stroke_width=sw)
     pad = 4
-    layer = Image.new("RGBA", (r - l + pad * 2, b - t + pad * 2), tuple(stroke) + (0,))
-    ImageDraw.Draw(layer).text((pad - l, pad - t), txt, font=font, fill=tuple(fill) + (255,),
-                               stroke_width=sw, stroke_fill=tuple(stroke) + (255,))
+    layer = Image.new("RGBA", (r - l + pad * 2 + dep, b - t + pad * 2 + dep), tuple(stroke) + (0,))
+    d = ImageDraw.Draw(layer)
+    d.text((pad - l + dep, pad - t + dep), txt, font=font, fill=tuple(mix(fill, stroke, 0.55)) + (255,),
+           stroke_width=sw, stroke_fill=tuple(stroke) + (255,))
+    d.text((pad - l, pad - t), txt, font=font, fill=tuple(fill) + (255,), stroke_width=sw, stroke_fill=tuple(stroke) + (255,))
     _T[key] = layer
     return layer
 
@@ -213,7 +227,12 @@ def _word(img, t, t0, word, pos, rot, color):
     if u <= 0:
         return
     spr = _text(word, 66 if len(word) <= 5 else 54, color)
-    _blit(img, spr, pos[0], pos[1] + 3 * math.sin(t * 24), _out_back(u), rot + 3 * math.sin(t * 18))
+    pulse = 1.0 + 0.04 * math.sin(t * 22)
+    k = _out_back(u)
+    wob = rot + 3 * math.sin(t * 18)
+    burst = sprites()["burst"]
+    _blit(img, burst, pos[0], pos[1] + 3, k * pulse * max(0.85, (spr.width + 70) / 300.0), wob * 0.6)
+    _blit(img, spr, pos[0], pos[1] + 3 * math.sin(t * 24), k, wob)
 
 
 def _labels(img, t, gains):
@@ -402,7 +421,9 @@ def _frames(view, action, gains, seed, scale, n):
     # Всё неподвижное склеиваем один раз: фон + оформление. На кадр остаётся только комната.
     static = bg.convert("RGBA")
     static.alpha_composite(overlay)
-    static = static.convert("RGB")
+    grain_full = style.grain(full)
+    static = style.finish(static.convert("RGB"), grain_full)
+    grain_room = grain_full.crop((pos[0], pos[1], pos[0] + room_size[0], pos[1] + room_size[1]))
     over_room = overlay.crop((pos[0], pos[1], pos[0] + room_size[0], pos[1] + room_size[1]))   # бейдж и плашка внутри комнаты
     over_rgb, over_alpha = over_room.convert("RGB"), over_room.getchannel("A")
 
@@ -420,6 +441,7 @@ def _frames(view, action, gains, seed, scale, n):
         if room_size != scene.size:
             scene = scene.resize(room_size, Image.BILINEAR)
         scene.paste(over_rgb, (0, 0), over_alpha)
+        scene = style.finish(scene, grain_room)
         frame = static.copy()
         frame.paste(scene, pos, mask)
         yield frame
@@ -427,31 +449,53 @@ def _frames(view, action, gains, seed, scale, n):
 
 # ───────────── видео ─────────────
 
+LIGHT_SCALE = 0.75           # во сколько раз уменьшаем кадр при повторной (лёгкой) попытке
+
+_encoders_cache = {}
+
+
 def ffmpeg_path():
     return shutil.which("ffmpeg")
 
 
-def render_action_video(view, action, gains=(0, 1), seed=None):
-    """MP4 (байты, миниатюра JPEG, ширина, высота, длительность в секундах).
+def _encoder_args(name, preset=None):
+    """Параметры кодека. libx264 основной, остальные нужны, если у ffmpeg собран без x264."""
+    if name == "libx264":
+        return ["-c:v", "libx264", "-preset", str(preset or settings.VIDEO_PRESET), "-tune", "animation",
+                "-crf", str(settings.VIDEO_CRF), "-profile:v", "main", "-pix_fmt", "yuv420p"]
+    if name == "libopenh264":
+        return ["-c:v", "libopenh264", "-b:v", "1400k", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "mpeg4", "-q:v", "4", "-pix_fmt", "yuv420p"]
 
-    Бросает исключение, если нет ffmpeg или он упал: вызывающий переключится на GIF.
-    """
-    exe = ffmpeg_path()
+
+def available_encoders(exe=None):
+    """Какие из кодеков (в порядке предпочтения) есть в ffmpeg. Список запрашиваем один раз."""
+    exe = exe or ffmpeg_path()
     if not exe:
-        raise RuntimeError("ffmpeg не найден")
+        return []
+    if exe not in _encoders_cache:
+        try:
+            out = subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, timeout=20).stdout.decode("utf-8", "replace")
+        except Exception:
+            out = ""
+        found = [name for name in ("libx264", "libopenh264", "mpeg4") if (" " + name + " ") in out]
+        _encoders_cache[exe] = found or ["libx264"]          # список не получили: пробуем основной
+    return list(_encoders_cache[exe])
+
+
+def _encode(exe, codec, view, action, gains, seed, scale, preset=None):
     n = max(8, int(settings.VIDEO_FRAMES))
     fps = int(settings.VIDEO_FPS)
     hold = float(settings.VIDEO_HOLD_SEC)
-    gen = _frames(view, action, gains, seed, settings.VIDEO_SCALE, n)
+    gen = _frames(view, action, gains, seed, scale, n)
     width, height = next(gen)
 
     fd, out_path = tempfile.mkstemp(suffix=".mp4", prefix="pet_")
     os.close(fd)
     cmd = [exe, "-hide_banner", "-loglevel", "error", "-y",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-framerate", str(fps), "-i", "-",
-           "-an", "-vf", f"tpad=stop_mode=clone:stop_duration={hold}",
-           "-c:v", "libx264", "-preset", str(settings.VIDEO_PRESET), "-tune", "animation",
-           "-crf", str(settings.VIDEO_CRF), "-pix_fmt", "yuv420p", "-movflags", "+faststart", out_path]
+           "-an", "-vf", f"tpad=stop_mode=clone:stop_duration={hold}"] + _encoder_args(codec, preset) + \
+          ["-r", str(fps), "-movflags", "+faststart", "-f", "mp4", out_path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     thumb = None
     try:
@@ -462,9 +506,11 @@ def render_action_video(view, action, gains=(0, 1), seed=None):
         proc.stdin.close()
         err = proc.stderr.read()
         if proc.wait(timeout=60) != 0:
-            raise RuntimeError("ffmpeg: " + err.decode("utf-8", "replace")[-300:])
+            raise RuntimeError("ffmpeg (%s): %s" % (codec, err.decode("utf-8", "replace")[-300:]))
         with open(out_path, "rb") as fh:
             data = fh.read()
+        if data[4:8] != b"ftyp":
+            raise RuntimeError("ffmpeg (%s) вернул не MP4" % codec)
     except Exception:
         proc.kill()
         raise
@@ -476,44 +522,30 @@ def render_action_video(view, action, gains=(0, 1), seed=None):
     return data, thumb, width, height, n / float(fps) + hold
 
 
+def render_action_video(view, action, gains=(0, 1), seed=None, light=False):
+    """MP4 (байты, миниатюра JPEG, ширина, высота, длительность в секундах).
+
+    Пробует кодеки по очереди (libx264, затем запасные), чтобы видео получалось на любом ffmpeg.
+    light=True: кадр меньше в LIGHT_SCALE раз и самый быстрый режим, для повторной попытки.
+    Бросает исключение, только если видео не вышло ни с одним кодеком.
+    """
+    exe = ffmpeg_path()
+    if not exe:
+        raise RuntimeError("ffmpeg не найден")
+    scale = float(settings.VIDEO_SCALE) * (LIGHT_SCALE if light else 1.0)
+    preset = "ultrafast" if light else None
+    last = None
+    for codec in available_encoders(exe):
+        try:
+            return _encode(exe, codec, view, action, gains, seed, scale, preset)
+        except Exception as err:                             # этот кодек не вышел: следующий
+            last = err
+    raise last or RuntimeError("нет подходящего видеокодека")
+
+
 def _thumbnail(frame, width=320):
     from PIL import Image
     small = frame.resize((width, round(frame.size[1] * width / frame.size[0])), Image.BILINEAR)
     out = io.BytesIO()
     small.save(out, "JPEG", quality=80)
-    return out.getvalue()
-
-
-# ───────────── GIF (запасной формат) ─────────────
-
-def _quant_consts():
-    from PIL import Image
-    dither = getattr(getattr(Image, "Dither", Image), "NONE", 0)
-    method = getattr(getattr(Image, "Quantize", Image), "MEDIANCUT", 0)
-    return dither, method
-
-
-def render_action_gif(view, action, gains=(0, 1), seed=None):
-    """GIF-анимация (байты): запасной формат, если нет ffmpeg. Нужен только Pillow."""
-    from PIL import Image
-    n = max(8, int(settings.ANIM_FRAMES))
-    gen = _frames(view, action, gains, seed, settings.ANIM_SCALE, n)
-    next(gen)
-    frames = list(gen)
-
-    # одна палитра на все кадры: без мерцания фона между кадрами
-    dither, method = _quant_consts()
-    picks = [frames[j] for j in (0, n // 3, n // 2, (2 * n) // 3)]
-    w, h = frames[0].size
-    sheet = Image.new("RGB", (w // 2 * 2, h // 2 * 2))
-    for k, f in enumerate(picks):
-        half = f.resize((w // 2, h // 2), Image.BILINEAR)
-        sheet.paste(half, ((k % 2) * (w // 2), (k // 2) * (h // 2)))
-    palette = sheet.quantize(colors=255, method=method, dither=dither)
-    paletted = [f.quantize(palette=palette, dither=dither) for f in frames]
-
-    durations = [int(settings.ANIM_FRAME_MS)] * (n - 1) + [int(settings.ANIM_END_HOLD_MS)]
-    out = io.BytesIO()
-    paletted[0].save(out, format="GIF", save_all=True, append_images=paletted[1:], duration=durations,
-                     loop=0, disposal=1, optimize=False)
     return out.getvalue()
