@@ -166,10 +166,45 @@ class StatCardsTest(unittest.TestCase):
             b = sum(p[2] for p in px) / len(px)
             self.assertGreater(b, r * 1.2)
 
-    def test_background_is_dark_haze(self):
+    def test_background_is_dark_gothic_and_quiet(self):
+        """Кибер-готический фон тёмный: самые яркие линии тусклее текста, а в среднем почти чёрный."""
+        import numpy as np
         from fun_commands import stat_fx as fx
-        im = fx.background(200, 300, 3)
-        self.assertLess(max(im.getextrema()[0][1], im.getextrema()[1][1], im.getextrema()[2][1]), 140)
+        im = fx.background(1080, 1700, 3)
+        a = np.asarray(im, np.float32)
+        self.assertEqual(im.size, (1080, 1700))
+        self.assertLess(a.max(), 160)
+        self.assertLess(a.mean(), 28)
+        self.assertGreater(a[..., 0].max(), 60)                     # узор виден, а не просто чёрный лист
+
+    def test_background_dims_under_text_and_charts(self):
+        import numpy as np
+        from fun_commands import stat_fx as fx
+        m = fx.quiet_mask(400, 300, boxes=[(50, 40, 250, 80)], guard=[(0, 150, 400, 220)], quiet=[(300, 0, 400, 30)])
+        self.assertLess(m[60, 150], 0.2)                            # под текстом фон почти гаснет
+        self.assertLess(m[185, 200], 0.5)                           # под графиком тише
+        self.assertGreater(m[120, 150], 0.9)                        # в пустоте громкий
+        self.assertLess(m[10, 360], 0.5)
+        self.assertEqual(m.shape, (300, 400))
+
+    def test_card_text_stays_readable_over_background(self):
+        """Под каждой надписью фон не ярче малой доли яркости текста: смотрим готовую картинку."""
+        import numpy as np
+        png = stat_cards.people_card("Топ", "x", [("1", "сообщений")], self.rows[:6], {})
+        a = np.asarray(self.Image.open(io.BytesIO(png)).convert("RGB"), np.float32)
+        quiet = []
+        for x0, y0, x1, y1 in stat_cards.last_boxes:
+            reg = a[max(0, y0 - 14):y0 - 4, max(0, x0):x1]           # полоса над рамкой текста, там нет самого текста
+            if reg.size:
+                quiet.append(reg.max())
+        self.assertTrue(quiet)
+        self.assertLess(float(np.median(quiet)), 110)
+
+    def test_plain_russian_units(self):
+        self.assertEqual([stat_cards.times(n) for n in (1, 2, 5, 11, 12, 21, 22, 100)],
+                         ["раз", "раза", "раз", "раз", "раз", "раз", "раза", "раз"])
+        self.assertEqual([stat_cards.days_text(n) for n in (1, 2, 5, 11, 21, 30)],
+                         ["за 1 день", "за 2 дня", "за 5 дней", "за 11 дней", "за 21 день", "за 30 дней"])
 
     def test_people_list_is_aligned_to_one_side(self):
         """Имена остальных участников начинаются с одного и того же x, без «лесенки»."""

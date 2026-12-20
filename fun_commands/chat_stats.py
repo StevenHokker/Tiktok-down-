@@ -770,7 +770,7 @@ def render(title, subtitle, columns, photos, extra="", stats=None):
     if columns and "others" in columns[0]:
         rows = [{"word": c["label"], "total": c["value"], "leaders": c.get("others", [])} for c in columns]
         return sk.words_card(title, subtitle, stats or [], rows, photos,
-                             "Топ слов и первая тройка по каждому", extra)
+                             "Слова и кто чаще всех их говорит", extra)
     rows = [{"uid": c["uid"], "name": c["name"], "value": c["value"], "sub": c.get("sub", "")}
             for c in columns]
     return sk.people_card(title, subtitle, stats or [], rows, photos, note=extra)
@@ -784,16 +784,16 @@ def render_all(data, photos, kind="msgs", title="Статистика сообщ
     """Картинка за период (неделя, месяц, всё время). kind: msgs или words. Рисует stat_cards.py."""
     from fun_commands import stat_cards as sk
     days = max(1, int((time.time() - data["since"]) // 86400) + 1)
-    note = f"дней в сборе: {days}"
+    note = sk.days_text(days)
     if kind == "words":
         items = [(_num(data["word_total"]), "слов"), (_num(data["word_unique"]), "разных слов"),
                  (_num(round(data["word_total"] / days)), "слов в сутки")]
         rows = [{"word": w, "total": c, "leaders": data["leaders"].get(w, [])}
                 for w, _uid, _name, c in data["words"]]
         return sk.words_card(title, _period(data["since"]), items, rows, photos,
-                             "Топ слов и первая тройка по каждому", note)
+                             "Слова и кто чаще всех их говорит", note)
     items = [(_num(data["total"]), "сообщений"), (_num(data["participants"]), "участников"),
-             (_num(round(data["total"] / days)), "в сутки")]
+             (_num(round(data["total"] / days)), "сообщений в сутки")]
     rows = [{"uid": u, "name": n, "value": c, "sub": f"{round(c * 100 / data['total'])}%"}
             for u, n, c in data["people"]]
     return sk.people_card(title, _period(data["since"]), items, rows, photos, note=note)
