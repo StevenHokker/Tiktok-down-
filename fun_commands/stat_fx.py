@@ -1,4 +1,4 @@
-"""Эффекты карточек статистики: NumPy (глитч, развёртка, зерно), CairoSVG (векторные лучи, дуги, кольца), Pillow (холст).
+"""Эффекты карточек статистики: готический фон (Pillow + NumPy), векторные линии (CairoSVG или Pillow), виньетка и зерно.
 
 Те же библиотеки, что в /погоде (fun_commands/weather_art): numpy считает массивы целиком, cairosvg рисует
 тонкий вектор, Pillow склеивает. Если cairosvg не поставлен, вектор рисуется Pillow по тому же списку
@@ -12,8 +12,10 @@ import random
 
 import numpy as np
 
-# Палитра только красно-чёрная с белым. Старые имена ICE/BLUE/VIOLET/AMBER/MINT оставлены
-# (на них ссылаются тесты и другие места), но теперь это оттенки красного и белый.
+from fun_commands import stat_orn as orn
+
+# Палитра прежняя: чёрное, красное и белое. Старые имена ICE/BLUE/VIOLET/AMBER/MINT оставлены
+# (на них ссылаются тесты и другие места), но это оттенки красного и белый.
 BG = (2, 1, 2)
 ICE = (236, 232, 232)          # белый
 BLUE = (112, 14, 20)           # тёмно-красный
@@ -42,23 +44,13 @@ def scale(c, k):
 
 
 # ───────────────────────── фон ─────────────────────────
-# Кибер-готика: чёрный собор, нарисованный тонкой красной линией. Стрельчатые арки с двумя ланцетами и
-# окулусом, витражные панели, роза-розетка в углу, карниз-линейка с засечками. Поверх камня идёт «схемотехника»:
-# дорожки с изломами в 45°, узлы и редкие шестнадцатеричные метки. Всё очень тёмное и рисуется Pillow (без
-# cairosvg). В Sheet.finish() фон ещё и приглушается под текстом и графиками, так что читать он не мешает.
+# Готический собор, нарисованный тонкой красной линией: стрельчатые арки с двумя ланцетами и окулусом, витражные
+# панели, карниз. В окулусах чередуются пентаграмма и череп, на замках арок кое-где сидят рогатые головы, по карнизу
+# тянется фриз из черепов, а в углу вместо розы большой сигил. Всё очень тёмное; под текстом и графиками фон
+# ещё приглушается (quiet_mask), так что читать он не мешает.
 
 BAY = 360                 # ширина одного пролёта: три пролёта на карточку
 STOREY = 800              # высота яруса
-
-
-def _font_mono(size):
-    from pathlib import Path
-    from PIL import ImageFont
-    p = Path(__file__).resolve().parent / "fonts" / "AnonymousPro-Regular.ttf"
-    try:
-        return ImageFont.truetype(str(p), size)
-    except Exception:
-        return ImageFont.load_default()
 
 
 def _arch(d, x0, x1, ya, fill, width, k):
@@ -87,28 +79,21 @@ def _arch_mask(x0, x1, ya, yb):
     return m, (int(x0), top)
 
 
-def _rose(d, soft, cx, cy, R, k):
-    """Роза-розетка: кольца, 12 спиц, кольцо лепестков из кругов и мелкие глазки по внешнему краю."""
-    def circ(layer, x, y, r, width=2):
-        layer.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), outline=255, width=width * k // 2 or 1)
-    circ(d, cx, cy, R, 3)
-    circ(d, cx, cy, R - 14, 2)
-    circ(soft, cx, cy, R * 0.72, 2)
-    circ(d, cx, cy, R * 0.36, 2)
-    circ(soft, cx, cy, R * 0.12, 2)
-    for i in range(12):
-        a = math.radians(i * 30)
-        soft.line(((cx + math.sin(a) * R * 0.12) * k, (cy - math.cos(a) * R * 0.12) * k,
-                   (cx + math.sin(a) * (R - 14)) * k, (cy - math.cos(a) * (R - 14)) * k), fill=255, width=k)
-        ax = math.radians(i * 30 + 15)
-        circ(soft, cx + math.sin(a) * R * 0.54, cy - math.cos(a) * R * 0.54, R * 0.17, 2)
-        circ(soft, cx + math.sin(ax) * R * 0.86, cy - math.cos(ax) * R * 0.86, R * 0.055, 2)
-        circ(soft, cx + math.sin(a) * R * 0.86, cy - math.cos(a) * R * 0.86, R * 0.032, 2)
+def _stamp(layer, mask, cx, cy, k):
+    """Кладёт маску знака на слой (слой крупнее листа в k раз), центр в (cx, cy) координат листа."""
+    from PIL import ImageChops
+    x, y = int(cx * k - mask.width / 2), int(cy * k - mask.height / 2)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(layer.width, x + mask.width), min(layer.height, y + mask.height)
+    if x1 <= x0 or y1 <= y0:
+        return
+    piece = mask.crop((x0 - x, y0 - y, x1 - x, y1 - y))
+    layer.paste(ImageChops.lighter(layer.crop((x0, y0, x1, y1)), piece), (x0, y0))
 
 
 def background(w, h, seed=1):
-    """Кибер-готический фон: RGB-картинка Pillow w×h. Самое яркое в нём заметно тусклее любого текста."""
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    """Готический фон: RGB-картинка Pillow w×h. Самое яркое в нём заметно тусклее любого текста."""
+    from PIL import Image, ImageDraw, ImageFilter
     w, h = int(w), int(h)
     rnd = random.Random(int(seed) * 7919 + 13)
     k = 2                                                           # рисуем вдвое крупнее и усредняем: линии гладкие
@@ -116,12 +101,17 @@ def background(w, h, seed=1):
     soft = Image.new("L", (w * k, h * k), 0)
     node = Image.new("L", (w * k, h * k), 0)
     pane = Image.new("L", (w, h), 0)
-    glass = Image.new("L", (w, h), 0)                               # заливка ланцетов и лепестков: «витраж»
+    glass = Image.new("L", (w, h), 0)                               # заливка ланцетов: «витраж»
     dm, ds, dn = ImageDraw.Draw(main), ImageDraw.Draw(soft), ImageDraw.Draw(node)
     bays = max(3, int(math.ceil(w / BAY)))
     px = [i * BAY for i in range(bays + 1)]                         # оси колонн
     storeys = int(math.ceil(h / STOREY)) + 1
-    labels = []
+
+    star_o = orn.pentagram(80 * k, 1.5 * k, True, True, True)
+    skull_o, _ = orn.skull(30 * k, 1.3 * k)
+    skull_s, _ = orn.skull(20 * k, 1.1 * k)
+    horn_o, _ = orn.horned(72 * k, 1.3 * k)
+    rose_o = orn.rose(54 * k, 1.2 * k)
 
     for s_ in range(storeys):
         y0 = s_ * STOREY - 40
@@ -138,7 +128,7 @@ def background(w, h, seed=1):
             ds.line(((x1 - 16) * k, (ya + 6) * k, (x1 - 16) * k, yb * k), fill=255, width=2)
             m, at = _arch_mask(x0 + 16, x1 - 16, ya + 6, yb)         # витражная панель: еле заметная заливка
             pane.paste(150 if (i + s_) % 2 == 0 else 100, at, m)
-            # два ланцета и окулус над ними
+            # два ланцета
             lw_ = (BAY - 2 * 44 - 26) / 2
             for j in range(2):
                 lx0 = x0 + 44 + j * (lw_ + 26)
@@ -151,78 +141,57 @@ def background(w, h, seed=1):
                 _arch(dm, lx0 + 12, lx1 - 12, lya + 14, 255, 2, k)
                 gm, gat = _arch_mask(lx0 + 2, lx1 - 2, lya + 4, yb - 42)
                 glass.paste(255 if (i + j + s_) % 3 else 140, gat, gm)
-            for r_, wd in ((40, 3), (26, 2), (9, 2)):
-                (dm if r_ == 40 else ds).ellipse(((xm - r_) * k, (ya - 165 - r_) * k, (xm + r_) * k, (ya - 165 + r_) * k),
+            # окулус: кольцо, а в нём пентаграмма или череп (чередуются, с лёгким сдвигом по ярусам)
+            oy = ya - 165
+            for r_, wd in ((44, 3), (34, 2)):
+                (dm if r_ == 44 else ds).ellipse(((xm - r_) * k, (oy - r_) * k, (xm + r_) * k, (oy + r_) * k),
                                                   outline=255, width=wd)
-            for t in range(6):                                      # спицы окулуса
-                a = math.radians(t * 60 + 30)
-                ds.line((xm * k, (ya - 165) * k, (xm + math.sin(a) * 40) * k, (ya - 165 - math.cos(a) * 40) * k),
-                        fill=255, width=2)
-            dn.ellipse(((xm - 4) * k, (ya - 165 - 4) * k, (xm + 4) * k, (ya - 165 + 4) * k), fill=255)
-            dn.ellipse(((xm - 4) * k, (ya - 345 - 4) * k, (xm + 4) * k, (ya - 345 + 4) * k), fill=255)   # узел в замке арки
-        # карниз-линейка: линия на всю ширину и засечки
+            pick = (i + s_) % 3
+            if pick == 0:
+                _stamp(soft, star_o.resize((int(60 * k), int(60 * k))), xm, oy, k)
+            elif pick == 1:
+                _stamp(soft, skull_o, xm, oy + 1, k)
+            else:
+                _stamp(soft, rose_o, xm, oy, k)
+            dn.ellipse(((xm - 4) * k, (ya - 312 - 4) * k, (xm + 4) * k, (ya - 312 + 4) * k), fill=255)   # узел в замке арки
+            if rnd.random() < 0.45:                                 # рогатая голова над замком
+                _stamp(node, horn_o, xm, ya - 312 - 40, k)
+        # карниз: линия, цепочка ромбов и фриз из черепов
         yr = y0 + STOREY - 38
         dm.line((0, yr * k, w * k, yr * k), fill=255, width=3)
-        for tx in range(0, w, 12):
-            tl = 14 if tx % 60 == 0 else 7
-            ds.line((tx * k, yr * k + 6 * k, tx * k, (yr + 6 + tl) * k), fill=255, width=2 if tx % 60 == 0 else 1)
-        if s_ % 2 == 0:
-            labels.append((rnd.randint(1, bays) * BAY + 10, yr + 30, f"{rnd.randint(0, 0xFFFF):04X}"))
+        for tx in range(6, w, 24):
+            c = tx * k
+            ds.polygon([(c, (yr + 9) * k), (c + 4 * k, (yr + 14) * k), (c, (yr + 19) * k), (c - 4 * k, (yr + 14) * k)],
+                       outline=255)
+        for i in range(bays):
+            _stamp(soft, skull_s, (px[i] + px[i + 1]) / 2, yr + 30, k)
+        # вдоль колонн вьётся терновая лоза
+        for ci, x in enumerate(px[1:-1], 1):
+            vh = int(yr - y0 - 120)
+            vine = orn.thorn_vine(34 * k, vh * k, s_ * 7 + ci, 1.1 * k)
+            _stamp(soft, vine, x, y0 + 80 + vh / 2, k)
 
-    # «схемотехника»: вертикальные дорожки вдоль колонн, излом в 45°, узел на конце
-    for i, x in enumerate(px):
-        y = rnd.randint(-120, 100)
-        side = 1 if i % 2 == 0 else -1
-        off = side * 12
-        while y < h + 80:
-            seg = rnd.randint(140, 420)
-            ds.line(((x + off) * k, y * k, (x + off) * k, (y + seg) * k), fill=255, width=2)
-            jog = 18
-            ds.line(((x + off) * k, (y + seg) * k, (x + off + side * jog) * k, (y + seg + jog) * k), fill=255, width=2)
-            off += side * jog
-            ex, ey = x + off, y + seg + jog
-            dn.ellipse(((ex - 4) * k, (ey - 4) * k, (ex + 4) * k, (ey + 4) * k), fill=255)
-            if rnd.random() < 0.55:                                  # ответвление с контактной площадкой
-                L = rnd.randint(30, 80) * side
-                ds.line((ex * k, ey * k, (ex + L) * k, ey * k), fill=255, width=2)
-                dn.rectangle(((ex + L - 4) * k, (ey - 4) * k, (ex + L + 4) * k, (ey + 4) * k), outline=255, width=2)
-            if rnd.random() < 0.5:
-                labels.append((ex + (10 if side > 0 else -58), ey + 4, f"{rnd.randint(0, 0xFFFF):04X}"))
-            off = side * 12 if rnd.random() < 0.5 else off
-            y = ey + rnd.randint(30, 160)
-
-    # роза-розетка вверху справа, обрезана краем листа; под ней арки стёрты, чтобы линии не путались
-    rx, ry, rr = w - 120, 150, 300
+    # сигил вверху справа, обрезан краем листа; под ним арки стёрты, чтобы линии не путались
+    rx, ry, rr = w - 150, 250, 330
     for layer in (dm, ds, dn):
         layer.ellipse(((rx - rr - 8) * k, (ry - rr - 8) * k, (rx + rr + 8) * k, (ry + rr + 8) * k), fill=0)
-    pane_d = ImageDraw.Draw(pane)
-    pane_d.ellipse((rx - rr - 8, ry - rr - 8, rx + rr + 8, ry + rr + 8), fill=0)
+    for lay in (pane, glass):
+        ImageDraw.Draw(lay).ellipse((rx - rr - 8, ry - rr - 8, rx + rr + 8, ry + rr + 8), fill=0)
+    _stamp(main, orn.sigil(int(2 * rr * k), 1.6 * k), rx, ry, k)
     glass_d = ImageDraw.Draw(glass)
-    glass_d.ellipse((rx - rr - 8, ry - rr - 8, rx + rr + 8, ry + rr + 8), fill=0)
-    _rose(dm, ds, rx, ry, rr, k)
-    # витражные лепестки розы: кольцо кругов с глубокой заливкой
-    for i in range(12):
-        a = math.radians(i * 30)
-        cxp, cyp, rp = rx + math.sin(a) * rr * 0.54, ry - math.cos(a) * rr * 0.54, rr * 0.17
-        glass_d.ellipse((cxp - rp, cyp - rp, cxp + rp, cyp + rp), fill=255 if i % 2 == 0 else 150)
-    dn.ellipse(((w - 120 - 6) * k, (150 - 6) * k, (w - 120 + 6) * k, (150 + 6) * k), fill=255)
+    for vx, vy in orn.star_points(rx, ry, rr * 0.70, True):         # витражные «глаза» в вершинах звезды
+        glass_d.ellipse((vx - 24, vy - 24, vx + 24, vy + 24), fill=255)
+    glass_d.ellipse((rx - 70, ry - 70, rx + 70, ry + 70), fill=150)
 
     def down(layer):
         return layer.resize((w, h), Image.LANCZOS)
     m_, s_img, n_ = (np.asarray(down(x), np.float32) / 255.0 for x in (main, soft, node))
-    txt = Image.new("L", (w, h), 0)
-    td = ImageDraw.Draw(txt)
-    tf = _font_mono(13)
-    for x, y, t in labels:
-        if 0 <= x < w - 50 and 0 <= y < h:
-            td.text((x, y), "0x" + t, font=tf, fill=255, anchor="ls")
-    t_ = np.asarray(txt, np.float32) / 255.0
     p_ = np.asarray(pane, np.float32) / 255.0
 
-    # подложка: чёрный с еле заметным бордовым свечением сверху (за розой) и снизу
+    # подложка: чёрный с еле заметным бордовым свечением сверху (за сигилом) и снизу
     yy = np.linspace(0, 1, h, dtype=np.float32)[:, None]
     xx = np.linspace(0, 1, w, dtype=np.float32)[None, :]
-    glow = np.exp(-(((xx - (1 - 120 / w)) * 1.4) ** 2 + (yy * h / 520.0) ** 2))
+    glow = np.exp(-(((xx - (1 - 150 / w)) * 1.4) ** 2 + ((yy * h - 250) / 520.0) ** 2))
     low = np.exp(-(((1 - yy) * h / 360.0) ** 2)) * 0.6
     base = np.empty((h, w, 3), np.float32)
     for c in range(3):
@@ -234,7 +203,7 @@ def background(w, h, seed=1):
     out = base
     out += pane_c(p_)
     out += g_[..., None] * np.array((24, 2, 11), np.float32)
-    for layer, col in ((m_, (98, 15, 22)), (s_img, (58, 9, 14)), (n_, (136, 30, 36)), (t_, (70, 22, 26))):
+    for layer, col in ((m_, (98, 15, 22)), (s_img, (62, 10, 15)), (n_, (136, 30, 36))):
         out += layer[..., None] * np.array(col, np.float32)
     out += glow_l[..., None] * np.array((34, 4, 8), np.float32)
     cap = np.array((150, 40, 52), np.float32)                       # мягкий потолок яркости: ни одна точка не спорит с текстом
@@ -332,55 +301,7 @@ class Vec:
         return big.resize((self.w, self.h), Image.LANCZOS)
 
 
-def crown(vec, cx, cy, r0, r1, rnd, count=120, up_only=False, color=None, op=1.0):
-    """Лучи-корона как на референсе: тонкие линии из одной точки, длина случайная, часть синих и янтарных.
-    up_only: только верхняя половина (корона над головой). color: один цвет вместо красного."""
-    lo, hi = (-88, 88) if up_only else (0, 360)
-    for _ in range(count):
-        a = rnd.uniform(lo, hi)
-        length = r0 + (r1 - r0) * rnd.random() ** 0.7
-        sa, ca = math.sin(math.radians(a)), -math.cos(math.radians(a))
-        pick = rnd.random()
-        col = color or (ICE if pick < 0.07 else (AMBER if pick < 0.10 else CRIMSON))
-        wd = rnd.choice((1.0, 1.0, 1.5, 2.0))
-        o = rnd.uniform(0.35, 0.95) * op
-        r_in = r0 + rnd.random() * (r1 - r0) * 0.25
-        vec.line(cx + sa * r_in, cy + ca * r_in, cx + sa * length, cy + ca * length, col, wd, o)
-    for k in range(4):                                             # тонкие кольца и точки на них
-        rr = r0 + (r1 - r0) * (0.18 + 0.22 * k)
-        vec.arc(cx, cy, rr, lo - 5, hi + 5, color or CRIMSON, 1.0, 0.35 * op)
-        for _ in range(14):
-            a = math.radians(rnd.uniform(lo, hi))
-            vec.dot(cx + math.sin(a) * rr, cy - math.cos(a) * rr, rnd.choice((1.5, 2.0, 2.6)),
-                    ICE if rnd.random() < 0.15 else (color or PALE), 0.7 * op)
-
-
 # ───────────────────────── постобработка ─────────────────────────
-
-def _glitch(a, boxes, rnd, bands):
-    """Сдвиги тонких полос строк с расщеплением цвета. Полосы ложатся только на свободные от текста и
-    графиков строки, поэтому надписи и данные не страдают."""
-    h = a.shape[0]
-    busy = np.zeros(h + 40, bool)
-    for x0, y0, x1, y1 in boxes:
-        busy[max(0, int(y0) - 6):int(y1) + 7] = True
-    done = 0
-    for _ in range(bands * 12):
-        if done >= bands:
-            break
-        bh = rnd.randint(2, 20)
-        y0 = rnd.randint(0, max(0, h - bh - 1))
-        if busy[y0:y0 + bh + 6].any():
-            continue
-        dx = rnd.choice((-1, 1)) * rnd.randint(12, 80)
-        seg = a[y0:y0 + bh].copy()
-        out = np.roll(seg, dx, axis=1)
-        out[..., 0] = np.maximum(out[..., 0], np.roll(seg[..., 0], dx + rnd.randint(6, 20), axis=1))  # красный «призрак», голубой не появляется
-        a[y0:y0 + bh] = out
-        busy[max(0, y0 - 3):y0 + bh + 3] = True
-        done += 1
-    return a
-
 
 def quiet_mask(w, h, boxes=(), guard=(), quiet=()):
     """Карта громкости фона 0..1: под текстом фон почти гаснет (0.10), под графиками тише в три раза, под
@@ -408,15 +329,11 @@ def under(im, bg_img, mask):
     return ImageChops.screen(im, Image.fromarray(np.clip(b, 0, 255).astype(np.uint8), "RGB"))
 
 
-def post(im, boxes, seed=1, bands=3, bloom=0.0):
-    """Лёгкая плёнка: пара глитч-полос в пустых строках, строчная развёртка, мягкая виньетка, чуть зерна.
-    Размытия нет: картинка резкая. → PIL RGB."""
+def post(im, boxes=(), seed=1, bloom=0.0):
+    """Лёгкая плёнка: мягкая виньетка и чуть зерна. Размытия и развёртки нет: картинка резкая. → PIL RGB."""
     from PIL import Image, ImageFilter
-    rnd = random.Random(seed)
     a = np.array(im.convert("RGB"), dtype=np.uint8)
     h, w, _ = a.shape
-    if bands:
-        a = _glitch(a, boxes, rnd, bands)
     f = a.astype(np.float32)
     if bloom:                                                       # необязательное свечение, по умолчанию выключено
         small = Image.fromarray(a).resize((max(2, w // 4), max(2, h // 4)), Image.BOX)
@@ -424,14 +341,12 @@ def post(im, boxes, seed=1, bands=3, bloom=0.0):
         s_ = np.clip((s_ - 80.0) / 175.0, 0.0, 1.0) * s_
         blur = Image.fromarray(s_.astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))
         f += np.asarray(blur.resize((w, h), Image.BILINEAR), np.float32) * bloom
-    rows = 1.0 - 0.06 * (np.arange(h) % 3 == 0)                    # строчная развёртка, потише прежней
-    f *= rows[:, None, None]
     yy = np.abs(np.linspace(-1, 1, h, dtype=np.float32))[:, None]
     xx = np.abs(np.linspace(-1, 1, w, dtype=np.float32))[None, :]
-    f *= (1.0 - 0.12 * (xx ** 2 + yy ** 2 * 0.35))[..., None]
+    f *= (1.0 - 0.14 * (xx ** 2 + yy ** 2 * 0.35))[..., None]
     rng = np.random.default_rng(seed)                              # зерно, ступенчатое: PNG остаётся лёгким
     gh, gw = h // 2 + 1, w // 2 + 1
-    g = np.round(rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32) * 1.0) * 2.0
+    g = np.round(rng.normal(0.0, 1.0, (gh, gw)).astype(np.float32) * 1.0) * 1.5
     g = np.repeat(np.repeat(g, 2, 0), 2, 1)[:h, :w]
     f += g[..., None]
     return Image.fromarray(np.clip(f, 0, 255).astype(np.uint8), "RGB")

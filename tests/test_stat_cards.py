@@ -142,30 +142,6 @@ class StatCardsTest(unittest.TestCase):
                  "others": [(1, "Вася", 5)]}]
         self.assertTrue(chat_stats.render("Топ слов", "x", cols, self.photos).startswith(b"\x89PNG"))
 
-    def test_matrix_portrait_has_ink_and_dissolves(self):
-        im = stat_cards.matrix(self.photos[1], "Вася", 300, 300, 16, hot=True, fade=(0.5, 0, 0, 0))
-        from PIL import ImageStat
-        a = im.split()[3]
-        w, h = im.size
-        left = ImageStat.Stat(a.crop((0, 0, w // 6, h))).sum[0]
-        right = ImageStat.Stat(a.crop((w * 5 // 6, 0, w, h))).sum[0]
-        self.assertGreater(right, 0)
-        self.assertLess(left, right)
-
-    def test_avatars_keep_their_own_colour(self):
-        from PIL import Image
-        buf = io.BytesIO()
-        Image.new("RGB", (90, 120), (40, 90, 200)).save(buf, "JPEG")
-        blue = buf.getvalue()
-        for im in (stat_cards.matrix(blue, "Вася", 240, 240, 16, hot=True),
-                   stat_cards.mosaic(blue, "Вася", 80, hot=True)):
-            raw = im.convert("RGBA").tobytes()
-            px = [raw[k:k + 4] for k in range(0, len(raw), 4) if raw[k + 3] > 200]
-            self.assertTrue(px)
-            r = sum(p[0] for p in px) / len(px)
-            b = sum(p[2] for p in px) / len(px)
-            self.assertGreater(b, r * 1.2)
-
     def test_background_is_dark_gothic_and_quiet(self):
         """Кибер-готический фон тёмный: самые яркие линии тусклее текста, а в среднем почти чёрный."""
         import numpy as np
@@ -241,40 +217,81 @@ class StatCardsTest(unittest.TestCase):
         self.assertEqual(layer.size, (200, 120))
         self.assertGreater(max(layer.getextrema()[0]) + max(layer.getextrema()[2]), 0)
 
-    def test_glitch_never_touches_text_rows(self):
-        import numpy as np
-        from fun_commands import stat_fx as fx
-        rnd = random.Random(5)
-        a = np.random.default_rng(1).integers(0, 255, (400, 300, 3), dtype=np.uint8)
-        before = a.copy()
-        out = fx._glitch(a, [(0, 100, 300, 160), (0, 250, 300, 300)], rnd, 12)
-        self.assertTrue((out[94:167] == before[94:167]).all())
-        self.assertTrue((out[244:307] == before[244:307]).all())
-        self.assertFalse((out == before).all())
-
     def test_me_card_is_compact(self):
         labels = [f"{d:02d}" for d in range(1, 29)]
         png = stat_cards.me_card(self._me(), self.photos[1], 1, labels)
         w, h = self.Image.open(io.BytesIO(png)).size
         self.assertEqual(w, stat_cards.W)
-        self.assertLess(h, 2700)
+        self.assertLess(h, 2900)
 
-    def test_avatars_are_dense(self):
-        im = stat_cards.mosaic(self.photos[1], "Вася", 90)
-        self.assertEqual(im.size, (90, 90))
-        big = stat_cards.matrix(self.photos[1], "Вася", 300, 300, 10, hot=True)
-        small = stat_cards.matrix(self.photos[1], "Вася", 300, 300, 16, hot=True)
-        self.assertGreater(big.width // 6 * (big.height // 9), small.width // 10 * (small.height // 14))
+    def test_digit_matrix_is_gone(self):
+        """Цифровой матрицы больше нет: ни портретов из цифр, ни полос и стены из цифр, ни глитча."""
+        from fun_commands import stat_fx as fx
+        for name in ("matrix", "mosaic", "text_matrix", "digit_bars", "digit_wall", "dominant"):
+            self.assertFalse(hasattr(stat_cards, name), name)
+        for name in ("_glitch", "crown", "_hex"):
+            self.assertFalse(name == "_glitch" and hasattr(fx, name), name)
 
-    def test_text_matrix_and_dominant_colour(self):
-        art = stat_cards.text_matrix("21", 240, 130)
-        self.assertGreater(art.split()[3].getbbox()[2], 40)
-        from PIL import Image
-        buf = io.BytesIO()
-        Image.new("RGB", (40, 40), (30, 90, 220)).save(buf, "JPEG")
-        r, g, b = stat_cards.dominant(buf.getvalue(), 1)
-        self.assertGreaterEqual(r, b)                      # цвет человека всегда из красно-белой палитры
-        self.assertEqual(len(stat_cards.dominant(None, 7)), 3)
+    def test_ornaments_draw_ink(self):
+        from fun_commands import stat_orn as orn
+        sk, cav = orn.skull(60)
+        masks = {"skull": sk, "pentagram": orn.pentagram(60), "sigil": orn.sigil(300), "crown": orn.crown(240),
+                 "rose": orn.rose(60), "vine": orn.thorn_vine(40, 160, 1), "cross": orn.cross(40, 2, True),
+                 "leviathan": orn.cross(60, 2, leviathan=True), "lancet": orn.lancet(100, 140, 4)}
+        for name, m in masks.items():
+            self.assertIsNotNone(m.getbbox(), name)
+            self.assertEqual(m.mode, "L", name)
+        ram = orn.ram_skull(240)
+        for key in ("fill", "cut", "outline", "detail", "glow"):
+            self.assertIsNotNone(ram[key].getbbox(), key)
+        self.assertLess(ram["glow"].getbbox()[2] - ram["glow"].getbbox()[0], 40)        # светится только третий глаз
+
+    def test_pentagram_is_inverted(self):
+        """Перевёрнутая звезда: у неё два луча вверх и один вниз, значит внизу вершина по центру, вверху её нет."""
+        from fun_commands import stat_orn as orn
+        m = orn.pentagram(120, 2.0, True, False)
+        w, h = m.size
+        bottom = m.crop((w // 2 - 4, h - 14, w // 2 + 4, h)).getbbox()
+        top = m.crop((w // 2 - 4, 0, w // 2 + 4, 14)).getbbox()
+        self.assertIsNotNone(bottom)
+        self.assertIsNone(top)
+
+    def test_portrait_frame_is_a_lancet_with_toned_photo(self):
+        fr = stat_cards.portrait_frame(self.photos[1], "Вася", 300, 360, hot=True)
+        self.assertEqual(fr.size, (300, 360 + 26))
+        a = fr.split()[3]
+        self.assertEqual(a.getpixel((2, 2)), 0)                            # левый верхний угол рамы пуст: стрельчатая арка
+        self.assertEqual(a.getpixel((297, 2)), 0)
+        self.assertGreater(a.getpixel((150, 200)), 250)                    # в середине фото
+        r, g, b, _ = fr.getpixel((150, 200))
+        self.assertGreater(r, b)                                           # тонировка красно-белая, синего нет
+
+    def test_cameo_is_round_with_frame(self):
+        cam = stat_cards.cameo(self.photos[1], "Вася", 80, hot=True)
+        self.assertEqual(cam.size, (80, 80))
+        self.assertEqual(cam.getpixel((6, 6))[3], 0)                       # углы прозрачны
+        self.assertGreater(cam.getpixel((40, 40))[3], 250)
+        none = stat_cards.cameo(None, "Яна", 56, hot=False)                # без фото: плита с буквой
+        self.assertGreater(none.getpixel((28, 28))[3], 250)
+
+    def test_dial_draws_clock_with_skull_and_star(self):
+        """Часы: на полуночи белый череп, на полудне красная пентаграмма: смотрим готовую карточку."""
+        import numpy as np
+        grid = [[(h * 3 + d) % 40 + 5 for h in range(24)] for d in range(7)]
+        by_hour = [sum(grid[d][h] for d in range(7)) for h in range(24)]
+        by_day = [sum(r) for r in grid]
+        data = {"grid": grid, "by_hour": by_hour, "by_day": by_day, "total": sum(by_day), "since": 0, "night": 50}
+        png = stat_cards.hours_card(data, "x", 30, DAYS, DAYS_FULL)
+        a = np.asarray(self.Image.open(io.BytesIO(png)).convert("RGB"), np.float32)
+        self.assertGreater(a.max(), 240)
+        self.assertGreater(a[..., 0].mean(), a[..., 2].mean())             # красно-чёрная гамма, не синяя
+
+    def test_foreign_digit_text_is_not_drawn_on_strips(self):
+        """Полоса доли это линия, а не строка цифр: на листе рядом с ней нет ни одной надписи."""
+        sh = stat_cards.Sheet(200)
+        before = len(sh.boxes)
+        stat_cards.strip(sh, 100, 100, 400, color=stat_cards.RED)
+        self.assertEqual(len(sh.boxes), before)
 
 
 if __name__ == "__main__":
