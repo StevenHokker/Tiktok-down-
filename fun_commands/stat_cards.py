@@ -1,37 +1,47 @@
-"""Оформление всех картинок статистики чата: единый стиль «перехват / досье».
+"""Оформление всех картинок статистики чата: язык «матрица».
 
-Чёрная плёнка с зерном, один красный акцент, плакатный заголовок со ступенчатым вырезом,
-моноширинные подписи. Красный всегда значит одно: лидер или пик. Всё остальное спокойное,
-чтобы цифры читались с первого взгляда. Красная «проводка» идёт только по полю справа
-и никогда не лезет через текст.
+Чёрная плёнка, красный только для главного: лидер, пик, место. Остальное серебристое.
+Рамок, плашек и сеток карточек нет. Вместо них четыре собственных приёма:
+
+1. Знаковая матрица. Аватарка раскладывается на моноширинные знаки (цифры и пунктуация),
+   плотность знака = яркость пикселя, цвет знака = родной цвет фото. Тени пропадают в чёрном, края рассыпаются.
+2. Цифровые столбцы. Столбец графика собран из цифр самого значения, выше значение, выше стопка.
+3. Лучи. Сутки как циферблат: 24 луча из цифр, длина луча = число сообщений в этот час.
+4. Вес шрифта = вес данных. Размер имени, слова, дня недели растёт вместе с числом.
 
 Модуль ничего не знает про базу и Telegram: ему отдают готовые данные, он возвращает PNG-байты.
+Весь текст проходит через Sheet.t(): так видны его рамки, и тесты ловят налезание подписей.
 """
 import io
+import math
 import random
 import re
 import time
 from pathlib import Path
 
 W = 1080
-PAD = 52
-GRAIN_PX, GRAIN_SIGMA, GRAIN_STEP = 2, 7, 5
-DAY_PARTS = [("ночь", 0, 6), ("утро", 6, 12), ("день", 12, 18), ("вечер", 18, 24)]
-PART_FILLS = [(4, 4, 6), (36, 35, 40)]
-WIRE_X = W - 26                 # поле справа, где идёт красная проводка
+PAD = 56
+GRAIN_PX, GRAIN_SIGMA, GRAIN_STEP = 2, 5, 5
+CAP = 0.71                     # высота заглавной Fira Sans относительно кегля
 
 BG = (10, 10, 12)
-PANEL = (27, 27, 30)
-TRACK = (58, 57, 60)
-LINE = (112, 110, 108)
+TRACK = (50, 49, 52)
+FAINT = (122, 120, 116)
+DIM = (164, 160, 154)
+SILVER = (214, 210, 202)
 INK = (250, 248, 242)
-SILVER = (222, 218, 210)
-DIM = (184, 180, 172)
-FAINT = (138, 136, 132)
 RED = (255, 42, 46)
-RED_HOT = (255, 104, 84)
-RED_DEEP = (112, 14, 18)
+RED_HOT = (255, 98, 80)
+RED_MID = (196, 28, 34)
+RED_DEEP = (122, 16, 20)
+PALE = (255, 226, 212)
 BLACK = (12, 10, 10)
+
+HOT_TONES = [None, RED_DEEP, RED_DEEP, RED_MID, RED, RED, RED_HOT, RED_HOT, PALE]
+COLD_TONES = [None, TRACK, TRACK, FAINT, FAINT, DIM, DIM, SILVER, INK]
+DAY_PARTS = [("ночь", 0, 6), ("утро", 6, 12), ("день", 12, 18), ("вечер", 18, 24)]
+
+last_boxes = []                # рамки текста последней картинки: тесты проверяют, что надписи не налезают
 
 # ───────────────────────── шрифты ─────────────────────────
 
@@ -91,7 +101,7 @@ def num(n):
 
 
 def fit(d, text, max_w, size, min_size, role="bold", upper=False):
-    """Подбирает размер под ширину, а если совсем не влезает, режет с «…»."""
+    """Подбирает кегль под ширину, а если совсем не влезает, режет с «…»."""
     text = clean(text) or "?"
     if upper:
         text = text.upper()
@@ -106,484 +116,744 @@ def fit(d, text, max_w, size, min_size, role="bold", upper=False):
     return text, f
 
 
-def put(d, x, base, text, fnt, fill, align="l"):
-    """Текст по базовой линии: так вёрстка не зависит от высоты шрифта."""
-    d.text((x, base), text, font=fnt, fill=fill, anchor={"l": "ls", "r": "rs", "m": "ms"}[align])
+def wrap(d, text, max_w, size, min_size, role="black", max_lines=2, upper=False):
+    """Переносит текст по словам. Сначала уменьшает кегль, потом режет последнюю строку «…».
+    Возвращает (строки, шрифт, кегль)."""
+    text = clean(text) or "?"
+    if upper:
+        text = text.upper()
+    words = text.split()
+    s = int(size)
+    while True:
+        f = font(role, s)
+        lines, cur = [], ""
+        for w in words:
+            trial = (cur + " " + w).strip()
+            if not cur or d.textlength(trial, font=f) <= max_w:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = w
+        lines.append(cur)
+        fits = len(lines) <= max_lines and all(d.textlength(x, font=f) <= max_w for x in lines)
+        if fits or s <= min_size:
+            break
+        s -= 2
+    lines = lines[:max_lines] if len(lines) > max_lines else lines
+    if len(" ".join(words)) > len(" ".join(lines)):
+        lines[-1] += "…"
+    for i, ln in enumerate(lines):
+        while len(ln) > 1 and d.textlength(ln, font=f) > max_w:
+            ln = ln[:-2] + "…" if ln.endswith("…") else ln[:-1] + "…"
+        lines[i] = ln
+    return lines, f, s
 
 
 # ───────────────────────── холст ─────────────────────────
 
-def base(h):
-    """Тёмный холст с еле заметными перекрестиями, царапинами и пылью."""
-    from PIL import Image, ImageDraw
-    im = Image.new("RGB", (W, h), BG).convert("RGBA")
-    ov = Image.new("RGBA", (W, h), (0, 0, 0, 0))
-    od = ImageDraw.Draw(ov)
-    rnd = random.Random(11)
-    for gx in range(108, W, 216):
-        for gy in range(250, h, 216):
-            od.line([(gx - 9, gy), (gx + 9, gy)], fill=(255, 255, 255, 38), width=1)
-            od.line([(gx, gy - 9), (gx, gy + 9)], fill=(255, 255, 255, 38), width=1)
-    for _ in range(16):
-        x, y = rnd.randint(0, W), rnd.randint(0, h)
-        ln, dx = rnd.randint(160, 620), rnd.uniform(-0.35, 0.35)
-        od.line([(x, y), (x + ln * dx, y + ln)], fill=(255, 255, 255, rnd.randint(9, 20)), width=1)
-    for _ in range(int(h / 6)):
-        x, y = rnd.randint(0, W), rnd.randint(0, h)
-        r = rnd.choice((1, 1, 1, 2))
-        od.ellipse((x, y, x + r, y + r), fill=(255, 255, 255, rnd.randint(22, 60)))
-    return Image.alpha_composite(im, ov).convert("RGB")
+class Sheet:
+    """Холст с запоминанием рамок текста: из них видно, не налезли ли подписи друг на друга."""
+
+    def __init__(self, h):
+        from PIL import Image, ImageDraw
+        self.h = int(h)
+        self.im = Image.new("RGB", (W, self.h), BG)
+        self.d = ImageDraw.Draw(self.im)
+        self.boxes = []
+
+    def tw(self, s, f):
+        return self.d.textlength(s, font=f)
+
+    def t(self, x, y, s, f, fill, align="l"):
+        """Текст по базовой линии: вёрстка не зависит от высоты шрифта. Возвращает рамку текста."""
+        anchor = {"l": "ls", "r": "rs", "m": "ms"}[align]
+        self.d.text((x, y), s, font=f, fill=fill, anchor=anchor)
+        bb = self.d.textbbox((x, y), s, font=f, anchor=anchor)
+        self.boxes.append(bb)
+        return bb
+
+    def free(self, bb, gap=6):
+        """Свободно ли место: рамка не задевает ни один уже поставленный текст."""
+        x0, y0, x1, y1 = bb
+        for a, b, c, e in self.boxes:
+            if x0 - gap < c and x1 + gap > a and y0 - gap < e and y1 + gap > b:
+                return False
+        return True
+
+    def paste(self, img, x, y):
+        self.im.paste(img.convert("RGB"), (int(x), int(y)), img.split()[3])
 
 
-def finish(im, h):
-    """Обрезка по высоте, уголки кадра, плёночное зерно поверх всего, PNG."""
-    from PIL import ImageChops, ImageDraw, Image
-    im = im.crop((0, 0, W, h))
-    d = ImageDraw.Draw(im)
-    m, ln = 18, 30
-    for x, y, sx, sy in ((m, m, 1, 1), (W - m, m, -1, 1), (m, h - m, 1, -1), (W - m, h - m, -1, -1)):
-        d.line([(x, y), (x + sx * ln, y)], fill=FAINT, width=2)
-        d.line([(x, y), (x, y + sy * ln)], fill=FAINT, width=2)
-    # зерно крупнее пикселя и в несколько уровней: выглядит как плёнка, а PNG остаётся лёгким
-    gw, gh = W // GRAIN_PX + 1, h // GRAIN_PX + 1
+def finish(sh, h):
+    """Обрезка по высоте, лёгкое плёночное зерно, PNG."""
+    from PIL import Image, ImageChops
+    global last_boxes
+    last_boxes = list(sh.boxes)
+    im = sh.im.crop((0, 0, W, int(h)))
+    gw, gh = W // GRAIN_PX + 1, int(h) // GRAIN_PX + 1
     noise = Image.effect_noise((gw, gh), GRAIN_SIGMA)
     noise = noise.point(lambda v: 128 + int(round((v - 128) / GRAIN_STEP)) * GRAIN_STEP)
-    noise = noise.resize((gw * GRAIN_PX, gh * GRAIN_PX), Image.NEAREST).crop((0, 0, W, h))
+    noise = noise.resize((gw * GRAIN_PX, gh * GRAIN_PX), Image.NEAREST).crop((0, 0, W, int(h)))
     im = ImageChops.add(im, Image.merge("RGB", (noise, noise, noise)), 1.0, -128)
     buf = io.BytesIO()
     im.save(buf, "PNG", compress_level=6)
     return buf.getvalue()
 
 
-# ───────────────────────── детали ─────────────────────────
+# ───────────────────────── знаковая матрица ─────────────────────────
 
-def band(d, text, size=86):
-    """Красная плашка-заголовок со ступенчатым вырезом справа. Возвращает её нижнюю границу."""
-    top, bot = 66, 66 + 150
-    d.rectangle((0, top, W, bot), fill=RED)
-    for x0, x1, y0 in ((W - 330, W - 262, top - 20), (W - 226, W - 150, top - 38), (W - 118, W - 78, top - 14)):
-        d.rectangle((x0, y0, x1, top), fill=RED)
-    d.rectangle((W - 214, bot - 22, W, bot), fill=BG)
-    d.rectangle((W - 112, bot - 46, W, bot - 22), fill=BG)
-    d.rectangle((WIRE_X - 8, bot + 18, WIRE_X + 8, bot + 34), fill=RED)       # начало проводки
-    t, f = fit(d, text, W - 2 * PAD - 70, size, 40, "black", upper=True)
-    put(d, PAD + 5, bot - 46 + 5, t, f, RED_DEEP)
-    put(d, PAD, bot - 46, t, f, BLACK)
-    return bot
+_ramps = {}
+_GLYPHS = "0123456789.:;,-+=*/\\|()<>#%&@$?!~^"
+_LEVELS = 9
 
 
-def header(d, kicker, title, period="", note=""):
-    put(d, PAD, 44, kicker.upper(), font("monob", 26), RED)
-    put(d, W - PAD, 44, time.strftime("%H:%M"), font("monob", 26), DIM, "r")
-    bot = band(d, title)
-    y = bot + 60
-    if period:
-        t, f = fit(d, period, W - 2 * PAD - 60, 28, 18, "mono")
-        put(d, PAD, y, t, f, INK)
-        y += 40
-    if note:
-        t, f = fit(d, note, W - 2 * PAD - 60, 28, 18, "monob")
-        put(d, PAD, y, t, f, RED)
-        y += 40
-    return bot, y + 10
+def _ramp(fs):
+    """Знаки, отсортированные по плотности чернил, разложенные на 9 ступеней яркости."""
+    if fs in _ramps:
+        return _ramps[fs]
+    from PIL import Image, ImageDraw, ImageStat
+    f = font("monob", fs)
+    scored = []
+    for ch in _GLYPHS:
+        tile = Image.new("L", (fs * 2, fs * 2), 0)
+        ImageDraw.Draw(tile).text((fs // 2, int(fs * 1.4)), ch, font=f, fill=255, anchor="ls")
+        scored.append((ImageStat.Stat(tile).mean[0], ch))
+    scored.sort()
+    bins = [[] for _ in range(_LEVELS - 1)]
+    for i, (_, ch) in enumerate(scored):
+        bins[i * (_LEVELS - 1) // len(scored)].append(ch)
+    _ramps[fs] = [[" "]] + bins
+    return _ramps[fs]
 
 
-def tiles(d, y, items, h=118, red_first=True):
-    """Полоса из плиток «значение + подпись». Первая плитка красная."""
-    n = len(items)
-    total = W - 2 * PAD
-    d.rectangle((PAD, y, W - PAD, y + h), outline=LINE, width=2)
-    for i, (val, label) in enumerate(items):
-        x0, x1 = PAD + total * i / n, PAD + total * (i + 1) / n
-        hot = red_first and i == 0
-        if hot:
-            d.rectangle((x0, y, x1, y + h), fill=RED)
-        elif i:
-            d.line([(x0, y), (x0, y + h)], fill=LINE, width=2)
-        ink = BLACK if hot else INK
-        cap = (52, 8, 10) if hot else DIM
-        if n == 1:
-            t, f = fit(d, str(val), (x1 - x0) * 0.5, 76, 36, "black")
-            put(d, x0 + 26, y + 84, t, f, ink)
-            t, f = fit(d, label, (x1 - x0) * 0.42, 28, 18, "monob", upper=True)
-            put(d, x1 - 26, y + 76, t, f, cap, "r")
-        else:
-            big = h >= 118
-            t, f = fit(d, str(val), x1 - x0 - 40, 58 if big else 46, 26, "black")
-            put(d, x0 + 22, y + (66 if big else 52), t, f, ink)
-            t, f = fit(d, label, x1 - x0 - 40, 26 if big else 24, 18, "monob", upper=True)
-            put(d, x0 + 22, y + h - (20 if big else 16), t, f, cap)
-    return y + h
+_BAYER = [[0, 32, 8, 40, 2, 34, 10, 42], [48, 16, 56, 24, 50, 18, 58, 26],
+          [12, 44, 4, 36, 14, 46, 6, 38], [60, 28, 52, 20, 62, 30, 54, 22],
+          [3, 35, 11, 43, 1, 33, 9, 41], [51, 19, 59, 27, 49, 17, 57, 25],
+          [15, 47, 7, 39, 13, 45, 5, 37], [63, 31, 55, 23, 61, 29, 53, 21]]
 
 
-def section(d, y, title, note="", x0=PAD, x1=W - PAD):
-    d.rectangle((x0, y + 3, x0 + 16, y + 19), fill=RED)
-    nw = 0
-    if note:
-        nt, nf = fit(d, note, (x1 - x0) * 0.4, 26, 16, "monob", upper=True)
-        put(d, x1, y + 20, nt, nf, RED, "r")
-        nw = d.textlength(nt, font=nf) + 20
-    t, f = fit(d, title, x1 - x0 - 36 - nw, 30, 18, "bold", upper=True)
-    put(d, x0 + 32, y + 21, t, f, INK)
-    d.line([(x0, y + 40), (x1, y + 40)], fill=LINE, width=2)
-    return y + 64
-
-
-def bar(d, x0, x1, y, h, frac, hot=False):
-    d.rectangle((x0, y, x1, y + h), fill=TRACK)
-    w = max(h, int((x1 - x0) * max(0.0, min(1.0, frac))))
-    d.rectangle((x0, y, x0 + w, y + h), fill=RED if hot else SILVER)
-    d.rectangle((x0 + w - 3, y - 4, x0 + w, y + h + 4), fill=RED_HOT if hot else INK)
-
-
-def avatar(photo, name, uid, size, hot=False):
-    """Квадрат со срезанным углом: фото чёрно-белое (у лидера красное), без фото инициал на штриховке."""
+def _cells(photo, name, cols, rows, aspect):
+    """Клетки аватарки: (яркость, цвет). Цвет берётся из фото, без фото цвета нет (None)."""
     from PIL import Image, ImageDraw, ImageOps
-    S = int(size)
-    img = None
     if photo:
         try:
-            src = Image.open(io.BytesIO(photo)).convert("L")
+            src = Image.open(io.BytesIO(photo)).convert("RGB")
             w, h = src.size
-            m = min(w, h)
-            src = src.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
-            src = ImageOps.autocontrast(src.resize((S, S), Image.LANCZOS), cutoff=2)
-            if hot:
-                img = ImageOps.colorize(src, (10, 0, 2), (255, 238, 228), mid=RED, midpoint=105)
-            else:
-                img = ImageOps.colorize(src, (10, 10, 10), (240, 236, 228))
+            cw_, ch_ = (w, int(w / aspect)) if w / h < aspect else (int(h * aspect), h)
+            x0, y0 = (w - cw_) // 2, int((h - ch_) * 0.3)
+            src = src.crop((x0, y0, x0 + cw_, y0 + ch_)).resize((cols, rows), Image.LANCZOS)
+            src = ImageOps.autocontrast(src, cutoff=1)
+            lum = src.convert("L").point(lambda v: int(255 * (v / 255) ** 0.72))
+            return lum, src
         except Exception:
-            img = None
-    if img is None:
-        img = Image.new("RGB", (S, S), PANEL)
-        dd = ImageDraw.Draw(img)
-        for k in range(-S, S * 2, 9):
-            dd.line([(k, S), (k + S, 0)], fill=TRACK, width=2)
+            pass
+    k = 6
+    big = Image.new("L", (cols * k, rows * k), 26)
+    dd = ImageDraw.Draw(big)
+    for s_ in range(-rows * k, cols * k, 5 * k):
+        dd.line([(s_, rows * k), (s_ + rows * k, 0)], fill=52, width=k)
+    letter = (clean(name) or "?")[0].upper()
+    lf = font("black", int(min(cols * k * 1.1, rows * k * 0.92)))
+    dd.text((cols * k / 2, rows * k * 0.8), letter, font=lf, fill=236, anchor="ms")
+    return big.resize((cols, rows), Image.BOX), None
+
+
+def _lit(rgb, floor=150):
+    """Родной цвет клетки, подтянутый по яркости, чтобы знак не тонул в чёрном."""
+    m = max(rgb)
+    if m <= 0:
+        return (floor, floor, floor)
+    g = max(1.0, floor / m)
+    return tuple(min(255, int(v * g)) for v in rgb)
+
+
+def matrix(photo, name, w, h, fs, hot=False, fade=(0, 0, 0, 0), seed=0):
+    """Портрет из знаков в родных цветах фото (без фото тона по яркости). fade = (слева, сверху, справа, снизу): доля размера, где клетки рассыпаются.
+    Возвращает RGBA-картинку примерно w×h."""
+    from PIL import Image, ImageDraw
+    f = font("monob", fs)
+    cw = max(4, int(math.ceil(f.getlength("0"))))
+    chh = int(fs * 0.92)
+    cols, rows = max(2, w // cw), max(2, h // chh)
+    lum, rgb = _cells(photo, name, cols, rows, (cols * cw) / (rows * chh))
+    px = lum.load()
+    cpx = rgb.load() if rgb is not None else None
+    ramp = _ramp(fs)
+    tones = HOT_TONES if hot else COLD_TONES
+    out = Image.new("RGBA", (cols * cw, rows * chh), (0, 0, 0, 0))
+    od = ImageDraw.Draw(out)
+    rnd = random.Random(seed)
+    fl, ft, fr, fb = fade
+    for j in range(rows):
+        v = j / max(1, rows - 1)
+        for i in range(cols):
+            u = i / max(1, cols - 1)
+            keep = 1.0
+            if fl:
+                keep = min(keep, u / fl)
+            if fr:
+                keep = min(keep, (1 - u) / fr)
+            if ft:
+                keep = min(keep, v / ft)
+            if fb:
+                keep = min(keep, (1 - v) / fb)
+            if keep < 1 and keep <= (_BAYER[j % 8][i % 8] + 0.5) / 64:
+                continue
+            t = px[i, j] / 255
+            lvl = int(t * (_LEVELS - 1) + 0.5)
+            if t < 0.05 or lvl < 1:
+                continue
+            ch = ramp[lvl][rnd.randrange(len(ramp[lvl]))]
+            col = _lit(cpx[i, j]) if cpx is not None else tones[lvl]
+            od.text((i * cw, j * chh + chh * 0.84), ch, font=f, fill=col, anchor="ls")
+    return out
+
+
+def mosaic(photo, name, S, hot=False):
+    """Маленькая аватарка: цветные квадраты разного размера по яркости. Без фото: буква на тёмном."""
+    from PIL import Image, ImageDraw
+    S = int(S)
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    od = ImageDraw.Draw(out)
+    if not photo:
+        od.rectangle((0, 0, S - 1, S - 1), fill=(30, 30, 33, 255))
         letter = (clean(name) or "?")[0].upper()
-        dd.text((S / 2, S * 0.7), letter, font=font("black", int(S * 0.6)),
+        od.text((S / 2, S * 0.76), letter, font=font("black", int(S * 0.62)),
                 fill=RED if hot else INK, anchor="ms")
-    if S >= 100:
-        sc = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(sc)
-        for yy in range(0, S, 4):
-            sd.line([(0, yy), (S, yy)], fill=(0, 0, 0, 60))
-        img = Image.alpha_composite(img.convert("RGBA"), sc).convert("RGB")
-    mask = Image.new("L", (S, S), 0)
-    c = max(6, int(S * 0.2))
-    ImageDraw.Draw(mask).polygon([(0, 0), (S - c, 0), (S, c), (S, S), (0, S)], fill=255)
-    img = img.convert("RGBA")
-    img.putalpha(mask)
-    return img
+        return out
+    n = max(8, S // 5)
+    lum, rgb = _cells(photo, name, n, n, 1.0)
+    px = lum.load()
+    cpx = rgb.load() if rgb is not None else None
+    step = S / n
+    tones = HOT_TONES if hot else COLD_TONES
+    for j in range(n):
+        for i in range(n):
+            t = px[i, j] / 255
+            lvl = int(t * (_LEVELS - 1) + 0.5)
+            if lvl < 1:
+                continue
+            side = step * (0.45 + 0.55 * t)
+            cx, cy = (i + 0.5) * step, (j + 0.5) * step
+            col = _lit(cpx[i, j], 120) if cpx is not None else tones[lvl]
+            od.rectangle((cx - side / 2, cy - side / 2, cx + side / 2 - 1, cy + side / 2 - 1),
+                         fill=col + (255,))
+    return out
 
 
-def paste(im, av, x, y):
-    im.paste(av.convert("RGB"), (int(x), int(y)), av.split()[3])
-
-
-def brackets(d, x, y, s, pad=10, ln=22, color=RED):
-    """Прицельные уголки вокруг квадрата."""
-    for cx, cy, sx, sy in ((x - pad, y - pad, 1, 1), (x + s + pad, y - pad, -1, 1),
-                           (x - pad, y + s + pad, 1, -1), (x + s + pad, y + s + pad, -1, -1)):
-        d.line([(cx, cy), (cx + sx * ln, cy)], fill=color, width=3)
-        d.line([(cx, cy), (cx, cy + sy * ln)], fill=color, width=3)
-
-
-def wire(d, y_from, y_to):
-    """Красная проводка вдоль правого поля от заголовка к лидеру."""
-    if y_to <= y_from:
+def strip(sh, x, base, length, seed, fs=20, color=DIM, tail=4):
+    """Полоса из цифр: длина = значение. Конец рваный: последние знаки тускнеют."""
+    f = font("monob", fs)
+    cw = f.getlength("0")
+    n = int(length // cw)
+    if n < 1:
         return
-    d.line([(WIRE_X, y_from), (WIRE_X, y_to)], fill=RED, width=2)
-    d.rectangle((WIRE_X - 6, y_to - 6, WIRE_X + 6, y_to + 6), fill=RED)
+    seed = re.sub(r"\D", "", str(seed)) or "0"
+    s = (seed * (n // len(seed) + 2))[:n]
+    cut = max(0, n - tail)
+    sh.d.text((x, base), s[:cut], font=f, fill=color, anchor="ls")
+    sh.d.text((x + cut * cw, base), s[cut:], font=f, fill=FAINT if color != RED else RED_DEEP, anchor="ls")
 
 
-def footer(d, y, left="Чат·стата"):
-    d.line([(PAD, y), (W - PAD, y)], fill=LINE, width=2)
-    put(d, PAD, y + 36, left.upper(), font("monob", 22), FAINT)
-    put(d, W - PAD, y + 36, time.strftime("%d.%m.%Y %H:%M"), font("monob", 22), FAINT, "r")
-    return y + 64
+# ───────────────────────── цифровые столбцы и лучи ─────────────────────────
 
-
-def columns(d, x0, y0, w, h, values, labels, label_every=1, hot=None, all_values=False,
-            day_parts=False, label_size=26, val_size=28, from_end=False):
-    """Столбики от общей базовой линии. hot: индекс красного, по умолчанию самый высокий."""
+def digit_bars(sh, x0, y0, w, h, values, labels, label_every=1, from_end=False, fs=30,
+               all_values=False, label_size=24):
+    """Столбцы из цифр значения. Пик красный и подписан. Возвращает нижнюю границу вместе с подписями."""
     n = len(values)
     pitch = w / n
-    bw = pitch - (6 if n > 12 else 18)
     top = max(values) or 1
-    peak = values.index(max(values)) if hot is None else hot
-    base_y = y0 + h
-    if n == 24 and day_parts:
-        for k, (label, a, b) in enumerate(DAY_PARTS):
-            d.rectangle((x0 + pitch * a, y0 - 6, x0 + pitch * b, base_y + 44),
-                        fill=PART_FILLS[k % 2])
-            if k:
-                d.line([(x0 + pitch * a, y0 - 6), (x0 + pitch * a, base_y + 44)], fill=LINE, width=1)
-            put(d, x0 + pitch * a + 12, y0 + 24, label.upper(), font("monob", 32), SILVER)
+    peak = values.index(max(values)) if max(values) else -1
+    f = font("monob", fs)
+    step = int(fs * 0.8)
+    base = y0 + h
+    rows_max = max(2, (h - 46) // step)
     for i, v in enumerate(values):
-        bx = x0 + i * pitch + (pitch - bw) / 2
-        bh = max(5, int((h - 38) * v / top)) if v else 5
-        col = RED if (i == peak and v) else (SILVER if v else TRACK)
-        d.rectangle((bx, base_y - bh, bx + bw, base_y), fill=col)
-        if (all_values and v) or (i == peak and v):
-            put(d, bx + bw / 2, base_y - bh - 10, num(v), font("black", val_size),
-                RED if i == peak else INK, "m")
-    d.line([(x0, base_y + 1), (x0 + w, base_y + 1)], fill=INK, width=2)
+        cx = x0 + (i + 0.5) * pitch
+        hot = i == peak
+        if not v:
+            sh.d.text((cx, base), "·", font=f, fill=TRACK, anchor="ms")
+            continue
+        rows = max(1, int(math.ceil(rows_max * v / top)))
+        s = (str(v) * (rows // len(str(v)) + 1))[:rows]
+        for k, ch in enumerate(s):
+            y = base - (rows - 1 - k) * step
+            col = (PALE if hot else INK) if k == 0 else (RED if hot else DIM)
+            sh.d.text((cx, y), ch, font=f, fill=col, anchor="ms")
+        top_y = base - (rows - 1) * step - int(fs * 0.7)
+        if hot or all_values:
+            lf = font("black", 36 if hot else 28)
+            txt = num(v)
+            lx = min(max(cx, x0 + sh.tw(txt, lf) / 2), x0 + w - sh.tw(txt, lf) / 2)
+            sh.t(lx, top_y - 12, txt, lf, RED if hot else SILVER, "m")
+    ly = base + 36
     for i, lab in enumerate(labels):
         if label_every == 1 or ((n - 1 - i) if from_end else i) % label_every == 0:
-            put(d, x0 + i * pitch + pitch / 2, base_y + 34, lab, font("monob", label_size),
-                RED if i == peak else DIM, "m")
-    return base_y + 44
+            sh.t(x0 + (i + 0.5) * pitch, ly, lab, font("monob", label_size), RED if i == peak else DIM, "m")
+    return ly + 12
 
 
-def _est(h):
-    return int(h) + 200
+def _rot_glyph(sh, ch, f, cx, cy, deg, fill):
+    """Знак, повёрнутый «макушкой» по лучу."""
+    from PIL import Image, ImageDraw
+    S = int(getattr(f, "size", 30) * 2)
+    tile = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(tile).text((S / 2, S / 2), ch, font=f, fill=fill, anchor="mm")
+    if deg % 360:
+        tile = tile.rotate(-deg, resample=Image.BICUBIC)
+    sh.im.paste(tile.convert("RGB"), (int(cx - S / 2), int(cy - S / 2)), tile.split()[3])
+
+
+def burst(sh, cx, cy, r0, r1, values, hour_font=24, parts=True, center=None, caption=None):
+    """Сутки лучами: 24 луча из цифр, 00 сверху, дальше по часовой. Пик красный.
+    r0 — радиус пустого центра, r1 — длина самого длинного луча. Возвращает радиус подписей."""
+    top = max(values) or 1
+    peak = values.index(max(values)) if max(values) else -1
+    fs = 30
+    f = font("monob", fs)
+    step = int(fs * 0.86)
+    lanes = 2 if r0 >= 120 else 1
+    lane_gap = 17
+    kmax = max(2, int((r1 - r0 - 20) // step))
+    for h in range(24):                                            # рельсы: до куда мог бы дойти луч
+        a = math.radians(h * 15)
+        sh.d.line([(cx + math.sin(a) * (r0 + 4), cy - math.cos(a) * (r0 + 4)),
+                   (cx + math.sin(a) * (r1 + 6), cy - math.cos(a) * (r1 + 6))], fill=(30, 30, 33), width=2)
+    for h in range(24):
+        a = math.radians(h * 15)
+        sx, sy = math.sin(a), -math.cos(a)
+        hot = h == peak
+        tr = r0 - 14                                              # метка часа на нулевом кольце
+        sh.d.rectangle((cx + sx * tr - 2, cy + sy * tr - 2, cx + sx * tr + 2, cy + sy * tr + 2),
+                       fill=RED if hot else FAINT)
+        v = values[h]
+        if not v:
+            continue
+        cnt = max(1, int(round(kmax * v / top)))
+        sv = str(v)
+        for lane in range(lanes):                                  # лента из одной или двух дорожек цифр
+            digs = ((sv if lane == 0 else sv[::-1]) * (cnt // len(sv) + 1))[:cnt]
+            off = (lane - (lanes - 1) / 2) * lane_gap
+            for k, ch in enumerate(digs):
+                r = r0 + 16 + k * step
+                col = (PALE if hot else INK) if k == cnt - 1 else (RED if hot else DIM)
+                _rot_glyph(sh, ch, f, cx + sx * r - sy * off, cy + sy * r + sx * off, h * 15, col)
+    rr = r1 + 40
+    lf = font("monob", hour_font)
+    for h in (0, 6, 12, 18):
+        a = math.radians(h * 15)
+        sh.t(cx + math.sin(a) * rr, cy - math.cos(a) * rr + 8, f"{h:02d}", lf,
+             RED if h == peak else DIM, "m")
+    if parts:
+        for name, a0, b0 in DAY_PARTS:
+            a = math.radians((a0 + b0) / 2 * 15)
+            sh.t(cx + math.sin(a) * (rr + 6), cy - math.cos(a) * (rr + 6) + 8, name, lf, FAINT, "m")
+    if peak >= 0:                                                  # значение пика на конце луча
+        a = math.radians(peak * 15)
+        tipr = r0 + 16 + (max(1, int(round(kmax))) - 1) * step
+        txt = num(values[peak])
+        vf = font("black", 34)
+        for extra in (46, 70, 94, 118):
+            px_, py_ = cx + math.sin(a) * (tipr + extra), cy - math.cos(a) * (tipr + extra)
+            bb = sh.d.textbbox((px_, py_ + 12), txt, font=vf, anchor="ms")
+            if sh.free(bb, 8):
+                sh.t(px_, py_ + 12, txt, vf, RED, "m")
+                break
+    if center:
+        cf = font("black", 58)
+        sh.t(cx, cy + 14, center, cf, RED, "m")
+        if caption:
+            sh.t(cx, cy + 52, caption, font("monob", 21), DIM, "m")
+    return rr
+
+
+# ───────────────────────── общие детали ─────────────────────────
+
+def header(sh, kicker, title, period="", note=""):
+    """Мелкая строка, крупный заголовок без плашки, период. Возвращает y, с которого можно рисовать."""
+    sh.t(PAD, 50, kicker.upper(), font("monob", 24), DIM)
+    sh.t(W - PAD, 50, time.strftime("%H:%M"), font("monob", 24), DIM, "r")
+    one = sh.d.textlength(clean(title).upper() or "?", font=font("black", 84)) <= W - 2 * PAD
+    lines, f, s = wrap(sh.d, title, W - 2 * PAD, 96 if not one else 84, 64, "black", 2, upper=True)
+    y = 50 + 44 + int(s * CAP)
+    for i, ln in enumerate(lines):
+        sh.t(PAD, y, ln, f, INK)
+        if i < len(lines) - 1:
+            y += int(s * 1.2)
+    y += 52
+    pf, nf = font("mono", 27), font("monob", 27)
+    pw = sh.tw(period, pf) if period else 0
+    nw = sh.tw(note, nf) if note else 0
+    if period and note and pw + nw + 48 <= W - 2 * PAD:
+        sh.t(PAD, y, period, pf, SILVER)
+        sh.t(W - PAD, y, note, nf, DIM, "r")
+    else:
+        if period:
+            t, f2 = fit(sh.d, period, W - 2 * PAD, 27, 18, "mono")
+            sh.t(PAD, y, t, f2, SILVER)
+            if note:
+                y += 38
+        if note:
+            sh.t(PAD, y, note, nf, DIM)
+    return y + 70
+
+
+def caption(sh, x, y, title, right="", x1=W - PAD):
+    """Название раздела: обычный жирный текст и серая пометка справа. Ни линий, ни значков."""
+    rt = ""
+    if right:
+        rt, rf = fit(sh.d, right, (x1 - x) * 0.4, 25, 16, "mono")
+        sh.t(x1, y, rt, rf, DIM, "r")
+    nw = sh.tw(rt, font("mono", 25)) + 24 if rt else 0
+    t, f = fit(sh.d, title, x1 - x - nw, 36, 22, "bold")
+    sh.t(x, y, t, f, INK)
+    return y + 30
+
+
+def footer(sh, y, left="Чат·стата"):
+    sh.t(PAD, y + 28, left.upper(), font("monob", 22), FAINT)
+    sh.t(W - PAD, y + 28, time.strftime("%d.%m.%Y %H:%M"), font("monob", 22), FAINT, "r")
+    return y + 76
+
+
+def facts(sh, x, y, items, big=64, small=None, gap=64, max_w=None):
+    """Числа без рамок: значение крупно, подпись мелко под ним. Блоки идут в ряд по ширине содержимого.
+    Если не влезают, кегль чуть падает. Возвращает нижнюю границу."""
+    max_w = max_w or (W - PAD - x)
+    cap = font("monob", 24)
+    size = big
+    while True:
+        f = font("black", size)
+        widths = [max(sh.tw(str(v), f), sh.tw(lab.upper(), cap)) for v, lab in items]
+        if sum(widths) + gap * (len(items) - 1) <= max_w or size <= 36:
+            break
+        size -= 4
+    cx = x
+    for (v, lab), w in zip(items, widths):
+        sh.t(cx, y + int(size * CAP), str(v), f, INK)
+        sh.t(cx, y + int(size * CAP) + 34, lab.upper(), cap, DIM)
+        cx += w + gap
+    return y + int(size * CAP) + 44
 
 
 # ───────────────────────── карточки ─────────────────────────
 
 def people_card(title, period, items, rows, photos, note="", kicker="Чат·стата"):
     """Топ участников. rows: [{uid, name, value, sub}], первая строка лидер."""
-    from PIL import ImageDraw
-    RH = 90
-    im = base(_est(520 + 270 + RH * len(rows) + (130 if items else 0)))
-    d = ImageDraw.Draw(im)
-    bot, y = header(d, kicker, title, period, note)
-    if items:
-        y = tiles(d, y, items) + 44
+    n = len(rows)
+    sh = Sheet(1200 + 140 * n + 600)
+    y = header(sh, kicker, title, period, note)
     peak = rows[0]["value"] or 1
+    lead = rows[0]
 
-    AV = 178
-    hero = y
-    paste(im, avatar(photos.get(rows[0]["uid"]), rows[0]["name"], rows[0]["uid"], AV, hot=True), PAD, hero)
-    brackets(d, PAD, hero, AV)
-    x0 = PAD + AV + 40
-    put(d, x0, hero + 28, "01", font("monob", 32), RED)
-    t, f = fit(d, rows[0]["name"], W - PAD - x0, 64, 30, "black")
-    put(d, x0, hero + 96, t, f, INK)
-    big = num(rows[0]["value"])
-    bf = font("black", 88)
-    put(d, x0, hero + 178, big, bf, RED)
-    if rows[0].get("sub"):
-        put(d, W - PAD, hero + 178, rows[0]["sub"], font("black", 52), DIM, "r")
-    bar(d, PAD, W - PAD, hero + AV + 30, 14, 1.0, hot=True)
-    wire(d, bot + 26, hero + 90)
-    y = hero + AV + 76
+    # лидер: портрет из знаков уходит за правый край, слова слева поверх рассыпающихся знаков
+    PW, PH = 640, 700
+    px0 = W - PW + 90
+    ph = int(PH)
+    portrait = matrix(photos.get(lead["uid"]), lead["name"], PW, ph, 16, hot=True,
+                      fade=(0.46, 0.04, 0, 0.14), seed=lead["uid"] if isinstance(lead["uid"], int) else 1)
+    sh.paste(portrait, px0, y - 10)
+
+    ys = y + 6
+    for k, (val, lab) in enumerate(items[:3]):
+        if k == 0:
+            vt, vf = fit(sh.d, str(val), 430, 92, 48, "black")
+            sh.t(PAD, ys + int(vf.size * CAP), vt, vf, INK)
+            ys += int(vf.size * CAP) + 38
+            sh.t(PAD, ys, lab.upper(), font("monob", 24), DIM)
+            ys += 56
+        else:
+            vf = font("black", 52)
+            vt = str(val)
+            sh.t(PAD, ys + int(52 * CAP), vt, vf, SILVER)
+            sh.t(PAD + sh.tw(vt, vf) + 18, ys + int(52 * CAP), lab.upper(), font("monob", 24), DIM)
+            ys += 52 + 24
+
+    nlines, nf, ns = wrap(sh.d, lead["name"], 560, 66, 36, "black", 2)
+    vt, vf = fit(sh.d, num(lead["value"]), 560, 150, 70, "black")
+    val_base = y - 10 + ph - 46
+    sub_w = 0
+    if lead.get("sub"):
+        sf = font("black", 54)
+        sh.t(PAD + sh.tw(vt, vf) + 26, val_base, lead["sub"], sf, DIM)
+        sub_w = 1
+    vbb = sh.t(PAD, val_base, vt, vf, RED)
+    name_base = vbb[1] - 30
+    for ln in reversed(nlines):
+        sh.t(PAD, name_base, ln, nf, INK)
+        name_base -= int(ns * 1.16)
+    sh.t(PAD, name_base + 4, "01", font("monob", 30), RED)
+    y = y - 10 + ph + 30
 
     for i, r in enumerate(rows[1:], 2):
-        ry = y + (i - 2) * RH
-        d.line([(PAD, ry), (W - PAD, ry)], fill=LINE, width=1)
-        put(d, PAD, ry + 52, f"{i:02d}", font("monob", 30), DIM)
-        paste(im, avatar(photos.get(r["uid"]), r["name"], r["uid"], 66), PAD + 62, ry + 12)
-        nx = PAD + 62 + 66 + 24
-        right_w = 150
-        t, f = fit(d, r["name"], W - PAD - right_w - nx - 10, 34, 20, "bold")
-        put(d, nx, ry + 40, t, f, INK)
-        put(d, W - PAD, ry + 42, num(r["value"]), font("black", 38), INK, "r")
+        frac = r["value"] / peak
+        s = int(30 + 36 * frac ** 1.3)
+        av = max(58, s + 18)
+        base_ = y + int(s * 0.78)
+        xa = PAD + 62
+        xn = xa + av + 24
+        vf = font("black", int(s * 0.92))
+        vt = num(r["value"])
+        vw = sh.tw(vt, vf)
+        sh.t(PAD, base_ - 2, f"{i:02d}", font("monob", 28), DIM)
+        sh.paste(mosaic(photos.get(r["uid"]), r["name"], av), xa, y)
+        sh.t(W - PAD, base_, vt, vf, INK, "r")
+        t, f = fit(sh.d, r["name"], W - PAD - vw - 28 - xn, s, 22, "black" if s >= 46 else "bold")
+        sh.t(xn, base_, t, f, INK)
+        sb = base_ + 38
         if r.get("sub"):
-            put(d, W - PAD, ry + 72, r["sub"], font("monob", 24), DIM, "r")
-        bar(d, nx, W - PAD - right_w - 10, ry + 56, 8, r["value"] / peak)
-    end = y + RH * (len(rows) - 1) + 18
-    end = footer(d, end)
-    return finish(im, end)
+            sh.t(W - PAD, sb, r["sub"], font("monob", 24), DIM, "r")
+        strip(sh, xn, sb, max(0.0, (W - PAD - max(vw, 70) - 28 - xn)) * frac, r["value"], 20,
+              SILVER if i <= 3 else DIM)
+        y += max(av, base_ - y + 50) + 30
+    end = footer(sh, y)
+    return finish(sh, end)
 
 
 def words_card(title, period, items, rows, photos, section_title="", note="", kicker="Чат·стата"):
-    """Топ слов. rows: [{word, total, leaders: [(uid, name, n)]}]."""
-    from PIL import ImageDraw
-    RH = 168
-    im = base(_est(560 + 100 + RH * len(rows) + (130 if items else 0)))
-    d = ImageDraw.Draw(im)
-    bot, y = header(d, kicker, title, period, note)
+    """Топ слов. rows: [{word, total, leaders: [(uid, name, n)]}]. Размер слова зависит от числа."""
+    n = len(rows)
+    sh = Sheet(1000 + 330 * n)
+    y = header(sh, kicker, title, period, note)
     if items:
-        y = tiles(d, y, items) + 44
+        y = facts(sh, PAD, y - 20, items[:3], big=58, gap=64) + 40
     if section_title:
-        y = section(d, y, section_title)
+        sh.t(PAD, y, section_title.upper(), font("monob", 24), DIM)
+        y += 56
     peak = rows[0]["total"] or 1
-    x0, right = PAD + 66, W - PAD
-    chip_w = (right - x0) / 3
-    first_y = y
+    inner = W - 2 * PAD
     for i, r in enumerate(rows, 1):
-        ry = y + (i - 1) * RH
+        frac = r["total"] / peak
         hot = i == 1
-        if i > 1:
-            d.line([(PAD, ry), (W - PAD, ry)], fill=LINE, width=1)
-        put(d, PAD, ry + 56, f"{i:02d}", font("monob", 30), RED if hot else DIM)
+        if i == 1:
+            size, av = 190, 92
+        elif i == 2:
+            size, av = 108, 64
+        elif i == 3:
+            size, av = 88, 56
+        else:
+            size, av = int(44 + 16 * frac), 44
         cnt = num(r["total"])
-        cf = font("black", 50)
-        put(d, right, ry + 58, cnt, cf, RED if hot else INK, "r")
-        t, f = fit(d, r["word"], right - x0 - d.textlength(cnt, font=cf) - 30, 52, 26, "black")
-        put(d, x0, ry + 58, t, f, INK)
-        bar(d, x0, right, ry + 72, 9, r["total"] / peak, hot)
-        for j, (uid, name, n) in enumerate(r.get("leaders", ())[:3]):
-            cx, cy = x0 + chip_w * j, ry + 92
-            paste(im, avatar(photos.get(uid), name, uid, 56), cx, cy)
-            d.rectangle((cx, cy + 59, cx + 56, cy + 64), fill=(RED, SILVER, FAINT)[j])
-            t, f = fit(d, name, chip_w - 78, 27, 20, "bold")
-            put(d, cx + 68, cy + 24, t, f, INK)
-            put(d, cx + 68, cy + 54, num(n), font("monob", 30), DIM)
-    wire(d, bot + 26, first_y + 40)
-    end = footer(d, y + RH * len(rows) + 10)
-    return finish(im, end)
+        csize = 84 if hot else max(40, int(size * 0.5))
+        cf = font("black", csize)
+        cw_ = sh.tw(cnt, cf)
+        t, f = fit(sh.d, r["word"], inner - cw_ - 44, size, 30, "black")
+        wb = y + int(f.size * 0.74)
+        sh.t(PAD, wb, t, f, RED if hot else INK)
+        sh.t(W - PAD, wb, cnt, cf, RED if hot else SILVER, "r")
+        sb = wb + int(f.size * 0.24) + 30
+        strip(sh, PAD + 56, sb, (inner - 56) * frac, r["total"], 24 if hot else 20,
+              RED if hot else SILVER if i <= 3 else DIM)
+        sh.t(PAD, sb, f"{i:02d}", font("monob", 26), RED if hot else DIM)
+        ly = sb + 26
+        leaders = r.get("leaders", ())[:3]
+        chip = inner / 3
+        for j, (uid, name, cnt_n) in enumerate(leaders):
+            cx = PAD + chip * j
+            sh.paste(mosaic(photos.get(uid), name, av, hot=hot and j == 0), cx, ly)
+            tx = cx + av + 16
+            if av >= 56:
+                t, f2 = fit(sh.d, name, chip - av - 36, 30 if av >= 80 else 26, 18, "bold")
+                sh.t(tx, ly + int(av * 0.46), t, f2, INK)
+                sh.t(tx, ly + int(av * 0.9), num(cnt_n), font("monob", 28 if av >= 80 else 25), DIM)
+            else:
+                nums = num(cnt_n)
+                nfont = font("monob", 24)
+                t, f2 = fit(sh.d, name, chip - av - 36 - sh.tw(nums, nfont) - 8, 26, 16, "bold")
+                sh.t(tx, ly + int(av * 0.72), t, f2, INK)
+                sh.t(tx + sh.tw(t, f2) + 10, ly + int(av * 0.72), nums, nfont, DIM)
+        y = ly + (av if leaders else 0) + (50 if i < 3 else 36)
+    end = footer(sh, y)
+    return finish(sh, end)
 
 
 def hours_card(data, period, days, day_names, day_full):
-    """Когда чат живёт: тепловая карта «день недели × час», столбики по часам и по дням недели."""
-    from PIL import ImageDraw
-    im = base(_est(2000))
-    d = ImageDraw.Draw(im)
+    """Когда чат живёт: сутки лучами, матрица «день недели × час», дни недели размером шрифта."""
+    sh = Sheet(3400)
     by_hour, by_day, grid = data["by_hour"], data["by_day"], data["grid"]
     peak_h = by_hour.index(max(by_hour))
     peak_d = by_day.index(max(by_day))
     night = round(data["night"] * 100 / data["total"])
-    bot, y = header(d, "Чат·стата", "Когда чат живёт", period, f"дней в сборе: {days}")
-    y = tiles(d, y, [(f"{peak_h:02d}:00", "самый живой час"), (day_full[peak_d], "самый живой день"),
-                     (f"{night}%", "ночью (00–06)")]) + 46
+    y = header(sh, "Чат·стата", "Когда чат живёт", period, f"дней в сборе: {days}")
 
-    y = section(d, y, "День недели × час", "ярче = больше писали")
-    gx0 = PAD + 70
-    px, py = (W - PAD - gx0) / 24, 46
+    R0, R1 = 136, 370
+    rr = R1 + 40
+    cy = y - 24 + rr + 20
+    burst(sh, W / 2, cy, R0, R1, by_hour, center=f"{peak_h:02d}:00", caption="самый живой час")
+    y = cy + rr + 74
+
+    # две цифры по разным краям: пустое место между ними работает как пауза
+    fb = font("black", 58)
+    dword, dcap = day_full[peak_d], "самый живой день"
+    dt, df = fit(sh.d, dword, 520, 58, 34, "black")
+    sh.t(PAD, y + int(df.size * CAP), dt, df, INK)
+    sh.t(PAD, y + int(df.size * CAP) + 36, dcap.upper(), font("monob", 24), DIM)
+    sh.t(W - PAD, y + int(58 * CAP), f"{night}%", fb, INK, "r")
+    sh.t(W - PAD, y + int(58 * CAP) + 36, "ночью (00–06)".upper(), font("monob", 24), DIM, "r")
+    y += int(58 * CAP) + 36 + 84
+
+    # матрица: знак = количество сообщений в ячейке
+    y = caption(sh, PAD, y, "День недели × час", "ярче = больше писали") + 30
+    gx0 = PAD + 62
+    px, py = (W - PAD - gx0) / 24, 48
     biggest = max(max(r) for r in grid) or 1
     best = max(((grid[w][h], w, h) for w in range(7) for h in range(24)))
+    mf = font("monob", 36)
+    marks = [("·", TRACK), (".", FAINT), (":", DIM), ("+", SILVER), ("8", RED), ("@", RED)]
 
-    def heat(t):
-        if t < 0.5:
-            k = t / 0.5
-            a, b = (118, 22, 28), (255, 42, 46)
-        else:
-            k = (t - 0.5) / 0.5
-            a, b = (255, 42, 46), (255, 236, 214)
-        return tuple(int(u + (v - u) * k) for u, v in zip(a, b))
+    def level(n):
+        if not n:
+            return 0
+        return 1 + min(4, int(((n / biggest) ** 0.6) * 5))
 
-    for k, (label, a, b) in enumerate(DAY_PARTS):                 # подписи времён суток над таблицей
-        put(d, gx0 + a * px + 4, y + 20, label.upper(), font("monob", 24), DIM)
-        if k:
-            d.line([(gx0 + a * px, y + 30), (gx0 + a * px, y + 38 + 7 * py)], fill=LINE, width=2)
-    ty = y + 40
     for w in range(7):
-        cy = ty + w * py
-        put(d, PAD, cy + py / 2 + 10, day_names[w], font("monob", 32), RED if w == peak_d else SILVER)
+        cy_ = y + w * py
+        sh.t(PAD, cy_ + 34, day_names[w], font("monob", 32), RED if w == peak_d else SILVER)
         for h in range(24):
-            n = grid[w][h]
-            col = heat((n / biggest) ** 0.5) if n else (30, 30, 34)
-            d.rectangle((gx0 + h * px + 2, cy + 2, gx0 + (h + 1) * px - 2, cy + py - 2), fill=col)
-    _, bw, bh = best
-    bx, by = gx0 + bh * px, ty + bw * py
-    d.rectangle((bx, by, bx + px, by + py), outline=INK, width=4)
+            n_ = grid[w][h]
+            ch, col = marks[level(n_)]
+            x_ = gx0 + (h + 0.5) * px
+            if (n_, w, h) == best:
+                sh.d.rectangle((gx0 + h * px + 2, cy_ + 2, gx0 + (h + 1) * px - 2, cy_ + py - 4), fill=RED)
+                sh.d.text((x_, cy_ + 36), "@", font=mf, fill=BLACK, anchor="ms")
+            else:
+                sh.d.text((x_, cy_ + 36), ch, font=mf, fill=col, anchor="ms")
+    ty = y + 7 * py
     for h in range(0, 24, 3):
-        put(d, gx0 + h * px + px / 2, ty + 7 * py + 32, f"{h:02d}", font("monob", 26),
-            RED if h == peak_h else DIM, "m")
-    # шкала: от пустой ячейки к самой яркой
-    lw = 330
-    lx = W - PAD - lw
-    ly = ty + 7 * py + 56
-    for k in range(lw):
-        d.line([(lx + k, ly), (lx + k, ly + 14)], fill=heat(k / (lw - 1)))
-    put(d, lx, ly + 42, "меньше", font("monob", 24), DIM)
-    put(d, W - PAD, ly + 42, "больше", font("monob", 24), DIM, "r")
-    put(d, gx0, ly + 14, f"макс. в ячейке: {num(biggest)}", font("monob", 24), DIM)
-    wire(d, bot + 26, by + py / 2)
+        sh.t(gx0 + (h + 0.5) * px, ty + 34, f"{h:02d}", font("monob", 26), RED if h == peak_h else DIM, "m")
+    # легенда: те же знаки, по порядку
+    ly = ty + 92
+    lf = font("monob", 30)
+    sh.t(PAD, ly, "меньше", font("mono", 24), DIM)
+    lx = PAD + 112
+    for ch, col in marks[1:]:
+        sh.d.text((lx, ly), ch, font=lf, fill=col, anchor="ls")
+        lx += 40
+    sh.t(lx + 8, ly, "больше", font("mono", 24), DIM)
+    sh.t(W - PAD, ly, f"макс. в ячейке: {num(biggest)}", font("mono", 24), DIM, "r")
     y = ly + 96
 
-    y = section(d, y, "Сообщения по часам", f"пик {peak_h:02d}:00")
-    y = columns(d, PAD, y + 36, W - 2 * PAD, 180, by_hour, [f"{h:02d}" for h in range(24)], 3,
-                day_parts=True) + 36
-
-    y = section(d, y, "Сообщения по дням недели", day_full[peak_d])
-    y = columns(d, PAD, y + 40, W - 2 * PAD, 200, by_day, day_names, 1, all_values=True,
-                label_size=30, val_size=34) + 40
-    end = footer(d, y)
-    return finish(im, end)
+    # дни недели: размер букв = число сообщений
+    y = caption(sh, PAD, y, "Сообщения по дням недели") + 34
+    top = max(by_day) or 1
+    pitch = (W - 2 * PAD) / 7
+    base_ = y + 124
+    for d_, v in enumerate(by_day):
+        size = int(44 + 76 * (v / top) ** 1.2)
+        hot = d_ == peak_d
+        cx = PAD + (d_ + 0.5) * pitch
+        sh.t(cx, base_, day_names[d_], font("black", size), RED if hot else INK, "m")
+        sh.t(cx, base_ + 40, num(v), font("monob", 28), RED if hot else DIM, "m")
+    y = base_ + 40 + 64
+    end = footer(sh, y)
+    return finish(sh, end)
 
 
 def me_card(data, photo, uid, day_labels):
     """Личная карточка участника."""
-    from PIL import ImageDraw
+    sh = Sheet(4200)
     words, own = data["words"], data.get("own") or []
-    im = base(_est(2300))
-    d = ImageDraw.Draw(im)
-    put(d, PAD, 44, "ЧАТ·СТАТА / ДОСЬЕ", font("monob", 26), RED)
-    put(d, W - PAD, 44, time.strftime("%H:%M"), font("monob", 26), DIM, "r")
-    bot = band(d, data["name"], 84)
-    y = bot + 54
+    n = num
+    sh.t(PAD, 50, "ЧАТ·СТАТА / ДОСЬЕ", font("monob", 24), DIM)
+    sh.t(W - PAD, 50, time.strftime("%H:%M"), font("monob", 24), DIM, "r")
 
-    AV = 226
-    paste(im, avatar(photo, data["name"], uid, AV, hot=True), PAD, y)
-    brackets(d, PAD, y, AV)
-    x0 = PAD + AV + 40
-    place = f"{data['rank30']} место из {data['of30']} за месяц" if data["rank30"] else "за месяц не писал(а)"
-    t, f = fit(d, place, W - PAD - x0, 38, 22, "bold")
-    put(d, x0, y + 38, t, f, INK)
+    # портрет слева уходит за край, справа имя и место
+    PWd, PHt = 560, 700
+    top0 = 80
+    portrait = matrix(photo, data["name"], PWd, PHt, 16, hot=True, fade=(0, 0.04, 0.3, 0.14),
+                      seed=uid if isinstance(uid, int) else 1)
+    sh.paste(portrait, -70, top0)
+    x1 = 470
+    lines, nf, ns = wrap(sh.d, data["name"], W - PAD - x1, 76, 44, "black", 3, upper=True)
+    ny = top0 + 20 + int(ns * CAP)
+    for ln in lines:
+        sh.t(x1, ny, ln, nf, INK)
+        ny += int(ns * 1.22)
+    ny += 4
+    if data["rank30"]:
+        rf = font("black", 270)
+        rt = str(data["rank30"])
+        rf = font("black", 270 if sh.tw(rt, rf) < 300 else 170)
+        by = ny + int(rf.size * CAP) + 40
+        bb = sh.t(x1, by, rt, rf, RED)
+        cap1 = f"место из {data['of30']}"
+        cap2 = "за месяц"
+        sh.t(bb[2] + 26, by - 66, cap1, font("bold", 36), INK)
+        sh.t(bb[2] + 26, by - 22, cap2, font("bold", 36), INK)
+        ny = by + 36
+    else:
+        sh.t(x1, ny + 70, "за месяц не писал(а)", font("bold", 36), INK)
+        ny += 110
     sub = f"{data['share']}% сообщений чата" if data["d30"] else ""
     if data["kind"]:
         sub = (sub + " · " if sub else "") + data["kind"]
     if sub:
-        t, f = fit(d, sub, W - PAD - x0, 28, 16, "monob")
-        put(d, x0, y + 80, t, f, RED)
-    n = num
-    # тройка «сутки, неделя, месяц» встроена в блок с аватаркой
+        t, f = fit(sh.d, sub, W - PAD - x1, 28, 16, "monob")
+        sh.t(x1, ny, t, f, SILVER)
+    y = top0 + PHt + 36
+
+    # сутки, неделя, месяц: три числа разного веса, без коробок
     trio = [(n(data["d1"]), "за сутки"), (n(data["d7"]), "за неделю"), (n(data["d30"]), "за месяц")]
-    tw = (W - PAD - x0) / 3
-    ty = y + AV - 112
-    d.rectangle((x0, ty, W - PAD, ty + 112), outline=LINE, width=2)
-    for i, (val, lab) in enumerate(trio):
-        a0 = x0 + tw * i
-        if i == 0:
-            d.rectangle((a0, ty, a0 + tw, ty + 112), fill=RED)
-        else:
-            d.line([(a0, ty), (a0, ty + 112)], fill=LINE, width=2)
-        t, f = fit(d, val, tw - 34, 54, 24, "black")
-        put(d, a0 + 18, ty + 62, t, f, BLACK if i == 0 else INK)
-        t, f = fit(d, lab, tw - 34, 24, 16, "monob", upper=True)
-        put(d, a0 + 18, ty + 98, t, f, (52, 8, 10) if i == 0 else DIM)
-    wire(d, bot + 26, y + 100)
-    y += AV + 44
+    y = facts(sh, PAD, y, trio, big=84, gap=70) + 36
 
     rank_all = f"{data['rank_all']} из {data['of_all']}" if data["rank_all"] else "нет"
     wk = f"{data['week_rank']} из {data['week_of']}" if data["week_rank"] else "не писал(а)"
     wk_label = "место за неделю" + (f", было {data['week_prev']}" if data["week_prev"] else "")
-    y = tiles(d, y, [(n(data["total"]), "всего"), (rank_all, "место за всё время"),
-                     (n(data["streak"]), "дней подряд")], 104, red_first=False) + 14
-    y = tiles(d, y, [(data["trend"], "к прошлой неделе"), (data["wpm"], "слов на сообщение"),
-                     (wk, wk_label)], 104, red_first=False) + 46
+    left = [(n(data["total"]), "всего"), (n(data["streak"]), "дней подряд"), (data["wpm"], "слов на сообщение")]
+    right = [(rank_all, "место за всё время"), (data["trend"], "к прошлой неделе"), (wk, wk_label)]
+    cap = font("monob", 24)
+    for k in range(3):
+        for col, (val, lab), x_, off in ((0, left[k], PAD, 0), (1, right[k], 560, 44)):
+            vf = font("black", 54)
+            vt, vf = fit(sh.d, str(val), 460, 54, 30, "black")
+            ry = y + k * 100 + off
+            sh.t(x_, ry + int(54 * CAP), vt, vf, INK)
+            lt, lf = fit(sh.d, lab.upper(), W - PAD - (x_ + sh.tw(vt, vf) + 20), 24, 16, "monob")
+            if x_ + sh.tw(vt, vf) + 20 + sh.tw(lt, lf) <= (520 if col == 0 else W - PAD):
+                sh.t(x_ + sh.tw(vt, vf) + 20, ry + int(54 * CAP), lt, lf, DIM)
+            else:
+                sh.t(x_, ry + int(54 * CAP) + 32, lab.upper(), cap, DIM)
+    y += 3 * 100 + 44 + 70
 
-    y = section(d, y, "Сообщения по дням", "последние 28 дней")
-    y = columns(d, PAD, y + 36, W - 2 * PAD, 170, data["daily"], day_labels, 3, label_size=24, from_end=True) + 36
+    # сообщения по дням: цифровые столбцы
+    y = caption(sh, PAD, y, "Сообщения по дням", "последние 28 дней") + 34
+    y = digit_bars(sh, PAD, y, W - 2 * PAD, 230, data["daily"], day_labels, 3, from_end=True, fs=30) + 60
 
+    # когда пишет: циферблат слева, любимые слова справа
     peak_h = data["hours"].index(max(data["hours"])) if data["d30"] else 0
-    y = section(d, y, "Когда пишет", f"пик в {peak_h:02d}:00")
-    y = columns(d, PAD, y + 36, W - 2 * PAD, 170, data["hours"], [f"{h:02d}" for h in range(24)], 3,
-                day_parts=True) + 36
+    y = caption(sh, PAD, y, "Когда пишет", f"пик в {peak_h:02d}:00") + 30
+    r0, r1 = 84, 246
+    rr = r1 + 40
+    cx, cy = PAD + rr + 40, y + rr + 18
+    burst(sh, cx, cy, r0, r1, data["hours"], hour_font=22, parts=False, center=f"{peak_h:02d}")
+    wx0 = cx + rr + 76
+    wy = y + 8
+    if words:
+        sh.t(wx0, wy + 20, "Любимые слова", font("bold", 30), INK)
+        wy += 62
+        peak = words[0][1] or 1
+        for i, (w_, c_) in enumerate(words):
+            s = int(28 + 24 * (c_ / peak) ** 1.2)
+            cnt = n(c_)
+            cf = font("monob", 26)
+            t, f = fit(sh.d, w_, W - PAD - wx0 - sh.tw(cnt, cf) - 16, s, 20, "black" if i == 0 else "bold")
+            sh.t(wx0, wy + int(f.size * 0.74), t, f, RED if i == 0 else INK)
+            sh.t(W - PAD, wy + int(f.size * 0.74), cnt, cf, RED if i == 0 else DIM, "r")
+            wy += int(f.size * 0.74) + 24
+    y = max(cy + rr + 40, wy + 20)
 
-    if words or own:
-        half = own and words
-        cw = (W - 2 * PAD - 44) / 2 if half else W - 2 * PAD
-        top = y
-        lx0, lx1 = PAD, PAD + cw
-        ends = []
-        if words:
-            yy = section(d, top, "Любимые слова", x0=lx0, x1=lx1)
-            peak = words[0][1] or 1
-            for i, (w, c) in enumerate(words):
-                ry = yy + i * 70
-                vt = n(c)
-                put(d, lx1, ry + 30, vt, font("monob", 28), DIM, "r")
-                t, f = fit(d, w, cw - d.textlength(vt, font=font("monob", 28)) - 24, 32, 18, "bold")
-                put(d, lx0, ry + 30, t, f, INK)
-                bar(d, lx0, lx1, ry + 42, 8, c / peak, i == 0)
-            ends.append(yy + 70 * len(words))
-        if own:
-            ox0 = PAD + cw + 44 if half else PAD
-            ox1 = W - PAD
-            yy = section(d, top, "Фирменные слова", x0=ox0, x1=ox1)
-            for i, (w, c, pct) in enumerate(own):
-                ry = yy + i * 70
-                vt = f"{n(c)} · {pct}% от чата"
-                vf = font("monob", 24)
-                put(d, ox1, ry + 30, vt, vf, DIM, "r")
-                t, f = fit(d, w, (ox1 - ox0) - d.textlength(vt, font=vf) - 24, 32, 18, "bold")
-                put(d, ox0, ry + 30, t, f, INK)
-                bar(d, ox0, ox1, ry + 42, 8, pct / 100, i == 0)
-            ends.append(yy + 70 * len(own))
-        y = max(ends) + 8
-    end = footer(d, y)
-    return finish(im, end)
+    if own:
+        y = caption(sh, PAD, y, "Фирменные слова") + 24
+        peak = max(p for _, _, p in own) or 1
+        for i, (w_, c_, pct) in enumerate(own):
+            s = int(40 + 26 * (pct / peak) ** 1.2)
+            vt = f"{n(c_)} · {pct}% от чата"
+            vf = font("monob", 26)
+            t, f = fit(sh.d, w_, W - 2 * PAD - sh.tw(vt, vf) - 28, s, 24, "black" if i == 0 else "bold")
+            by = y + int(f.size * 0.74)
+            sh.t(PAD, by, t, f, RED if i == 0 else INK)
+            sh.t(W - PAD, by, vt, vf, DIM, "r")
+            strip(sh, PAD, by + 34, (W - 2 * PAD) * pct / 100, c_, 20, RED if i == 0 else DIM)
+            y = by + 34 + 36
+    end = footer(sh, y + 10)
+    return finish(sh, end)
