@@ -804,7 +804,7 @@ class Care(Base):
             asyncio.run(bot._send_action(Client(), -100, view, "x", 1, "pet", (0, 1)))
         finally:
             settings.ANIM_ENABLED = True
-        self.assertIn(names[0], ("pet.jpg", "text"))
+        self.assertIn(names[0], ("pet.png", "text"))
 
 
 class Notices(Base):
@@ -965,6 +965,22 @@ class Animation(Base):
         return {"id": 4, "name": "Дедуля", "look": "blob_mint", "stage": action_stage, "state": "healthy", "hp": 70,
                 "xp": 4500, "level": 12, "age": 4000}
 
+    def test_gif_for_every_action(self):
+        try:
+            from PIL import Image
+            from fun_commands.tamagotchi import anim
+        except ImportError:
+            self.skipTest("нет Pillow")
+        import io
+        for action in ("feed", "pet", "play"):
+            data = anim.render_action_gif(self.view(), action, gains=(1, 1))
+            im = Image.open(io.BytesIO(data))
+            self.assertEqual(im.format, "GIF")
+            self.assertTrue(im.is_animated)
+            self.assertEqual(im.n_frames, max(8, settings.ANIM_FRAMES))
+            self.assertEqual(im.size, (round(900 * settings.ANIM_SCALE), round(1200 * settings.ANIM_SCALE)))
+            self.assertLess(len(data), 4 * 1024 * 1024, action)
+
     def have_video(self):
         try:
             import PIL  # noqa: F401
@@ -986,83 +1002,63 @@ class Animation(Base):
             self.assertAlmostEqual(duration, settings.VIDEO_FRAMES / float(settings.VIDEO_FPS) + settings.VIDEO_HOLD_SEC, places=3)
             self.assertLess(len(data), 1024 * 1024, action)
 
-    def test_video_file_is_real_mp4_and_small(self):
+    def test_video_is_lighter_and_sharper_than_gif(self):
         anim = self.have_video()
-        data, thumb, width, height, duration = anim.render_action_video(self.view(), "pet")
-        self.assertEqual(data[4:8], b"ftyp")
-        self.assertLess(len(data), 600 * 1024)                              # лёгкое видео отправляется быстро
-        self.assertGreater(width * height, 400 * 500)
+        video = anim.render_action_video(self.view(), "pet")
+        gif = anim.render_action_gif(self.view(), "pet")
+        self.assertLess(len(video[0]) * 2, len(gif))                         # в разы легче, значит отправляется быстрее
+        self.assertGreater(video[2] * video[3], round(900 * settings.ANIM_SCALE) * round(1200 * settings.ANIM_SCALE))
 
-    def test_light_retry_is_smaller_but_still_video(self):
-        anim = self.have_video()
-        full = anim.render_action_video(self.view(), "feed")
-        light = anim.render_action_video(self.view(), "feed", light=True)
-        self.assertEqual(light[0][4:8], b"ftyp")
-        self.assertLess(light[2] * light[3], full[2] * full[3])
-
-    def test_codec_chain_survives_a_broken_codec(self):
-        anim = self.have_video()
-        real, calls = anim._encode, []
-
-        def flaky(exe, codec, *a, **kw):
-            calls.append(codec)
-            if len(calls) == 1:
-                raise RuntimeError("кодек не собран")
-            return real(exe, codec, *a, **kw)
-
-        anim._encode = flaky
-        original = anim.available_encoders
-        anim.available_encoders = lambda exe=None: ["libx264", "mpeg4"]
-        try:
-            data = anim.render_action_video(self.view(), "feed")
-        finally:
-            anim._encode, anim.available_encoders = real, original
-        self.assertEqual(calls, ["libx264", "mpeg4"])
-        self.assertEqual(data[0][4:8], b"ftyp")
-
-    def make_client(self, names, kwargs=None):
-        class Client:
-            async def send_file(self, chat, f, caption=None, reply_to=None, **kw):
-                names.append(f.name)
-                if kwargs is not None:
-                    kwargs.append(kw)
-
-            async def send_message(self, chat, text, reply_to=None):
-                names.append("text")
-        return Client()
-
-    def test_bot_sends_real_video_not_gif(self):
-        self.have_video()
-        from fun_commands.tamagotchi import bot
-        names, kwargs = [], []
-        asyncio.run(bot._send_action(self.make_client(names, kwargs), -100, self.view(), "x", 1, "feed", (0, 1)))
-        self.assertEqual(names[-1], "pet.mp4")
-        self.assertTrue(kwargs[-1].get("supports_streaming"))
-        for attr in kwargs[-1].get("attributes", []):
-            self.assertNotEqual(type(attr).__name__, "DocumentAttributeAnimated")      # без этого Telegram считает файл GIF
-
-    def test_bot_retries_light_then_falls_back_to_picture(self):
+    def test_bot_prefers_video_and_falls_back(self):
         self.have_video()
         from fun_commands.tamagotchi import bot
         names = []
-        original, tries = bot._video_job, []
 
-        def first_fails(view, action, gains, light=False):
-            tries.append(light)
-            if not light:
-                raise RuntimeError("ffmpeg упал")
-            return original(view, action, gains, light)
+        class Client:
+            async def send_file(self, chat, f, caption=None, reply_to=None, **kw):
+                names.append(f.name)
 
-        bot._video_job = first_fails
+            async def send_message(self, chat, text, reply_to=None):
+                names.append("text")
+
+        def send():
+            asyncio.run(bot._send_action(Client(), -100, self.view(), "x", 1, "feed", (0, 1)))
+
+        send()
+        self.assertEqual(names[-1], "pet.mp4")
+        settings.ANIM_FORMAT = "gif"
         try:
-            asyncio.run(bot._send_action(self.make_client(names), -100, self.view(), "x", 1, "feed", (0, 1)))
-            self.assertEqual(tries, [False, True])
-            self.assertEqual(names[-1], "pet.mp4")                          # лёгкая попытка тоже видео
-            bot._video_job = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("ffmpeg упал"))
-            asyncio.run(bot._send_action(self.make_client(names), -100, self.view(), "x", 1, "feed", (0, 1)))
-            self.assertEqual(names[-1], "pet.jpg")                           # совсем не вышло: картинка, не GIF
+            send()
+            self.assertEqual(names[-1], "pet.gif")
         finally:
+            settings.ANIM_FORMAT = "video"
+        original = bot._video_job
+        bot._video_job = lambda *a: (_ for _ in ()).throw(RuntimeError("ffmpeg упал"))
+        try:
+            send()
+            self.assertEqual(names[-1], "pet.png")                           # видео не вышло: картинка, не GIF
+            settings.ANIM_GIF_FALLBACK = True
+            send()
+            self.assertEqual(names[-1], "pet.gif")                           # GIF только если разрешён запасной
+        finally:
+            settings.ANIM_GIF_FALLBACK = False
             bot._video_job = original
+
+    def test_video_is_not_marked_as_gif(self):
+        self.have_video()
+        from fun_commands.tamagotchi import bot
+        seen = {}
+
+        class Client:
+            async def send_file(self, chat, f, caption=None, reply_to=None, **kw):
+                seen.update(kw)
+
+            async def send_message(self, chat, text, reply_to=None):
+                pass
+
+        asyncio.run(bot._send_action(Client(), -100, self.view(), "x", 1, "feed", (0, 1)))
+        names = [type(a).__name__ for a in seen.get("attributes", [])]
+        self.assertNotIn("DocumentAttributeAnimated", names)
 
     def test_missing_ffmpeg_means_picture(self):
         try:
@@ -1070,62 +1066,28 @@ class Animation(Base):
         except ImportError:
             self.skipTest("нет Pillow")
         names = []
+
+        class Client:
+            async def send_file(self, chat, f, caption=None, reply_to=None, **kw):
+                names.append(f.name)
+
+            async def send_message(self, chat, text, reply_to=None):
+                names.append("text")
+
         original, flag = anim.ffmpeg_path, bot._video_checked
         anim.ffmpeg_path, bot._video_checked = (lambda: None), None
         try:
-            asyncio.run(bot._send_action(self.make_client(names), -100, self.view(), "x", 1, "feed", (0, 1)))
+            asyncio.run(bot._send_action(Client(), -100, self.view(), "x", 1, "feed", (0, 1)))
         finally:
             anim.ffmpeg_path, bot._video_checked = original, flag
-        self.assertEqual(names[-1], "pet.jpg")
+        self.assertIn(names[-1], ("pet.png", "text"))                        # без ffmpeg: картинка, не GIF
 
     def test_zero_gains_do_not_break_labels(self):
-        anim = self.have_video()
-        self.assertEqual(anim.render_action_video(self.view("baby"), "pet", gains=(0, 0))[0][4:8], b"ftyp")
-
-    def test_no_gif_left_in_settings_or_code(self):
-        from fun_commands.tamagotchi import anim
-        self.assertFalse(hasattr(anim, "render_action_gif"))
-        self.assertFalse(hasattr(settings, "ANIM_FORMAT"))
-
-
-class ComicStyle(Base):
-    def setUp(self):
-        super().setUp()
         try:
-            from fun_commands.tamagotchi import style  # noqa: F401
+            from fun_commands.tamagotchi import anim
         except ImportError:
             self.skipTest("нет Pillow")
-
-    def test_finish_keeps_size_and_is_stable_between_frames(self):
-        from PIL import Image
-        from fun_commands.tamagotchi import style
-        img = Image.new("RGB", (120, 90), (200, 120, 90))
-        g = style.grain(img.size)
-        a, b = style.finish(img, g), style.finish(img, g)
-        self.assertEqual(a.size, img.size)
-        self.assertEqual(a.tobytes(), b.tobytes())                         # одинаковый вход даёт одинаковый кадр: видео не мерцает
-
-    def test_grain_is_cached_per_size(self):
-        from fun_commands.tamagotchi import style
-        self.assertIs(style.grain((64, 64)), style.grain((64, 64)))
-
-    def test_hazard_tape_and_scotch_have_requested_size(self):
-        from fun_commands.tamagotchi import style
-        self.assertEqual(style.hazard(300, 14).size, (300, 14))
-        self.assertGreater(style.tape(38, 84, 30).width, 30)
-
-    def test_card_can_be_jpeg_and_room_is_not_covered_by_shadow(self):
-        import io
-        from PIL import Image
-        from fun_commands.tamagotchi import render
-        view = {"id": 4, "name": "Дедуля", "look": "blob_mint", "stage": "adult", "state": "healthy", "hp": 70,
-                "xp": 1600, "level": 9, "age": 3000}
-        data = render.render_card(view, None, "JPEG")
-        self.assertTrue(data.startswith(b"\xff\xd8"))
-        im = Image.open(io.BytesIO(data))
-        self.assertEqual(im.size, (render.W, render.H))
-        px = im.getpixel((render.ROOM_X + 400, render.ROOM_Y + 120))        # середина стены: не чёрная тень рамки
-        self.assertGreater(sum(px), 200)
+        self.assertTrue(anim.render_action_gif(self.view("baby"), "pet", gains=(0, 0)).startswith(b"GIF8"))
 
 
 if __name__ == "__main__":

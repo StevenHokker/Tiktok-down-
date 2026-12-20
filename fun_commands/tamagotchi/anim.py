@@ -447,6 +447,50 @@ def _frames(view, action, gains, seed, scale, n):
         yield frame
 
 
+
+# ───────────── GIF ─────────────
+
+def render_action_gif(view, action, gains=(0, 1), seed=None):
+    """Рендерит GIF из тех же кадров, что используются для MP4."""
+    from PIL import Image
+
+    if action not in SCENES:
+        raise ValueError("Неизвестное действие: %s" % action)
+
+    scale = float(settings.ANIM_SCALE)
+    n = max(8, int(settings.ANIM_FRAMES))
+    gen = _frames(view, action, gains, seed, scale, n)
+    next(gen)  # размеры кадров
+
+    frames = list(gen)
+    if len(frames) != n:
+        raise RuntimeError("Неверное количество кадров GIF")
+
+    palette = frames[0].convert(
+        "P", palette=Image.ADAPTIVE, colors=128
+    )
+    converted = [palette]
+    converted.extend(
+        frame.quantize(palette=palette, dither=Image.Dither.NONE)
+        for frame in frames[1:]
+    )
+
+    durations = [int(settings.ANIM_FRAME_MS)] * n
+    durations[-1] = int(settings.ANIM_END_HOLD_MS)
+
+    out = io.BytesIO()
+    converted[0].save(
+        out,
+        format="GIF",
+        save_all=True,
+        append_images=converted[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+        disposal=2,
+    )
+    return out.getvalue()
+
 # ───────────── видео ─────────────
 
 LIGHT_SCALE = 0.75           # во сколько раз уменьшаем кадр при повторной (лёгкой) попытке
@@ -515,6 +559,9 @@ def _encode(exe, codec, view, action, gains, seed, scale, preset=None):
         proc.kill()
         raise
     finally:
+        for stream in (proc.stdin, proc.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
         try:
             os.remove(out_path)
         except OSError:
