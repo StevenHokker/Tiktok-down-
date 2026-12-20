@@ -44,12 +44,13 @@ def build_svg_layers(spec):
     hero_fr = Frame(*HERO[:2], HERO[2], HERO[3])
     backdrop.draw_glow_props(glow, r_glow, cat, night, spec["acc"])
     draw_hero(cat, night, fg, glow, hero_fr, r_glow)
-    landscape.draw_emitters(glow, plan)
+    halos = landscape.draw_emitters(glow, plan)
     sun_marker_glow(glow, spec)
 
     # передний план: средний и передний холмы, дома, деревья, мелочи, интерфейс
     landscape.draw_midground(fg, plan, r_fg)
     extras = draw_ui(fg, spec, r_fg)
+    extras["halos"] = halos
     return {"far": far.svg(), "glow": glow.svg(), "fg": fg.svg(), "extras": extras}
 
 
@@ -65,6 +66,19 @@ def render_svg_layer(svg, width=W_, height=H_):
 
 # ───────────── 2. растровые эффекты ─────────────
 
+_GRAIN = {}
+
+
+def _grain_image(size, seed=7):
+    """Зерно бумаги (L), посчитанное один раз: у всех открыток одно и то же зерно, лишние секунды не нужны."""
+    from PIL import Image
+    key = (size, seed)
+    if key not in _GRAIN:
+        _GRAIN.clear()
+        _GRAIN[key] = Image.fromarray(generate_paper_grain_numpy(size[0], size[1], seed=seed), "L")
+    return _GRAIN[key]
+
+
 def _vertical_band(size, y0, y1, peak):
     """Вертикальная маска: плавно 0 → peak → 0 между y0 и y1 (линейный градиент Pillow, зеркало и сглаживание)."""
     from PIL import Image, ImageOps
@@ -77,51 +91,92 @@ def _vertical_band(size, y0, y1, peak):
     return mask.point(lambda v: int(peak * (v / 255.0) ** 1.5))
 
 
-def _haze(size, color, y0, y1, peak, noise_seed):
-    """Дымка у земли: цветная заливка с градиентной маской прозрачности, чуть «рваная» от шума."""
+def _haze(width, y0, y1, color, peak, noise_seed):
+    """Дымка у земли — только полоса y0..y1 (не весь холст): цветная заливка, градиентная маска и лёгкий шум."""
     from PIL import Image, ImageChops
-    mask = _vertical_band(size, y0, y1, peak)
-    noise = generate_noise_numpy(size[0], size[1], cells=3, octaves=2, seed=noise_seed)
-    nimg = Image.fromarray((140 + 115 * noise).astype("uint8"), "L")
-    mask = ImageChops.multiply(mask, nimg)
-    layer = Image.new("RGBA", size, tuple(color) + (0,))
+    h = y1 - y0
+    mask = _vertical_band((width, h), 0, h, peak)
+    noise = generate_noise_numpy(width, h, cells=3, octaves=2, seed=noise_seed, scale=8)
+    mask = ImageChops.multiply(mask, Image.fromarray((140 + 115 * noise).astype("uint8"), "L"))
+    layer = Image.new("RGBA", (width, h), tuple(color) + (0,))
     layer.putalpha(mask)
     return layer
 
 
-def _bloom(glow, radius=18, strength=0.85):
-    """Слой свечения → RGB на чёрном, размытый: готов для режима screen."""
-    from PIL import Image, ImageFilter
-    black = Image.new("RGB", glow.size, (0, 0, 0))
+def _bloom(glow, fg_alpha, halos=()):
+    """Свечение: слой источников на чёрном, размытие в половинном (радиус 18) и четвертном (радиус 50) разрешении,
+    screen двух ореолов, ореол не накладывается на сами видимые источники (их контуры остаются резкими).
+
+    «Видимый» — это непрозрачный пиксель источника, который не закрыт передним планом. Источник, спрятанный за
+    домом или деревом, светит поверх них как обычно (иначе на кроне появляются тёмные пятна-«окна»)."""
+    from PIL import Image, ImageChops, ImageFilter
+    size = glow.size
+    black = Image.new("RGB", size, (0, 0, 0))
     black.paste(glow.convert("RGB"), mask=glow.getchannel("A"))
-    blurred = black.filter(ImageFilter.GaussianBlur(radius))
-    return Image.blend(Image.new("RGB", glow.size, (0, 0, 0)), blurred, strength)
+    half = black.reduce(2)
+    if halos:                                    # мягкие ореолы окон, фонарей и светлячков рисуем сразу в половинном размере
+        from PIL import ImageDraw
+        hl = Image.new("RGB", half.size, (0, 0, 0))
+        dr = ImageDraw.Draw(hl)
+        for x, y, rx, ry, colr, k in halos:
+            dr.ellipse([(x - rx) / 2, (y - ry) / 2, (x + rx) / 2, (y + ry) / 2], fill=tuple(int(v * k) for v in colr))
+        half = ImageChops.add(half, hl)
+    quarter = half.reduce(2)
+    tight = half.filter(ImageFilter.GaussianBlur(9)).point(lambda v: int(v * 0.8))
+    wide = quarter.filter(ImageFilter.GaussianBlur(12.5)).point(lambda v: int(v * 0.4)).resize(half.size, Image.BILINEAR)
+    halo = ImageChops.screen(tight, wide)
+    solid = glow.getchannel("A").reduce(2).point(lambda v: 255 if v > 200 else 0)
+    free = fg_alpha.reduce(2).point(lambda v: 255 if v < 128 else 0)
+    visible = ImageChops.multiply(solid, free)
+    halo = ImageChops.multiply(halo, Image.eval(visible, lambda v: 255 - v).convert("RGB"))
+    return halo.resize(size, Image.BILINEAR)
+
+
+def _misregister_band(c, dx=1, dy=0):
+    """Сдвиг одного канала (L) на dx, dy пикселей; освободившийся край остаётся как был."""
+    shifted = c.copy()
+    shifted.paste(c.crop((0, 0, c.width - dx, c.height - dy)), (dx, dy))
+    return shifted
 
 
 def _misregister(img, dx=1, dy=0, channel=0):
     """Комиксный сдвиг краски: один канал смещён на пиксель, как при неточной печати."""
     from PIL import Image
     chans = list(img.split())
-    c = chans[channel]
-    shifted = c.copy()
-    shifted.paste(c.crop((0, 0, c.width - dx, c.height - dy)), (dx, dy))
-    chans[channel] = shifted
+    chans[channel] = _misregister_band(chans[channel], dx, dy)
     return Image.merge("RGB", chans)
+
+
+def _grade(img, contrast=1.08, saturation=1.12):
+    """Контраст и насыщенность одной цветовой матрицей — то же самое, что ImageEnhance.Contrast, затем .Color,
+    но за один проход (контраст считается относительно средней яркости кадра, как у ImageEnhance)."""
+    from PIL import ImageStat
+    mean = ImageStat.Stat(img.reduce(8).convert("L")).mean[0]
+    wr, wg, wb = 0.299, 0.587, 0.114
+    k, c = saturation, contrast
+    rows = []
+    for i in range(3):
+        row = [(1 - k) * w for w in (wr, wg, wb)]
+        row[i] += k
+        rows.append([c * v for v in row])
+    off = (1 - c) * mean
+    return img.convert("RGB", tuple(v for i in range(3) for v in rows[i] + [off]))
 
 
 def apply_pillow_effects(sky, far, glow, fg, spec, extras=None):
     """Собирает сцену и накладывает эффекты: DoF, дымка, bloom (screen), сдвиг краски, зерно, цветокоррекция."""
-    from PIL import Image, ImageChops, ImageEnhance, ImageFilter
+    from PIL import Image, ImageChops, ImageFilter
     size = sky.size
     scene = sky.convert("RGBA")
 
-    scene.alpha_composite(far.filter(ImageFilter.GaussianBlur(radius=2.5)))        # глубина резкости
+    far_b = far.convert("RGBa").filter(ImageFilter.GaussianBlur(radius=2.5)).convert("RGBA")   # глубина резкости
+    scene.alpha_composite(far_b)
 
     night, cat = spec["night"], spec["cat"]
     tint = lerp(spec["bot"], (120, 110, 190) if night else (255, 255, 255), 0.5)
-    scene.alpha_composite(_haze(size, tint, 860, 1060, 170 if cat == "fog" else 105, spec["seed"] + 11))
+    scene.alpha_composite(_haze(size[0], 860, 1060, tint, 170 if cat == "fog" else 105, spec["seed"] + 11), (0, 860))
     if cat == "fog":
-        scene.alpha_composite(_haze(size, tint, 760, 1120, 150, spec["seed"] + 12))
+        scene.alpha_composite(_haze(size[0], 760, 1120, tint, 150, spec["seed"] + 12), (0, 760))
 
     scene.alpha_composite(glow)                                                       # резкие источники света
     if extras and extras.get("flag"):
@@ -131,29 +186,40 @@ def apply_pillow_effects(sky, far, glow, fg, spec, extras=None):
         fg.alpha_composite(fl, (max(0, x), max(0, y)))
     scene.alpha_composite(fg)
 
-    rgb = scene.convert("RGB")
-    # ореол светит вокруг источника, но не поверх его плотных пикселей: контуры солнца и очки остаются резкими
-    solid = glow.getchannel("A").point(lambda v: 0 if v > 200 else 255).convert("RGB")
-    for radius, strength in ((18, 0.8), (50, 0.4)):                                  # bloom: тугой и широкий ореол
-        rgb = ImageChops.screen(rgb, ImageChops.multiply(_bloom(glow, radius, strength), solid))
+    rgb = ImageChops.screen(scene.convert("RGB"), _bloom(glow, fg.getchannel("A"), (extras or {}).get("halos", ())))
 
-    rgb = _misregister(rgb, 1, 0, 0)
-    grain = Image.fromarray(generate_paper_grain_numpy(size[0], size[1], seed=spec["seed"] % 1000 + 7), "L").convert("RGB")
-    rgb = ImageChops.multiply(rgb, grain)
-    rgb = ImageEnhance.Contrast(rgb).enhance(1.08)
-    return ImageEnhance.Color(rgb).enhance(1.12)
+    grain = _grain_image(size)                                                        # сдвиг краски + зерно по каналам
+    r, g, b = rgb.split()
+    r = _misregister_band(r, 1, 0)
+    rgb = Image.merge("RGB", [ImageChops.multiply(ch, grain) for ch in (r, g, b)])
+    return _grade(rgb)
 
 
 # ───────────── 3. сборка ─────────────
+
+PARALLEL = False                 # True: слои SVG в потоках (на быстрых рендерерах выигрыша нет; для экспериментов)
+
 
 def compose_weather_card(spec):
     """spec → готовая RGB-картинка 1080 × 1600."""
     from PIL import Image
     layers = build_svg_layers(spec)
-    sky = Image.fromarray(generate_sky_numpy(
-        W_, H_, top=spec["top"], bot=spec["bot"], center=HERO[:2],
-        ray_strength=RAY_STRENGTH[spec["cat"]], seed=spec["seed"] % 997))
-    far = render_svg_layer(layers["far"])
-    glow = render_svg_layer(layers["glow"])
-    fg = render_svg_layer(layers["fg"])
+
+    def make_sky():
+        return Image.fromarray(generate_sky_numpy(
+            W_, H_, top=spec["top"], bot=spec["bot"], center=HERO[:2],
+            ray_strength=RAY_STRENGTH[spec["cat"]], seed=spec["seed"] % 997))
+
+    if PARALLEL:
+        from concurrent.futures import ThreadPoolExecutor
+        try:
+            with ThreadPoolExecutor(3) as pool:
+                futures = [pool.submit(render_svg_layer, layers[k]) for k in ("fg", "far", "glow")]
+                sky = make_sky()
+                fg, far, glow = (f.result() for f in futures)
+            return apply_pillow_effects(sky, far, glow, fg, spec, layers["extras"])
+        except Exception:                                    # на всякий случай: потоки не прошли — рисуем по очереди
+            pass
+    sky = make_sky()
+    far, glow, fg = (render_svg_layer(layers[k]) for k in ("far", "glow", "fg"))
     return apply_pillow_effects(sky, far, glow, fg, spec, layers["extras"])

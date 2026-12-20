@@ -1144,9 +1144,9 @@ def one_at_a_time(handler):
     return wrapper
 
 
-async def _send_png(event, png):
+async def _send_png(event, png, name="top.png"):
     bio = io.BytesIO(png)
-    bio.name = "top.png"
+    bio.name = name
     from internals.phrases import random_phrase
     try:
         await event.client.send_file(

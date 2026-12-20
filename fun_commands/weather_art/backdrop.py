@@ -1,7 +1,7 @@
 """Реквизит неба: звёзды и искры (светятся), птицы, облака-массовка, осадки."""
 import math
 
-from .characters import draw_cloud, draw_drop, draw_flake, spark_d
+from .characters import draw_cloud, draw_drops, draw_flakes, spark_d
 from .landscape import W_
 from .svgkit import INK, WHITE, Frame, Pen, blob, lerp
 
@@ -17,9 +17,13 @@ CLOUD_COUNT = {"clear": 3, "partly": 5, "cloudy": 8, "fog": 3, "rain": 8, "snow"
 def draw_glow_props(glow, rnd, cat, night, acc):
     """Звёзды и искры — источники света для bloom."""
     if night and cat in ("clear", "partly", "cloudy", "snow", "fog"):
+        stars = {(255, 255, 240): [], (200, 220, 255): []}                      # звёзды одного цвета — одним <path>
         for _ in range(90 if cat in ("clear", "partly") else 40):
             x, y, r = rnd.randint(0, W_), rnd.randint(0, 880), rnd.choice((2, 2, 3, 4))
-            glow.path(blob(x, y, r, r, pts=6), fill=rnd.choice(((255, 255, 240), (200, 220, 255))))
+            stars[rnd.choice(list(stars))].append(blob(x, y, r, r, pts=6))
+        for colr, ds in stars.items():
+            if ds:
+                glow.path("".join(ds), fill=colr)
         for _ in range(7):
             x, y, r = rnd.randint(40, W_ - 40), rnd.randint(300, 820), rnd.randint(14, 24)
             glow.path(spark_d(x, y, r), fill=rnd.choice(((255, 240, 150), WHITE, acc)), stroke=INK, sw=3)
@@ -49,12 +53,14 @@ def draw_precip(far, rnd, cat):
     """Капли и снежинки: на дальнем слое, под размытием глубины резкости, получается мягкий боке."""
     ident = Frame()
     if cat in ("rain", "thunder"):
-        for _ in range(30 if cat == "rain" else 12):
-            draw_drop(far, ident, rnd.randint(0, W_), rnd.randint(30, 940), rnd.randint(8, 14), 3)
+        n_ = 30 if cat == "rain" else 12
+        draw_drops(far, ident, [(rnd.randint(0, W_), rnd.randint(30, 940), rnd.randint(8, 14)) for _ in range(n_)], 3)
     elif cat == "snow":
+        flakes, dots = [], []
         for _ in range(40):
             x, y, r = rnd.randint(0, W_), rnd.randint(30, 940), rnd.randint(7, 20)
-            if r > 13:
-                draw_flake(far, ident, x, y, r, 2.4)
-            else:
-                far.path(blob(x, y, r * 0.6, r * 0.6, pts=6), fill=WHITE, stroke=INK, sw=3)
+            (flakes if r > 13 else dots).append((x, y, r))
+        if flakes:
+            draw_flakes(far, ident, flakes, 2.4)
+        if dots:
+            far.path("".join(blob(x, y, r * 0.6, r * 0.6, pts=6) for x, y, r in dots), fill=WHITE, stroke=INK, sw=3)

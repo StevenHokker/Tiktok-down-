@@ -131,4 +131,3 @@ def flag_sprite(cc, w=60, h=40):
         from fun_commands import chat_stats as cs
         d.text((o + w / 2, o + h / 2), (cc or "?")[:3], font=cs._font(22, True), fill=WHITE, anchor="mm")
     return L
-

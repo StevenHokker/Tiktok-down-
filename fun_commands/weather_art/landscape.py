@@ -121,6 +121,11 @@ def draw_far_trees(doc, pf, rnd, color):
         x += rnd.randint(22, 46)
 
 
+def cast_shadow(doc, x, y, w, ground, strength=0.38):
+    """Плоская комиксная тень на траве: сплющенная кривая вправо от предмета (свет сверху-слева)."""
+    doc.path(blob(x + w * 0.22, y, w * 0.6, max(3.0, w * 0.09), pts=8), fill=lerp(ground, INK, strength), opacity=0.6)
+
+
 # ───────────── дома ─────────────
 
 def house_geo(h):
@@ -252,15 +257,16 @@ def draw_house(doc, h, plan, rnd):
 
     def tiles():
         tc = lerp(roofc, INK, 0.38)
+        pen = Pen()                                                      # три ряда черепицы — одним <path>
         for t in (0.34, 0.58, 0.8):
             yy = pk[1] + (ea[1] - pk[1]) * t
             lx, rx = pk[0] - (pk[0] - ea[0]) * t, pk[0] + (eb[0] - pk[0]) * t
             k = max(3, int((rx - lx) / 12))
-            pen = Pen().m(lx, yy)
+            pen.m(lx, yy)
             for i in range(k):
                 a, b = lx + (rx - lx) * i / k, lx + (rx - lx) * (i + 1) / k
                 pen.q((a + b) / 2, yy + 4 + g["r"].uniform(-1, 1), b, yy)
-            doc.path(pen.d(), stroke=tc, sw=1.8)
+        doc.path(pen, stroke=tc, sw=1.8)
     doc.clipped(roof_d, tiles)
 
     if snow:                                                    # снежная шапка с «сосульками»
@@ -280,8 +286,8 @@ def draw_house(doc, h, plan, rnd):
     if h["smoke"]:                                              # дымок: три вихревые кляксы
         sc = (255, 255, 255) if not plan["night"] else (190, 200, 235)
         sx, sy = cx, cy - 17
-        for i, (dx, dy, r) in enumerate(((-2, 0, 5.5), (-9, -13, 7.5), (-3, -29, 9.5))):
-            doc.path(blob(sx + dx, sy + dy, r, r * 0.86, rnd=g["r"], jit=0.14, pts=7), fill=sc, stroke=INK, sw=1.8, opacity=0.9)
+        doc.path("".join(blob(sx + dx, sy + dy, r, r * 0.86, rnd=g["r"], jit=0.14, pts=7)
+                         for dx, dy, r in ((-2, 0, 5.5), (-9, -13, 7.5), (-3, -29, 9.5))), fill=sc, stroke=INK, sw=1.8)
 
 
 # ───────────── деревья ─────────────
@@ -303,8 +309,10 @@ def tree_trunk_d(x, base, h, rnd):
     return pen.z().d()
 
 
-def draw_tree(doc, x, base, h, crown, snow, rnd, dead=False, night=False):
+def draw_tree(doc, x, base, h, crown, snow, rnd, dead=False, night=False, gcol=None):
     trunk = (150, 98, 62)
+    if gcol is not None:
+        cast_shadow(doc, x, base + 2, h * 0.62, gcol)
     if dead:
         return draw_dead_tree(doc, x, base, h, rnd)
     o = max(3.0, h * 0.02)
@@ -325,9 +333,11 @@ def draw_tree(doc, x, base, h, crown, snow, rnd, dead=False, night=False):
     def leaves():
         hl = scallop(x - 0.1 * h, base - 0.9 * h, 0.12 * h, 5, rnd, 0.1)
         doc.path(hl, fill=lerp(crown, WHITE, 0.3))
+        arcs = Pen()
         for i in range(6):
             ax, ay = x + rnd.uniform(-0.2, 0.22) * h, base - rnd.uniform(0.62, 0.92) * h
-            doc.path(Pen().m(ax - 6, ay).q(ax, ay - 5, ax + 6, ay), stroke=lerp(crown, INK, 0.35), sw=max(1.6, h * 0.01))
+            arcs.m(ax - 6, ay).q(ax, ay - 5, ax + 6, ay)
+        doc.path(arcs, stroke=lerp(crown, INK, 0.35), sw=max(1.6, h * 0.01))
     doc.clipped(main, leaves)
 
 
@@ -424,10 +434,14 @@ def draw_flower(doc, x, y, col, rnd):
     doc.path(blob(x, y - 1, 2.1, 2.1, pts=6), fill=(255, 200, 40))
 
 
-def draw_tuft(doc, x, y, color, rnd):
-    pen = Pen()
+def tuft_pen(pen, x, y, rnd):
     for dx, hh in ((-5, 10), (0, 15), (5, 11)):
         pen.m(x + dx, y).q(x + dx + rnd.uniform(-3, 3), y - hh * 0.6, x + dx * 1.5, y - hh)
+
+
+def draw_tuft(doc, x, y, color, rnd):
+    pen = Pen()
+    tuft_pen(pen, x, y, rnd)
     doc.path(pen.d(), stroke=color, sw=2.4)
 
 
@@ -439,49 +453,59 @@ def draw_midground(doc, plan, rnd):
     snow = plan["snow"]
     draw_hill(doc, plan["pm"], mid, rnd, snow=snow)
     for tx, ty, th_ in plan["mid_trees"]:
-        draw_tree(doc, tx, ty, th_, lerp(plan["th"]["crown"], INK, 0.1), snow, rnd, dead=plan["cat"] == "thunder")
+        draw_tree(doc, tx, ty, th_, lerp(plan["th"]["crown"], INK, 0.1), snow, rnd, dead=plan["cat"] == "thunder", gcol=mid)
     for h in plan["houses"]:
+        cast_shadow(doc, h["x"] + h["wd"] * 0.5, h["base"] + 1, h["wd"] * 1.2, mid)
         draw_house(doc, h, plan, rnd)
     draw_hill(doc, plan["pn"], front, rnd, band=30, snow=snow)
     tuft_col = lerp(front, INK, 0.35)
     if plan["cat"] not in ("snow",):
+        pen = Pen()                                                      # все травинки — одним <path>
         for x, y in plan["tufts"]:
-            draw_tuft(doc, x, y, tuft_col, rnd)
+            tuft_pen(pen, x, y, rnd)
+        doc.path(pen.d(), stroke=tuft_col, sw=2.4)
     for x, y in plan["drifts"]:
         draw_drift(doc, x, y, rnd)
     if plan["snowman"]:
+        cast_shadow(doc, plan["snowman"][0], plan["snowman"][1] + 2, 80, front, 0.22)
         draw_snowman(doc, plan["snowman"][0], plan["snowman"][1], rnd)
     for x, y in plan["puddles"]:
         draw_puddle(doc, x, y, rnd)
     for x, y, col in plan["flowers"]:
         draw_flower(doc, x, y, col, rnd)
     for x, y in plan["lamps"]:
+        cast_shadow(doc, x, y + 1, 44, front)
         head = draw_lamp_body(doc, x, y)
         doc.path(head, fill=(255, 232, 120), stroke=INK, sw=3)
     for x, y, r in plan["fireflies"]:
         doc.path(blob(x, y, r, r, pts=6), fill=(255, 240, 150))
         doc.path(blob(x, y, r * 0.45, r * 0.45, pts=6), fill=WHITE)
     for tx, ty, h in plan["trees"]:
-        draw_tree(doc, tx, ty, h, plan["th"]["crown"], snow, rnd, dead=plan["cat"] == "thunder")
+        draw_tree(doc, tx, ty, h, plan["th"]["crown"], snow, rnd, dead=plan["cat"] == "thunder", gcol=front)
 
 
 def draw_emitters(doc, plan):
-    """Что в пейзаже светится: окна в сумерках, фонари, светлячки. Нужен слою свечения: из него Pillow делает bloom."""
+    """Что в пейзаже светится: стёкла окон в сумерках, фонари, светлячки (резкие ядра — в слой свечения).
+    Мягкие ореолы не рисуются в SVG: возвращается их список для Pillow-стадии bloom (x, y, rx, ry, цвет, сила)."""
+    halos = []
     for h in plan["houses"]:
         if not plan["lit"]:
             break
-        g = house_geo(h)
-        win = g["win"]
+        win = house_geo(h)["win"]
         cx, cy = sum(p[0] for p in win) / 4, sum(p[1] for p in win) / 4
-        doc.path(blob(cx, cy, 30, 30, pts=8), fill=(255, 190, 80), opacity=0.45)
+        halos.append((cx, cy, 34, 34, (255, 190, 80), 0.9))
         doc.path(smooth(win, closed=True, k=0.25), fill=(255, 226, 110))
     for x, y in plan["lamps"]:
         head = draw_lamp_body(Doc_null(), x, y)
-        doc.path(blob(x, y - 114, 64, 80, pts=8), fill=(255, 200, 90), opacity=0.35)
+        halos.append((x, y - 114, 64, 80, (255, 200, 90), 0.75))
         doc.path(head, fill=(255, 232, 120))
+    flies = []
     for x, y, r in plan["fireflies"]:
-        doc.path(blob(x, y, r * 1.8, r * 1.8, pts=6), fill=(255, 230, 120), opacity=0.55)
-        doc.path(blob(x, y, r, r, pts=6), fill=(255, 240, 150))
+        halos.append((x, y, r * 2.4, r * 2.4, (255, 230, 120), 0.8))
+        flies.append(blob(x, y, r, r, pts=6))
+    if flies:
+        doc.path("".join(flies), fill=(255, 240, 150))
+    return halos
 
 
 class Doc_null:

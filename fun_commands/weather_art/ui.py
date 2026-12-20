@@ -7,7 +7,7 @@ import math
 
 from .characters import draw_drop, draw_hero
 from .landscape import W_, H_
-from .svgkit import (INK, WHITE, Frame, Pen, blob, fit_size, lerp, n, panel_path, smooth, sticker, text_width, wrap)
+from .svgkit import (INK, WHITE, Frame, Pen, blob, dots_d, fit_size, lerp, n, panel_path, smooth, sticker, text_width, wrap)
 
 
 def _hz(doc, y0, y1):
@@ -81,11 +81,7 @@ def _forecast_card(doc, rnd, spec, card, cx, cy, ang, th, night, snow):
             pts = [L(0, 23 + 344 * i / 6)] + pts + [L(310, 23 + 344 * i / 6)]
             d = smooth(pts, closed=False) + "L" + "L".join(f"{n(px)},{n(py)}" for px, py in (L(310, 400), L(-10, 400))) + "Z"
             doc.path(d, fill=lerp(tc, bc, i / 5))
-        hatch = Pen()
-        for k in range(-4, 16):                                         # комиксная штриховка вместо растра
-            x = 23 + k * 20
-            hatch.m(*L(x, 367)).l(*L(x + 90, 205))
-        doc.path(hatch.d(), stroke=WHITE, sw=3, opacity=0.2)
+        doc.path(dots_d(body_d, 16.0, rmax=5.2, max_dots=150), fill=WHITE, opacity=0.24)          # комикс-растр, крупнее к низу-справа
         if night:
             doc.path(body_d, fill=(14, 16, 60), opacity=0.4)
     doc.clipped(body_d, painted)
@@ -94,7 +90,15 @@ def _forecast_card(doc, rnd, spec, card, cx, cy, ang, th, night, snow):
         d = smooth(pts, closed=False) + f"L{n(L(292, -6)[0])},{n(L(292, -6)[1])}L{n(L(8, -6)[0])},{n(L(8, -6)[1])}Z"
         doc.path(d, fill=WHITE, stroke=INK, sw=4)
 
-    # плашка с днём недели
+    # плашка с днём недели: загнутые концы ленты за карточкой
+    tail_col = lerp(spec["accents"][cat], INK, 0.38)
+    for sx in (-1, 1):
+        x0, x1 = (30, 48) if sx < 0 else (252, 270)
+        notch = x0 + 8 if sx < 0 else x1 - 8
+        d = Pen(fr).m(*(x0 - 150, 14 - 195)).l(x1 - 150, 14 - 195).l(x1 - 150, 64 - 195).l(x0 - 150, 64 - 195)
+        d = d.q(notch - 150, 39 - 195, x0 - 150, 14 - 195) if sx < 0 else d
+        doc.path(d.z().d() if sx < 0 else Pen(fr).m(x0 - 150, 14 - 195).l(x1 - 150, 14 - 195).q(notch - 150, 39 - 195, x1 - 150, 64 - 195).l(x0 - 150, 64 - 195).z().d(),
+                 fill=tail_col, stroke=INK, sw=3.4)
     doc.path(box(36, -6, 264, 60, 6), fill=INK)
     doc.path(box(42, 0, 258, 54, 3), fill=spec["accents"][cat])
     nm = card["name"].upper()
@@ -104,8 +108,15 @@ def _forecast_card(doc, rnd, spec, card, cx, cy, ang, th, night, snow):
         doc.path(blob(px, py, 4.6, 4.6, pts=6), fill=(176, 182, 198), stroke=INK, sw=2)
     T(150, 84, card["date_txt"], 24, stroke=5)
 
-    hx, hy = L(150, 172)
-    draw_hero(cat, False, doc, None, Frame(hx, hy, 152 * sc, ang), rnd, small=True)
+    gx, gy = L(150, 236)
+    doc.path(blob(gx, gy, 58 * sc, 9 * sc, pts=8, rot=ang), fill=INK, opacity=0.22)      # тень героя на «полу» карточки
+    hx, hy = L(150, 180)
+    draw_hero(cat, False, doc, None, Frame(hx, hy, 142 * sc, ang), rnd, small=True)
+    for tx, ty, ta in ((22, 8, -38), (278, 8, 38)):                                       # полоски скотча по углам
+        tf = Frame(*L(tx, ty), sc, ang + ta)
+        tape = Pen(tf).m(-30, -11).l(30, -11).q(24, 0, 30, 11).l(-30, 11).q(-24, 0, -30, -11).z().d()
+        doc.path(tape, fill=(255, 238, 160), stroke=INK, sw=2.6, opacity=0.92)
+        doc.path(Pen(tf).m(-18, -11).l(-18, 11).m(0, -11).l(0, 11).m(18, -11).l(18, 11).d(), stroke=(240, 190, 90), sw=2.4, opacity=0.8)
     T(150, 266, card["desc"], fit_size(card["desc"], 236, 24, 15, 4), stroke=4)
     T(150, 305, card["hi"], 60, fill=card["hi_col"], stroke=8)
 
@@ -127,7 +138,8 @@ def draw_ui(doc, spec, rnd):
 
     # шапка: город
     city = spec["city"].upper()
-    doc.text(W_ / 2, 112, city, fit_size(city, 940, 124, 56, 12), fill=WHITE, stroke=12, depth=14, angle=-2)
+    doc.text(W_ / 2, 112, city, fit_size(city, 940, 124, 56, 12), fill=WHITE, stroke=12, depth=14, angle=-2,
+             depth_fill=lerp(acc, INK, 0.3))
 
     # плашка с датой и временем
     line = spec["line"]
@@ -161,13 +173,18 @@ def draw_ui(doc, spec, rnd):
     sticker(doc, tcx - 165, tcy - 52, 330, 104, WHITE, rnd, o=7, r=8, rivets=False, angle=tang)
     tfr = Frame(tcx, tcy, 1.0, tang)
     px, py = tfr(-165 + 33, -52 + 53)
+    string = Pen(tfr).m(-165 + 33, -52 + 53).q(-165 - 14, -52 + 58, -165 - 24, -52 + 30).q(-165 - 32, -52 + 2, -165 - 10, -52 - 4).q(-165 + 8, -52 - 8, -165 + 4, -52 + 12).d()
+    doc.path(string, stroke=INK, sw=6.4)
+    doc.path(string, stroke=(250, 226, 150), sw=3)
     doc.path(blob(px, py, 11, 11, pts=6), fill=INK)
+    doc.path(blob(px, py, 11, 11, pts=6), stroke=(200, 205, 225), sw=2.6)
     _text_in(doc, tfr, 25, -52 + 28, "ощущается как", fit_size("ощущается как", 240, 26, 16, 0), fill=INK, stroke=0)
     _text_in(doc, tfr, 25, -52 + 72, spec["feels_txt"], 44, fill=spec["feels_col"], stroke=6)
 
     # огромная температура
     ts = fit_size(spec["temp_txt"], 880, 290, 160, 16)
-    doc.text(W_ / 2, 838, spec["temp_txt"], ts, fill=spec["temp_col"], stroke=16, depth=22, angle=-2)
+    doc.text(W_ / 2, 838, spec["temp_txt"], ts, fill=spec["temp_col"], stroke=16, depth=22, angle=-2,
+             depth_fill=lerp(spec["temp_col"], INK, 0.55))
 
     # восход / закат и дуга
     for cx, name, key, col, up in ((190, "восход", "sunrise", th["sunrise"], True), (890, "закат", "sunset", th["sunset"], False)):

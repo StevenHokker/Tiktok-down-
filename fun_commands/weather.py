@@ -282,13 +282,43 @@ def build_spec(w):
     }
 
 
-def render_weather(w):
-    """Постер 1080 × 1600 в стиле комикса (PNG-байты): небо по реальному времени, герой погоды, огромная
-    температура, восход и закат, три наклейки-карточки с прогнозом."""
-    return cs._to_png(compose_weather_card(build_spec(w)))
+def render_weather(w, fmt="PNG"):
+    """Постер 1080 × 1600 в стиле комикса: небо по реальному времени, герой погоды, огромная температура, восход
+    и закат, три наклейки-карточки с прогнозом. Возвращает байты: PNG (по умолчанию) или JPEG q95 без
+    субдискретизации цвета — для отправки в чат, он втрое легче и кодируется вдесятеро быстрее."""
+    im = compose_weather_card(build_spec(w))
+    if fmt == "JPEG":
+        import io
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=95, subsampling=0)
+        return buf.getvalue()
+    return cs._to_png(im)
 
 
 # ───────────────────────── команда ─────────────────────────
+
+WEATHER_COOLDOWN = 20.0            # секунд на весь чат: после запроса погоды следующий можно сделать через столько
+_weather_last = {}                 # chat_id -> время (monotonic) последнего принятого запроса
+
+
+def cooldown_left(chat_id, now=None):
+    """Сколько секунд осталось до следующего разрешённого запроса погоды в чате (0 — можно сейчас)."""
+    now = time.monotonic() if now is None else now
+    return max(0.0, WEATHER_COOLDOWN - (now - _weather_last.get(chat_id, -1e12)))
+
+
+def start_cooldown(chat_id, now=None):
+    """Запоминает запрос и заодно чистит давно остывшие чаты, чтобы словарь не рос."""
+    now = time.monotonic() if now is None else now
+    _weather_last[chat_id] = now
+    for k in [k for k, t in _weather_last.items() if now - t > 3600]:
+        del _weather_last[k]
+
+
+def reset_cooldown(chat_id):
+    """Снимает кулдаун: нужен, когда запрос не удался (нет такого города, ошибка сети), и повтор честный."""
+    _weather_last.pop(chat_id, None)
+
 
 def register_weather(client):
     @client.on(events.NewMessage(pattern=r"(?i)^/погода(?:@\w+)?(?:\s+(.+?))?\s*$"))
@@ -299,16 +329,27 @@ def register_weather(client):
         if not city:
             await send(event.chat_id, "Напиши город: /погода Москва", reply_to=event.id)
             return
+        left = cooldown_left(event.chat_id)
+        if left > 0:
+            await cs._warn(event, f"Погоду в этом чате можно запрашивать раз в {int(WEATHER_COOLDOWN)} секунд: "
+                                  f"подожди ещё {int(left) + 1} сек.")
+            return
+        start_cooldown(event.chat_id)
+        ok = False
         try:
             loop = asyncio.get_running_loop()
             data = await loop.run_in_executor(None, fetch_weather, city)
             if data is None:
                 await send(event.chat_id, "Не нашёл такой город.", reply_to=event.id)
                 return
-            png = await loop.run_in_executor(None, render_weather, data)
-            await cs._send_png(event, png)
+            img = await loop.run_in_executor(None, render_weather, data, "JPEG")
+            await cs._send_png(event, img, "weather.jpg")
+            ok = True
         except ImportError:
             await send(event.chat_id, "Для картинки нужны Pillow, NumPy и CairoSVG: pkg install python-pillow python-numpy libcairo && pip install cairosvg", reply_to=event.id)
         except Exception:
             log.warning("Ошибка /погода %s", city, exc_info=True)
             await send(event.chat_id, "Погоду сейчас получить не вышло, попробуй позже.", reply_to=event.id)
+        finally:
+            if not ok:
+                reset_cooldown(event.chat_id)

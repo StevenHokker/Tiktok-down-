@@ -14,6 +14,11 @@ WHITE = (255, 255, 255)
 FONT_FAMILY = "DejaVu Sans"
 
 
+def col(c):
+    """Цвет для атрибута SVG: RGB-кортеж или готовая строка (например, url(#grad1))."""
+    return c if isinstance(c, str) else hexc(c)
+
+
 def hexc(c):
     return "#%02x%02x%02x" % tuple(max(0, min(255, int(v))) for v in c[:3])
 
@@ -142,6 +147,51 @@ def wobble(p0, p1, rnd, amp=1.5, seg=3):
     return out
 
 
+def shift_d(d, dx, dy):
+    """Сдвигает абсолютные координаты d-строки (M/L/Q/C/Z): так две обводки склеиваются в один <path>."""
+    import re
+    out = []
+    for cmd, args in re.findall(r"([MLQCZ])([^MLQCZ]*)", d):
+        nums = [float(v) for v in re.split(r"[ ,]+", args.strip()) if v]
+        out.append(cmd + " ".join(f"{n(nums[i] + dx)},{n(nums[i + 1] + dy)}" for i in range(0, len(nums), 2)))
+    return "".join(out)
+
+
+def path_bbox(d):
+    """Габариты контура по всем числовым парам d-строки (опорные точки Безье — с запасом, этого хватает)."""
+    import re
+    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", d)]
+    xs, ys = nums[0::2], nums[1::2]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def dot_d(x, y, r):
+    """Точка растра: круг из четырёх Q-кривых."""
+    return (f"M{n(x - r)},{n(y)}Q{n(x - r)},{n(y - r)} {n(x)},{n(y - r)}Q{n(x + r)},{n(y - r)} {n(x + r)},{n(y)}"
+            f"Q{n(x + r)},{n(y + r)} {n(x)},{n(y + r)}Q{n(x - r)},{n(y + r)} {n(x - r)},{n(y)}Z")
+
+
+def dots_d(d, step, rmax=None, max_dots=140):
+    """Полутоновые точки по габаритам формы: крупнее к правому-нижнему краю (там тень), сетка со сдвигом рядов."""
+    x0, y0, x1, y1 = path_bbox(d)
+    w, h = max(1.0, x1 - x0), max(1.0, y1 - y0)
+    while (w / step + 1) * (h / (step * 0.866) + 1) > max_dots:
+        step *= 1.2
+    rmax = rmax or step * 0.36
+    out, row, y = [], 0, y0
+    while y <= y1:
+        x = x0 - (step / 2 if row % 2 else 0)
+        while x <= x1:
+            t = max(0.0, min(1.0, ((x - x0) / w + (y - y0) / h) / 2))
+            r = rmax * t ** 1.3
+            if r > 0.8:
+                out.append(dot_d(x, y, r))
+            x += step
+        y += step * 0.866
+        row += 1
+    return "".join(out) or "M0,0"
+
+
 class Doc:
     """Один SVG-слой: defs (clipPath, градиенты) + тело."""
 
@@ -169,6 +219,14 @@ class Doc:
                          f'x1="{n(x1)}" y1="{n(y1)}" x2="{n(x2)}" y2="{n(y2)}">{st}</linearGradient>')
         return gid
 
+    def radial(self, stops, cx, cy, r, fx=None, fy=None):
+        """Радиальный градиент (userSpaceOnUse): объём солнца и луны без потери комиксной плоскости."""
+        gid = self.uid("rad")
+        st = "".join(f'<stop offset="{n(o)}" stop-color="{hexc(c)}"/>' for o, c in stops)
+        self.defs.append(f'<radialGradient id="{gid}" gradientUnits="userSpaceOnUse" cx="{n(cx)}" cy="{n(cy)}" r="{n(r)}" '
+                         f'fx="{n(cx if fx is None else fx)}" fy="{n(cy if fy is None else fy)}">{st}</radialGradient>')
+        return f"url(#{gid})"
+
     def svg(self):
         return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
                 f'viewBox="0 0 {self.w} {self.h}"><defs>{"".join(self.defs)}</defs>{"".join(self.body)}</svg>')
@@ -177,12 +235,16 @@ class Doc:
 
     def path(self, d, fill=None, stroke=None, sw=0, cap="round", opacity=None, transform=None, extra=""):
         d = d.d() if hasattr(d, "d") else d                       # принимаем и готовую строку, и Pen
-        a = [f'd="{d}"', f'fill="{hexc(fill) if fill else "none"}"']
+        a = [f'd="{d}"', f'fill="{col(fill) if fill else "none"}"']
         if stroke:
-            a += [f'stroke="{hexc(stroke)}"', f'stroke-width="{n(sw)}"', f'stroke-linejoin="round"',
+            a += [f'stroke="{col(stroke)}"', f'stroke-width="{n(sw)}"', f'stroke-linejoin="round"',
                   f'stroke-linecap="{cap}"']
         if opacity is not None:
-            a.append(f'opacity="{opacity}"')
+            # не opacity: CairoSVG на каждый такой элемент заводит полноразмерный буфер (очень дорого)
+            if fill:
+                a.append(f'fill-opacity="{opacity}"')
+            if stroke:
+                a.append(f'stroke-opacity="{opacity}"')
         if transform:
             a.append(f'transform="{transform}"')
         self.add(f'<path {" ".join(a)} {extra}/>')
@@ -194,16 +256,29 @@ class Doc:
         draw()
         self.add("</g>")
 
-    def toon(self, d, fill, shade=None, light=None, o=4.0, sd=None, ld=None, shade_fn=None):
-        """Форма в стиле стикера: наружная обводка INK, заливка, жёсткая тень (смещённая копия заливки,
-        обрезанная clipPath) и блик-кромка у верхне-левого края."""
+    def toon(self, d, fill, shade=None, light=None, o=4.0, sd=None, ld=None, shade_fn=None, deep=False,
+             dots=False, weight=True):
+        """Форма в стиле стикера.
+
+        * «живая» обводка: нижняя копия контура смещена вправо-вниз, линия толще там, где тень (как рисовал бы маркер);
+        * три тона: основа, средняя тень (shade) и глубокая тень (deep) — жёсткие серпы, обрезанные clipPath;
+        * dots: комикс-растр точками внутри тени (точки крупнее к краю, обрезаны контуром);
+        * light: блик-кромка у верхне-левого края; shade_fn: любая своя деталь внутри контура.
+        """
         d = d.d() if hasattr(d, "d") else d
         sd = sd if sd is not None else max(2.0, o * 1.3)
         ld = ld if ld is not None else max(1.5, sd * 0.55)
-        self.path(d, fill=INK, stroke=INK, sw=2 * o)
-        self.path(d, fill=shade or fill)
+        # обводка и её утолщённая копия (вправо-вниз) — один узел с двумя подконтурами
+        self.path(d + shift_d(d, o * 0.3, o * 0.4) if weight else d, fill=INK, stroke=INK, sw=2 * o)
+        shade_t = isinstance(shade, tuple)
+        base = lerp(shade, INK, 0.2) if (deep and shade_t) else (shade or fill)
+        self.path(d, fill=base)
         if shade or light or shade_fn:
             def draw():
+                if deep and shade_t:
+                    self.path(d, fill=shade, transform=f"translate({n(-sd * 0.45)},{n(-sd * 0.36)})")
+                if dots and shade_t:
+                    self.path(dots_d(d, max(5.0, o * 1.5)), fill=lerp(shade, INK, 0.35), opacity=0.55)
                 if shade:
                     self.path(d, fill=fill, transform=f"translate({n(-sd)},{n(-sd * 0.8)})")
                 if shade_fn:
@@ -215,21 +290,27 @@ class Doc:
     def line(self, d, w, color=INK, cap="round"):
         self.path(d, stroke=color, sw=w, cap=cap)
 
-    def text(self, x, y, s, size, fill=WHITE, stroke=7, depth=0, angle=0, anchor="middle", opacity=None):
+    def text(self, x, y, s, size, fill=WHITE, stroke=7, depth=0, angle=0, anchor="middle", opacity=None, depth_fill=None):
         """Стикерная типографика. (x, y) — центр текста по вертикали. Нижняя копия — обводка + выдавка,
         верхняя — заливка. paint-order="stroke" и stroke-linejoin="round" стоят на обводочной копии."""
         s = (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
         base = y + size * 0.36
         rot = f' transform="rotate({n(angle)} {n(x)} {n(y)})"' if angle else ""
         common = (f'font-family="{FONT_FAMILY}" font-weight="bold" font-size="{n(size)}" text-anchor="{anchor}"')
+
+        def t(dx, fillc, strokec=None, sw=0, extra=""):
+            st = (f' stroke="{hexc(strokec)}" stroke-width="{n(sw)}" stroke-linejoin="round"' if strokec else "")
+            return f'<text x="{n(x + dx)}" y="{n(base + dx)}" {common} fill="{hexc(fillc)}"{st}{extra}>{s}</text>'
         g = [f'<g{rot}>']
-        if depth:
-            for i in range(int(depth), 0, -1):
-                g.append(f'<text x="{n(x + i)}" y="{n(base + i)}" {common} fill="{hexc(INK)}" '
-                         f'stroke="{hexc(INK)}" stroke-width="{n(2 * stroke)}" stroke-linejoin="round">{s}</text>')
-        if stroke:
-            g.append(f'<text x="{n(x)}" y="{n(base)}" {common} fill="{hexc(INK)}" stroke="{hexc(INK)}" '
-                     f'stroke-width="{n(2 * stroke)}" stroke-linejoin="round" paint-order="stroke">{s}</text>')
+        step = max(1, round(stroke / 5)) if depth else 1
+        for i in range(int(depth), 0, -step):                       # чёрная «колбаса» выдавки
+            g.append(t(i, INK, INK, 2 * stroke))
+        if stroke:                                                   # обводка самой надписи (paint-order — для тех, кто понимает)
+            g.append(t(0, INK, INK, 2 * stroke, ' paint-order="stroke"'))
+        if depth and depth_fill:                                     # цветная боковая грань и тонкий контур перед ней
+            for i in range(int(depth), 0, -step):
+                g.append(t(i, depth_fill, depth_fill, 2 * step))
+            g.append(t(0, INK, INK, 7))
         op = f' fill-opacity="{opacity}"' if opacity is not None else ""
         g.append(f'<text x="{n(x)}" y="{n(base)}" {common} fill="{hexc(fill)}"{op}>{s}</text>')
         g.append("</g>")
