@@ -127,7 +127,8 @@ def cap(role):
 
 
 def clean(text):
-    return _EMOJI_RE.sub("", text or "").strip()
+    from internals import glyphs
+    return glyphs.clean(text)
 
 
 def num(n):
@@ -200,7 +201,8 @@ class Sheet:
         self.h = int(h)
         self.seed = int(seed) % 100000
         self.im = Image.new("RGB", (W, self.h), (0, 0, 0))          # фон добавится в finish(): он зависит от рамок текста
-        self.d = ImageDraw.Draw(self.im)
+        from internals import glyphs
+        self.d = glyphs.draw_on(self.im)
         self.boxes = []
         self.guard = []
         self.quiet = []
@@ -308,7 +310,8 @@ def _plate(name, w, h, hot):
     star = orn.pentagram(d, 1.6, True, True, True)
     im.paste(solid(star.size, RED_DEEP if hot else (74, 62, 64)), (int((w - d) / 2), int(h * 0.5 - d / 2)), star)
     letter = (clean(name) or "?")[0].upper()
-    ImageDraw.Draw(im).text((w / 2, h * 0.5 + min(w, h) * 0.26), letter, font=font("forum", int(min(w, h) * 0.78)),
+    from internals import glyphs
+    glyphs.draw_on(im).text((w / 2, h * 0.5 + min(w, h) * 0.26), letter, font=font("forum", int(min(w, h) * 0.78)),
                             fill=PALE if hot else SILVER, anchor="ms")
     return im
 

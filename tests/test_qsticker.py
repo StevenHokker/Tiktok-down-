@@ -80,9 +80,12 @@ class Several(Base):
 
 
 class FakeApi:
-    def __init__(self, add_error=None, occupied=False):
-        self.add_error, self.occupied = add_error, occupied
+    def __init__(self, add_error=None, occupied=False, existing=None):
+        self.add_error, self.occupied, self.existing = add_error, occupied, existing
         self.created, self.added = [], []
+
+    async def find(self, prefix):
+        return (1, self.existing) if self.existing else None
 
     async def upload(self, webp):
         return "doc"
@@ -125,8 +128,13 @@ class Packs(Base):
         name = self.add(FakeApi(), user=-100123)[0]
         self.assertRegex(name, r"^q[0-9]+(_[0-9]+)+$")
 
-    def test_occupied_name(self):
-        api = FakeApi(occupied=True)
+    def test_lost_database_reuses_existing_set(self):
+        api = FakeApi(existing="q1_5_1_777")
+        self.assertEqual(self.add(api), ("q1_5_1_777", False))
+        self.assertEqual(api.created, [])
+
+    def test_occupied_name_of_foreign_set(self):
+        api = FakeApi("StickersetInvalidError", occupied=True)
         self.assertTrue(self.add(api)[1])
         self.assertEqual(len(api.created), 1)
 

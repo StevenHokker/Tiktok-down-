@@ -119,8 +119,9 @@ def colour(photo, w, h, name="?", hot=False, period=None):
 def placeholder_letter(img, name, font_):
     """Буква на плите, если фото нет."""
     from PIL import ImageDraw
-    d = ImageDraw.Draw(img)
-    ch = (name or "?").strip()[:1].upper() or "?"
+    from internals import glyphs
+    d = glyphs.draw_on(img)
+    ch = next((c for c in name or "" if c.isalnum()), "?").upper()
     d.text((img.width / 2, img.height / 2), ch, font=font_, fill=BONE, anchor="mm", stroke_width=2, stroke_fill=BLACK)
     return img
 

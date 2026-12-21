@@ -746,7 +746,8 @@ def _font(size, bold=False):
 
 
 def _clean(text):
-    return _EMOJI_RE.sub("", text or "").strip()
+    from internals import glyphs
+    return glyphs.clean(text)
 
 
 def _fit(draw, text, max_w, size, min_size, bold=False):

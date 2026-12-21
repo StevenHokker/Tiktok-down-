@@ -45,7 +45,8 @@ def font(role, size):
 
 
 def clean(text):
-    return _EMOJI_RE.sub("", text or "").strip()
+    from internals import glyphs
+    return glyphs.clean(text)
 
 
 def num(n):
@@ -68,7 +69,8 @@ class TextLayer:
 
     def __init__(self):
         from PIL import Image, ImageDraw
-        self._d = ImageDraw.Draw(Image.new("L", (4, 4)))
+        from internals import glyphs
+        self._d = glyphs.draw_on(Image.new("L", (4, 4)))
         self.ops = []
         self.boxes = []
 
@@ -141,7 +143,8 @@ class TextLayer:
 
     def draw(self, im):
         from PIL import ImageDraw
-        d = ImageDraw.Draw(im)
+        from internals import glyphs
+        d = glyphs.draw_on(im)
         for x, y, s, f, fill, anchor in self.ops:
             d.text((x, y), s, font=f, fill=fill, anchor=anchor, stroke_width=STROKE, stroke_fill=BLACK)
             if any(k in str(getattr(f, "path", "")) for k in _THIN):
