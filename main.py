@@ -1020,6 +1020,8 @@ from fun_commands.chat_cards import register_chat_cards
 register_chat_cards(client)
 from fun_commands.weather import register_weather
 register_weather(client)
+from fun_commands.qsticker import register_qsticker
+register_qsticker(client)
 
 # TAMAGOTCHI: общий питомец чата
 try:
