@@ -180,7 +180,9 @@ class EngraveTest(unittest.TestCase):
         saved = cards.people_card
         cards.people_card = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
         try:
-            png = stat_cards.people_card("Топ", "x", [], self.rows[:3], {})      # откат на классическую карточку
+            with self.assertLogs("stat_cards", level="ERROR") as logs:           # ошибка уходит в лог, а не в консоль
+                png = stat_cards.people_card("Топ", "x", [], self.rows[:3], {})      # откат на классическую карточку
+            self.assertIn("people_card", logs.output[0])
         finally:
             cards.people_card = saved
         self.assertTrue(png.startswith(b"\x89PNG"))

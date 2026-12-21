@@ -42,9 +42,9 @@ class Card:
         key = (id(photo_bytes) if photo_bytes else None, name, int(d))
         img = self._av.get(key)
         if img is None:
-            img = photo.engrave(photo_bytes, int(d), int(d), name, hot, period=max(2.4, d / 30))
+            img = photo.colour(photo_bytes, int(d), int(d), name, hot, period=max(2.4, d / 26))
             if not photo_bytes:
-                photo.placeholder_letter(img, name, font("forum", int(d * 0.55)))
+                photo.placeholder_letter(img, name, font("bold", int(d * 0.5)))
             img = photo.masked(img, photo.circle_mask(int(d), 1))
             self._av[key] = img
         self.photos.append((img, int(cx - d / 2), int(cy - d / 2)))
@@ -52,9 +52,9 @@ class Card:
     def portrait(self, photo_bytes, name, x, y, w, h):
         """Портрет в стрельчатом окне: чёрное окно в раме, сверху растр по контуру окна."""
         inner = frames.lancet_frame(self.eng, x, y, w, h, 16, True)
-        img = photo.engrave(photo_bytes, int(w), int(h), name, True, period=max(2.8, w / 70))
+        img = photo.colour(photo_bytes, int(w), int(h), name, True, period=max(2.8, w / 60))
         if not photo_bytes:
-            photo.placeholder_letter(img, name, font("forum", int(w * 0.5)))
+            photo.placeholder_letter(img, name, font("bold", int(w * 0.45)))
         self.photos.append((photo.masked(img, photo.poly_mask((int(w), int(h)), inner, (x, y))), int(x), int(y)))
 
     def emblem(self, cx, cy, size):
@@ -66,41 +66,41 @@ class Card:
         lines, f, s = self.tx.wrap(title, 960, 64, 34, "forum", 2)
         lh = int(s * 1.1)
         sub = " · ".join(x for x in (clean(period), clean(note)) if x)
-        h = 14 + len(lines) * lh + (44 if sub else 10)
+        h = 14 + len(lines) * lh + (56 if sub else 10)
         frames.solid(self.eng, PAD, yb - 4, W - PAD, yb + h)
         y = yb + 14 + int(s * 0.72)
         for ln in lines:
             self.tx.t(W / 2, y, ln, f, BONE, "m")
             y += lh
         if sub:
-            t, f2 = self.tx.fit(sub, 960, 26, 18, "med")
-            self.tx.t(W / 2, y - lh + int(s * 0.3) + 30, t, f2, ASH, "m")
+            t, f2 = self.tx.fit(sub, 980, 32, 22, "med")
+            self.tx.t(W / 2, y - lh + int(s * 0.3) + 38, t, f2, ASH, "m")
         return yb + h + GAP - 6
 
-    def facts(self, y, items, big=56):
+    def facts(self, y, items, big=76):
         """Одна плита с тремя числами в ряд."""
         items = list(items)[:3]
         if not items:
             return y
         n = len(items)
-        h = 118
+        h = 156
         self.panel(y, y + h)
         cw = IW / n
         for i, (val, lab) in enumerate(items):
             x0 = PAD + i * cw
             if i:
                 self.eng.burin([(x0, y + 22), (x0, y + h / 2), (x0, y + h - 22)], 1.6, CARMINE, 0.9, "lens", 0.2)
-            t, f = self.tx.fit(str(val), cw - 36, big, 30, "forum")
-            self.tx.t(x0 + cw / 2, y + 28 + int(f.size * 0.72), t, f, BONE, "m")
-            lt, lf = self.tx.fit(lab, cw - 24, 24, 16, "med")
-            self.tx.t(x0 + cw / 2, y + h - 20, lt, lf, ASH, "m")
+            t, f = self.tx.fit(str(val), cw - 36, big, 38, "forum")
+            self.tx.t(x0 + cw / 2, y + 30 + int(f.size * 0.72), t, f, BONE, "m")
+            lt, lf = self.tx.fit(lab, cw - 24, 32, 20, "med")
+            self.tx.t(x0 + cw / 2, y + h - 24, lt, lf, ASH, "m")
         return y + h + GAP
 
     def footer(self, y, left="Статистика чата"):
         self.eng.burin([(300, y + 14), (540, y + 14), (780, y + 14)], 1.4, CARMINE, 0.9, "lens", 0.2)
         self.eng.sc.dot(540, y + 14, 4, CRIMSON)
-        self.tx.tt(W / 2, y + 48, left.upper(), font("bold", 22), ASH, 4.0, "m")
-        return y + 66
+        self.tx.tt(W / 2, y + 54, left.upper(), font("bold", 30), ASH, 4.0, "m")
+        return y + 76
 
     def finish(self, end_y):
         global last_boxes
@@ -121,13 +121,13 @@ class Card:
         return buf.getvalue()
 
 
-def _hero_frame(c, y, photo_bytes, name, hh=336):
+def _hero_frame(c, y, photo_bytes, name, hh=420):
     """Плита героя: портрет слева, эмблема-череп справа, текст между ними. → (x0 текста, ширина, y низа плиты)."""
     c.panel(y, y + hh)
-    c.portrait(photo_bytes, name, PAD + 24, y + 22, 224, hh - 44)
-    c.emblem(W - PAD - 132, y + hh / 2 + 6, 252)
-    tx0 = PAD + 24 + 224 + 32
-    return tx0, W - PAD - 270 - tx0, y + hh
+    c.portrait(photo_bytes, name, PAD + 24, y + 24, 292, hh - 48)
+    c.emblem(W - PAD - 100, y + hh / 2 + 6, 196)
+    tx0 = PAD + 24 + 292 + 34
+    return tx0, W - PAD - 190 - tx0, y + hh
 
 
 # ───────────────────────── топ участников ─────────────────────────
@@ -140,41 +140,44 @@ def people_card(title, period, items, rows, photos, note="", kicker="Стати�
         y = c.facts(y, items[:3])
     lead = rows[0]
     tx0, iw, bot = _hero_frame(c, y, photos.get(lead["uid"]), lead["name"])
-    c.tx.tt(tx0, y + 56, "№ 1  ЛИДЕР", font("bold", 28), BLOOD, 4.0)
-    lines, nf, ns = c.tx.wrap(lead["name"], iw, 50, 30, "forum", 2)
-    ny = y + 112
+    c.tx.tt(tx0, y + 66, "№ 1  ЛИДЕР", font("bold", 34), BLOOD, 4.0)
+    lines, nf, ns = c.tx.wrap(lead["name"], iw, 64, 38, "forum", 2)
+    ny = y + 134
     for ln in lines:
         c.tx.t(tx0, ny, ln, nf, BONE)
         ny += int(ns * 1.12)
-    vt, vf = c.tx.fit(num(lead["value"]), iw, 124, 56, "forum")
-    c.tx.t(tx0, bot - 66, vt, vf, BLOOD)
+    vt, vf = c.tx.fit(num(lead["value"]), iw + 120, 156, 70, "forum")
+    c.tx.t(tx0, bot - 84, vt, vf, BLOOD)
     if lead.get("sub"):
-        c.tx.t(tx0, bot - 26, lead["sub"] + " всех сообщений" if lead["sub"].endswith("%") else lead["sub"], font("med", 28), ASH)
+        st, sf = c.tx.fit(lead["sub"] + " всех сообщений" if lead["sub"].endswith("%") else lead["sub"], iw + 120, 38, 24, "med")
+        c.tx.t(tx0, bot - 32, st, sf, ASH)
     y = bot + GAP
     peak = lead["value"] or 1
     body = rows[1:]
     if body:
-        rh = 88
+        rh = 128
         c.panel(y, y + rh * len(body) + 16)
         yy = y + 8
-        bx1 = W - PAD - 300
         for i, r in enumerate(body, 2):
             mid = yy + rh / 2
             if i > 2:
                 frames.rule(c.eng, PAD + 24, W - PAD - 24, yy, CARMINE, False)
-            c.tx.t(PAD + 34, mid + 12, str(i), font("forum", 36), BLOOD if i <= 3 else ASH, "m")
-            c.avatar(photos.get(r["uid"]), r["name"], PAD + 112, mid, 54, hot=i <= 3)
-            xn = PAD + 164
+            c.tx.t(PAD + 46, mid + 16, str(i), font("forum", 48), BLOOD if i <= 3 else ASH, "m")
+            c.avatar(photos.get(r["uid"]), r["name"], PAD + 138, mid, 92, hot=i <= 3)
+            xn = PAD + 214
             vt = num(r["value"])
-            vf = font("forum", 40)
-            xv = W - PAD - 126
+            vf = font("forum", 54)
+            sub = r.get("sub") or ""
+            sf = font("med", 36)
+            sw = c.tx.tw(sub, sf) if sub else 0
+            xv = W - PAD - 28 - (sw + 26 if sub else 0)
             vw = c.tx.tw(vt, vf)
-            t, f = c.tx.fit(r["name"], xv - vw - 24 - xn, 36, 22, "forum")
-            c.tx.t(xn, mid - 2, t, f, BONE)
-            c.tx.t(xv, mid + 14, vt, vf, BONE, "r")
-            if r.get("sub"):
-                c.tx.t(W - PAD - 28, mid + 12, r["sub"], font("med", 28), ASH, "r")
-            charts.bar(c.eng, xn, bx1, mid + 22, 10, r["value"] / peak)
+            t, f = c.tx.fit(r["name"], xv - vw - 28 - xn, 48, 30, "forum")
+            c.tx.t(xn, mid - 4, t, f, BONE)
+            c.tx.t(xv, mid - 4, vt, vf, BONE, "r")
+            if sub:
+                c.tx.t(W - PAD - 28, mid - 4, sub, sf, ASH, "r")
+            charts.bar(c.eng, xn, W - PAD - 30, mid + 30, 14, r["value"] / peak)
             yy += rh
         y = yy + 8 + GAP
     return c.finish(c.footer(y))
@@ -195,41 +198,38 @@ def words_card(title, period, items, rows, photos, section_title="Слова и 
     plan = []
     total = 16
     for i, r in enumerate(rows, 1):
-        size = (88, 60, 50)[i - 1] if i <= 3 else 42
+        size = (110, 78, 66)[i - 1] if i <= 3 else 58
         leaders = r.get("leaders", ())[:3]
-        wf = font("forum", size)
         top = total
-        base = top + 10 + int(size * 0.74)
-        bar = base + 20
-        ly = bar + 20
-        h = (ly + (50 if leaders else 0) + 14) - top
+        base = top + 12 + int(size * 0.74)
+        bar = base + 24
+        ly = bar + 22
+        h = (ly + (88 if leaders else 0) + 16) - top
         plan.append((r, i, size, top, base, bar, ly))
         total += h
     c.panel(y, y + total + 6)
     for r, i, size, top, base, bar, ly in plan:
         frac = r["total"] / peak
         hot = i == 1
-        yy = y
         if i > 1:
             frames.rule(c.eng, PAD + 24, W - PAD - 24, y + top - 4, CARMINE, False)
         cnt = num(r["total"])
-        cf = font("forum", 58 if hot else 38)
+        cf = font("forum", 76 if hot else 54)
         cw_ = c.tx.tw(cnt, cf)
-        t, f = c.tx.fit(r["word"], xr - x0 - 48 - cw_ - 30, size, 28, "forum")
-        c.tx.t(x0, y + base, str(i), font("forum", 30), BLOOD if hot else ASH)
-        c.tx.t(x0 + 48, y + base, t, f, BLOOD if hot else BONE)
+        t, f = c.tx.fit(r["word"], xr - x0 - 56 - cw_ - 30, size, 36, "forum")
+        c.tx.t(x0, y + base, str(i), font("forum", 42), BLOOD if hot else ASH)
+        c.tx.t(x0 + 56, y + base, t, f, BLOOD if hot else BONE)
         c.tx.t(xr, y + base, cnt, cf, BLOOD if hot else BONE, "r")
-        charts.bar(c.eng, x0 + 48, xr, y + bar, 13 if hot else 10, frac, hot=hot)
-        chip = (xr - x0 - 48) / 3
+        charts.bar(c.eng, x0 + 56, xr, y + bar, 16 if hot else 13, frac, hot=hot)
+        chip = (xr - x0 - 56) / 3
         for j, (uid, name, cn) in enumerate(r.get("leaders", ())[:3]):
-            cx0 = x0 + 48 + chip * j
-            c.avatar(photos.get(uid), name, cx0 + 22, y + ly + 24, 36, hot=hot and j == 0)
-            tx = cx0 + 54
+            cx0 = x0 + 56 + chip * j
+            c.avatar(photos.get(uid), name, cx0 + 36, y + ly + 44, 66, hot=hot and j == 0)
+            tx = cx0 + 84
             nums = str(num(cn))
-            nf = font("med", 26)
-            t2, f2 = c.tx.fit(name, chip - 54 - c.tx.tw(nums, nf) - 20, 28, 18, "forum")
-            c.tx.t(tx, y + ly + 33, t2, f2, BONE)
-            c.tx.t(tx + c.tx.tw(t2, f2) + 10, y + ly + 33, nums, nf, BLOOD if hot and j == 0 else ASH)
+            t2, f2 = c.tx.fit(name, chip - 84 - 8, 34, 22, "forum")
+            c.tx.t(tx, y + ly + 38, t2, f2, BONE)
+            c.tx.t(tx, y + ly + 76, nums, font("med", 36), BLOOD if hot and j == 0 else ASH)
     y += total + 6 + GAP
     return c.finish(c.footer(y))
 
@@ -257,7 +257,7 @@ def hours_card(data, period, days, day_names, day_full):
     # астролябия слева, главные числа справа
     r_in, r_out = 70, 190
     Rend = r_out + 66 + 6
-    ph = 2 * Rend + 36
+    ph = 2 * Rend + 72
     c.panel(y, y + ph)
     cx, cy = PAD + 18 + Rend, y + ph / 2
     info = charts.astrolabe(c.eng, cx, cy, r_in, r_out, by_hour, peak_h, hub_star=True, calm=True)
@@ -265,15 +265,15 @@ def hours_card(data, period, days, day_names, day_full):
     rx = cx + Rend + 34
     ry = y + 40
     c.tx.t(rx, ry + 72, f"{peak_h:02d}:00", font("forum", 104), BLOOD)
-    c.tx.t(rx, ry + 112, "самый живой час", font("med", 26), ASH)
-    c.tx.t(rx, ry + 146, f"{num(by_hour[peak_h])} сообщений", font("med", 26), ASH)
-    ry += 190
+    c.tx.t(rx, ry + 118, "самый живой час", font("med", 30), ASH)
+    c.tx.t(rx, ry + 160, f"{num(by_hour[peak_h])} сообщений", font("med", 30), ASH)
+    ry += 204
     for val, lab in ((day_full[peak_d], "самый живой день"), (f"{night}%", "сообщений ночью, с 0 до 6"),
                      (num(data["total"]), "сообщений за период")):
         t, f = c.tx.fit(val, W - PAD - 24 - rx, 46, 28, "forum")
         c.tx.t(rx, ry + 36, t, f, BONE)
-        c.tx.t(rx, ry + 70, lab, font("med", 24), ASH)
-        ry += 88
+        c.tx.t(rx, ry + 86, lab, font("med", 30), ASH)
+        ry += 112
     y += ph + GAP
     # стена «день × час»
     py_, gx0 = 40, PAD + 82
@@ -281,22 +281,22 @@ def hours_card(data, period, days, day_names, day_full):
     wall_h = 7 * py_
     sec_h = 64 + wall_h + 92
     c.panel(y, y + sec_h)
-    c.tx.t(PAD + INNER, y + 46, "Когда пишут", font("forum", 34), BONE)
-    c.tx.t(W - PAD - INNER, y + 46, "чем крупнее ромб, тем больше", font("med", 24), ASH, "r")
+    c.tx.t(PAD + INNER, y + 46, "Когда пишут", font("forum", 40), BONE)
+    c.tx.t(W - PAD - INNER, y + 46, "чем крупнее ромб, тем больше", font("med", 30), ASH, "r")
     wy = y + 64
     charts.lozenge_wall(c.eng, gx0, wy, px_, py_, grid, peak_d, peak_h)
     for d, nm in enumerate(day_names):
         c.tx.t(PAD + INNER, wy + (d + 0.5) * py_ + 10, nm, font("forum", 28), BLOOD if d == peak_d else BONE)
     for h in range(0, 24, 3):
         c.tx.t(gx0 + (h + 0.5) * px_, wy + wall_h + 34, f"{h:02d}", font("forum", 28), BLOOD if h == peak_h else BONE, "m")
-    c.tx.t(PAD + INNER, wy + wall_h + 72, "реже → чаще", font("med", 24), ASH)
-    c.tx.t(W - PAD - INNER, wy + wall_h + 72, f"максимум за час: {num(max(max(r_) for r_ in grid))}", font("med", 24), ASH, "r")
+    c.tx.t(PAD + INNER, wy + wall_h + 72, "реже → чаще", font("med", 30), ASH)
+    c.tx.t(W - PAD - INNER, wy + wall_h + 72, f"максимум за час: {num(max(max(r_) for r_ in grid))}", font("med", 30), ASH, "r")
     y += sec_h + GAP
     # дни недели
     bar_h = 150
-    sec_h = 60 + bar_h + 100
+    sec_h = 60 + bar_h + 112
     c.panel(y, y + sec_h)
-    c.tx.t(PAD + INNER, y + 46, "По дням недели", font("forum", 34), BONE)
+    c.tx.t(PAD + INNER, y + 46, "По дням недели", font("forum", 40), BONE)
     base = y + 60 + 40 + bar_h
     vmax = max(by_day) or 1
     colw = (IW - 2 * INNER) / 7
@@ -307,7 +307,7 @@ def hours_card(data, period, days, day_names, day_full):
         charts.obelisk(c.eng, xc, min(60, colw * 0.6), base, hh, hot=hot, lite=True)
         c.tx.t(xc, base - hh - 12, num(v), font("forum", 30), BLOOD if hot else BONE, "m")
         c.tx.t(xc, base + 36, day_names[i], font("forum", 32), BLOOD if hot else BONE, "m")
-        c.tx.t(xc, base + 68, f"{round(v * 100 / total)}%", font("med", 26), ASH, "m")
+        c.tx.t(xc, base + 76, f"{round(v * 100 / total)}%", font("med", 30), ASH, "m")
     y += sec_h + GAP
     return c.finish(c.footer(y))
 
@@ -342,7 +342,7 @@ def me_card(data, photo_bytes, uid, day_labels):
     if data["kind"]:
         sub = (sub + " · " if sub else "") + data["kind"]
     if sub:
-        t, f = c.tx.fit(sub, iw, 26, 16, "med")
+        t, f = c.tx.fit(sub, iw, 32, 18, "med")
         c.tx.t(tx0, bot - 26, t, f, ASH)
     y = bot + GAP
     # девять показателей одной плитой, три в ряд
@@ -354,23 +354,23 @@ def me_card(data, photo_bytes, uid, day_labels):
              (n(data["total"]), "сообщений всего", BONE), (n(data["streak"]), "дней подряд пишет", BONE),
              (data["wpm"], "слов в сообщении", BONE), (rank_all, "место за всё время", BONE),
              (trend, "к прошлой неделе", BLOOD if trend.startswith("-") else BONE), (wk, wk_label, BONE)]
-    rh = 96
+    rh = 114
     c.panel(y, y + 3 * rh + 12)
     colw = IW / 3
     for k, (val, lab, colr) in enumerate(cells):
         cx_, ry = PAD + INNER + (k % 3) * colw, y + 12 + (k // 3) * rh
         vt, vf = c.tx.fit(str(val), colw - INNER - 14, 46, 26, "forum")
-        c.tx.t(cx_, ry + 44, vt, vf, colr)
-        lt, lf = c.tx.fit(lab, colw - INNER - 14, 24, 17, "med")
-        c.tx.t(cx_, ry + 76, lt, lf, ASH)
+        c.tx.t(cx_, ry + 48, vt, vf, colr)
+        lt, lf = c.tx.fit(lab, colw - INNER - 14, 30, 18, "med")
+        c.tx.t(cx_, ry + 92, lt, lf, ASH)
     y += 3 * rh + 12 + GAP
     # сообщения по дням
     avg = round(sum(data["daily"]) / max(1, len(data["daily"])))
     bar_h = 140
     sec_h = 60 + bar_h + 70
     c.panel(y, y + sec_h)
-    c.tx.t(PAD + INNER, y + 46, "По дням", font("forum", 34), BONE)
-    t, f = c.tx.fit(f"28 дней, в среднем {n(avg)}", 460, 24, 16, "med")
+    c.tx.t(PAD + INNER, y + 46, "По дням", font("forum", 40), BONE)
+    t, f = c.tx.fit(f"28 дней, в среднем {n(avg)}", 520, 30, 18, "med")
     c.tx.t(W - PAD - INNER, y + 46, t, f, ASH, "r")
     base = y + 60 + bar_h + 6
     daily = data["daily"]
@@ -381,7 +381,7 @@ def me_card(data, photo_bytes, uid, day_labels):
         xc = PAD + INNER + (i + 0.5) * cw2
         charts.obelisk(c.eng, xc, cw2 * 0.78, base, max(8.0, bar_h * v / vmax) if v else 6.0, hot=(i == pk), lite=True)
         if (i % 3 == 0 or i == len(daily) - 1) and i < len(day_labels):
-            c.tx.t(xc, base + 34, day_labels[i], font("med", 24), ASH, "m")
+            c.tx.t(xc, base + 34, day_labels[i], font("med", 30), ASH, "m")
     if avg:
         yy = base - bar_h * avg / vmax
         for xx in range(PAD + INNER, W - PAD - INNER, 24):
@@ -391,7 +391,7 @@ def me_card(data, photo_bytes, uid, day_labels):
     peak_h = data["hours"].index(max(data["hours"])) if data["d30"] else 0
     r_in, r_out = 52, 118
     Rend = r_out + 66 + 6
-    sec_h = 2 * Rend + 36
+    sec_h = 2 * Rend + 56
     c.panel(y, y + sec_h)
     acx, acy = PAD + 16 + Rend, y + sec_h / 2
     info = charts.astrolabe(c.eng, acx, acy, r_in, r_out, data["hours"], peak_h, hub_star=False, calm=True)
@@ -400,15 +400,15 @@ def me_card(data, photo_bytes, uid, day_labels):
     wx0 = acx + Rend + 34
     wy = y + 44
     c.tx.t(wx0, wy + 20, f"Пик в {peak_h:02d}:00", font("forum", 36), BLOOD)
-    wy += 64
+    wy += 68
     if words:
-        c.tx.t(wx0, wy + 16, "Любимые слова", font("med", 26), ASH)
-        wy += 40
+        c.tx.t(wx0, wy + 16, "Любимые слова", font("med", 30), ASH)
+        wy += 46
         peak = words[0][1] or 1
         for i, (w_, c_) in enumerate(words[:6]):
             sz = int(30 + 12 * (c_ / peak) ** 1.2)
             cnt = n(c_)
-            cf = font("med", 26)
+            cf = font("med", 30)
             t, f = c.tx.fit(w_, W - PAD - INNER - wx0 - c.tx.tw(cnt, cf) - 14, sz, 22, "forum")
             c.tx.t(wx0, wy + int(f.size * 0.74), t, f, BLOOD if i == 0 else BONE)
             c.tx.t(W - PAD - INNER, wy + int(f.size * 0.74), cnt, cf, BLOOD if i == 0 else ASH, "r")
@@ -421,7 +421,7 @@ def me_card(data, photo_bytes, uid, day_labels):
         for i, (w_, c_, pct) in enumerate(own):
             sz = int(34 + 12 * (pct / peak) ** 1.2)
             meta = f"{n(c_)} {times(c_)}, {pct}%"
-            mf = font("med", 24)
+            mf = font("med", 30)
             t, f = c.tx.fit(w_, IW - 2 * INNER - c.tx.tw(meta, mf) - 20, sz, 24, "forum")
             need = c.tx.tw(t, f) + 10 + c.tx.tw(meta, mf) + 30
             if xx > PAD + INNER and xx + need > W - PAD - INNER:
@@ -431,7 +431,7 @@ def me_card(data, photo_bytes, uid, day_labels):
             lh = max(lh, int(f.size * 0.74) + 8)
         sec_h = 76 + yy + lh + 24
         c.panel(y, y + sec_h)
-        c.tx.t(PAD + INNER, y + 46, "Фирменные слова", font("forum", 34), BONE)
+        c.tx.t(PAD + INNER, y + 46, "Фирменные слова", font("forum", 40), BONE)
         for t, f, meta, mf, px, py, i in pos:
             base_ = y + 76 + py + int(f.size * 0.74)
             c.tx.t(px, base_, t, f, BLOOD if i == 0 else BONE)

@@ -6,7 +6,7 @@ from pathlib import Path
 from fun_commands.engrave.core import ASH, BLACK, BONE
 
 _DIR = Path(__file__).resolve().parent.parent / "fonts"
-_FILES = {"black": "FiraSans-Black.ttf", "bold": "FiraSans-Bold.ttf", "med": "FiraSans-Medium.ttf", "forum": "Forum-Regular.ttf"}
+_FILES = {"black": "FiraSans-Black.ttf", "bold": "FiraSans-Bold.ttf", "med": "FiraSans-Bold.ttf", "forum": "Forum-Regular.ttf"}
 _FALLBACK = {
     "black": ["DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf", "Roboto-Bold.ttf"],
     "bold": ["DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf", "Roboto-Bold.ttf"],
@@ -18,7 +18,8 @@ _FALLBACK_DIRS = ["/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/dejavu/
                   "/usr/share/fonts/truetype/noto/", "/system/fonts/"]
 _fonts = {}
 _EMOJI_RE = re.compile("[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f\u200d]")
-STROKE = 2
+STROKE = 3                      # тёмная обводка вокруг букв: на телефоне текст не тонет в штриховке
+_THIN = ("Forum", "DejaVuSerif", "NotoSerif")   # тонкие гарнитуры: утолщаем заливкой на 1 px
 
 
 def font(role, size):
@@ -143,4 +144,6 @@ class TextLayer:
         d = ImageDraw.Draw(im)
         for x, y, s, f, fill, anchor in self.ops:
             d.text((x, y), s, font=f, fill=fill, anchor=anchor, stroke_width=STROKE, stroke_fill=BLACK)
+            if any(k in str(getattr(f, "path", "")) for k in _THIN):
+                d.text((x, y), s, font=f, fill=fill, anchor=anchor, stroke_width=1, stroke_fill=fill)
         return im

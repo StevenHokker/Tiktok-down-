@@ -1118,9 +1118,8 @@ def _engraved(name):
                 last_boxes = list(cards.last_boxes)
                 return png
             except Exception as e:                       # гравюра не должна ронять команду
-                import traceback
-                print(f"[stat_cards] гравюра не вышла ({name}): {e!r}, рисую классическую карточку")
-                traceback.print_exc()
+                import logging
+                logging.getLogger("stat_cards").error("гравюра не вышла (%s): %r, рисую классическую карточку", name, e, exc_info=True)
         return _classic[name](*args, **kwargs)
     run.__name__ = name
     run.__doc__ = _classic[name].__doc__

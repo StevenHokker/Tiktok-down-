@@ -72,6 +72,50 @@ def engrave(photo, w, h, name="?", hot=False, period=None):
     return img
 
 
+def _hue_rgb(name, shade=1.0):
+    """Свой цвет для каждого имени: насыщенный, но тёмный, чтобы ложился в красно-чёрную гамму."""
+    import colorsys
+    h = (sum(ord(c) * (i + 3) for i, c in enumerate(name or "?")) * 47 % 360) / 360.0
+    r, g, b = colorsys.hsv_to_rgb(h, 0.62, 0.62 * shade)
+    return int(r * 255), int(g * 255), int(b * 255)
+
+
+def colour(photo, w, h, name="?", hot=False, period=None):
+    """Цветной портрет: настоящие цвета фото, поверх тонкий гравюрный штрих и виньетка в тон карточки.
+    Без фото: цветная плита (цвет по имени) с тем же штрихом."""
+    from PIL import Image, ImageEnhance, ImageOps
+    w, h = int(w), int(h)
+    img = None
+    if photo:
+        try:
+            src = Image.open(io.BytesIO(photo)).convert("RGB")
+            sw, sh = src.size
+            aspect = w / h
+            cw, ch = (sw, int(sw / aspect)) if sw / sh < aspect else (int(sh * aspect), sh)
+            x0, y0 = (sw - cw) // 2, int((sh - ch) * 0.25)
+            src = src.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h), Image.LANCZOS)
+            src = ImageOps.autocontrast(src, cutoff=1)
+            img = ImageEnhance.Color(src).enhance(1.25)
+        except Exception:
+            img = None
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    if img is None:
+        base = np.array(_hue_rgb(name), np.float32)
+        grad = 0.75 + 0.45 * (1.0 - yy / h)
+        arr = base[None, None, :] * grad[..., None]
+        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+    arr = np.asarray(img, np.float32)
+    period = period or max(3.0, min(w, h) / 40.0)
+    a = math.radians(38)
+    c = (xx * math.cos(a) + yy * math.sin(a)) / period
+    line = np.abs((c - np.floor(c)) * 2 - 1)                    # 0..1 треугольная волна
+    arr *= (0.80 + 0.20 * np.clip(line * 1.6, 0, 1))[..., None]   # лёгкий штрих: фото остаётся узнаваемым
+    vig = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h * 0.46) / (h * 0.62)) ** 2)
+    arr *= (1.0 - 0.45 * np.clip(vig - 0.6, 0, 1) ** 1.4)[..., None]
+    arr *= np.array([1.0, 0.94, 0.94], np.float32)               # тёплый, чуть красный оттенок
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+
+
 def placeholder_letter(img, name, font_):
     """Буква на плите, если фото нет."""
     from PIL import ImageDraw
