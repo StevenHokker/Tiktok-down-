@@ -58,7 +58,7 @@ print("\n🧪 UNIT-ТЕСТЫ")
 tests = ROOT / "tests"
 
 if tests.exists():
-    # параллельный запуск (по процессу на ядро) с отчётом о самых медленных тестах: см. tools/run_tests.py
+    # параллельный запуск (до 3 процессов) с отчётом о самых медленных тестах: см. tools/run_tests.py
     sys.path.insert(0, str(ROOT))
     from tools import run_tests
 

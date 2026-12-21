@@ -3,20 +3,20 @@ import asyncio
 from contextlib import asynccontextmanager
 
 PER_CHAT_LIMIT = 2   # сколько загрузок одновременно в одном чате
-GLOBAL_LIMIT = 4     # сколько загрузок одновременно во всём боте
+GLOBAL_LIMIT = 3     # сколько загрузок одновременно во всём боте (TikTok и YouTube вместе)
 
 _chat = {}
-_glob = {}
+_glob = None
 
 
 def _sems(kind, chat_id):
     c = _chat.get((kind, chat_id))
     if c is None:
         c = _chat[(kind, chat_id)] = asyncio.Semaphore(PER_CHAT_LIMIT)
-    g = _glob.get(kind)
-    if g is None:
-        g = _glob[kind] = asyncio.Semaphore(GLOBAL_LIMIT)
-    return c, g
+    global _glob
+    if _glob is None:
+        _glob = asyncio.Semaphore(GLOBAL_LIMIT)
+    return c, _glob
 
 
 def busy(kind, chat_id):

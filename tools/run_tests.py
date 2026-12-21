@@ -1,6 +1,6 @@
 """Параллельный запуск unittest-тестов проекта с отчётом о падениях и самых медленных тестах.
 
-    python tools/run_tests.py                 # все тесты, по одному процессу на ядро
+    python tools/run_tests.py                 # все тесты, до 3 процессов
     python tools/run_tests.py -j 4            # четыре процесса
     python tools/run_tests.py -j 1            # последовательно (как обычный unittest)
     python tools/run_tests.py tests.test_engrave tests.test_court.CourtTest   # только выбранное
@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMINGS = ROOT / "tests" / ".timings.json"
 SPLIT_SECONDS = 6.0          # класс дольше этого режется по тестам
 DEFAULT_COST = 0.05          # оценка для теста без замера, секунд
+DEFAULT_JOBS = 3             # процессов по умолчанию (не больше числа ядер)
 
 
 def _iter_tests(suite):
@@ -117,7 +118,7 @@ def _run_task(ids):
 
 def run(names=(), jobs=None, slowest=10, quiet=False):
     """Запускает тесты. Возвращает True, если всё прошло. names: имена модулей/классов/тестов или пусто (все)."""
-    jobs = jobs or os.cpu_count() or 1
+    jobs = jobs or min(DEFAULT_JOBS, os.cpu_count() or 1)
     t0 = time.perf_counter()
     ids = _discover(names)
     timings = _load_timings()
@@ -194,7 +195,7 @@ def run(names=(), jobs=None, slowest=10, quiet=False):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*", help="модули/классы/тесты, например tests.test_engrave (по умолчанию все)")
-    ap.add_argument("-j", "--jobs", type=int, default=None, help="число процессов (по умолчанию по ядру на процесс)")
+    ap.add_argument("-j", "--jobs", type=int, default=None, help="число процессов (по умолчанию 3, но не больше числа ядер)")
     ap.add_argument("--slowest", type=int, default=10, help="сколько самых медленных тестов показать (0 = не показывать)")
     args = ap.parse_args(argv)
     return 0 if run(args.names, args.jobs, args.slowest) else 1
