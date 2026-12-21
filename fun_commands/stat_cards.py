@@ -1098,3 +1098,36 @@ def me_card(data, photo, uid, day_labels):
         y += line_h + 44
     end = footer(sh, y)
     return finish(sh, end)
+
+
+# ───────────────────────── гравюра ─────────────────────────
+# Все четыре карточки по умолчанию рисует fun_commands/engrave: чёрно-красная линогравюра (CairoSVG + NumPy + Pillow).
+# Если что-то пошло не так, карточка рисуется прежним «чёрным собором» выше. ENGRAVED = False выключает гравюру.
+ENGRAVED = True
+
+_classic = {"people_card": people_card, "words_card": words_card, "hours_card": hours_card, "me_card": me_card}
+
+
+def _engraved(name):
+    def run(*args, **kwargs):
+        global last_boxes
+        if ENGRAVED:
+            try:
+                from fun_commands.engrave import cards
+                png = getattr(cards, name)(*args, **kwargs)
+                last_boxes = list(cards.last_boxes)
+                return png
+            except Exception as e:                       # гравюра не должна ронять команду
+                import traceback
+                print(f"[stat_cards] гравюра не вышла ({name}): {e!r}, рисую классическую карточку")
+                traceback.print_exc()
+        return _classic[name](*args, **kwargs)
+    run.__name__ = name
+    run.__doc__ = _classic[name].__doc__
+    return run
+
+
+people_card = _engraved("people_card")
+words_card = _engraved("words_card")
+hours_card = _engraved("hours_card")
+me_card = _engraved("me_card")

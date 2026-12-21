@@ -36,6 +36,7 @@ class StatCardsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from PIL import Image
+        stat_cards.ENGRAVED = False                # эти тесты про классическую карточку; гравюра в tests/test_engrave.py
         cls.Image = Image
         cls.photos = {1: _jpeg()}
         cls.rows = [{"uid": i, "name": n, "value": 100 - i * 9, "sub": f"{10 - i}%"}
