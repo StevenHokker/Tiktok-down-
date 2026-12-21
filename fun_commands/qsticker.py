@@ -1,6 +1,6 @@
 """/q: сообщение в стикер-цитату. /qq: тот же стикер в личный набор участника.
 
-/qq отвечают на стикер, сделанный через /q: он попадает в личный набор того, кто вызвал /qq.
+/qq отвечают на стикер, сделанный через /q: он попадает в общий набор чата.
 Чьё сообщение было на стикере, не важно.
 Наборы создаются на аккаунте, под которым работает бот (так устроен Telegram для обычных аккаунтов).
 """
@@ -322,10 +322,10 @@ def _is_error(exc, *codes):
     return any(c.replace("_", "") in text for c in codes)
 
 
-async def add_to_pack(api, owner_id, user_id, name, webp):
-    """Добавляет стикер в набор участника, создавая набор при необходимости. -> (short_name, создан)."""
+async def add_to_pack(api, owner_id, chat_id, name, webp):
+    """Добавляет стикер в общий набор чата, создавая набор при необходимости. -> (short_name, создан)."""
     document = await api.upload(webp)
-    row = get_pack(owner_id, user_id)
+    row = get_pack(owner_id, chat_id)
     n = 1
     if row:
         n, short_name = row
@@ -338,7 +338,7 @@ async def add_to_pack(api, owner_id, user_id, name, webp):
             elif not _is_error(exc, "STICKERSET_INVALID"):
                 raise                               # удалён вручную: создаём заново
     title = f"Цитаты · {' '.join(name.split())[:45]}" + (f" · {n}" if n > 1 else "")
-    base = f"q{owner_id}_{user_id}_{n}"
+    base = f"q{owner_id}_{abs(chat_id)}_{n}"
     for short_name in (base, f"{base}_{int(time.time())}"):
         try:
             await api.create(short_name, title[:64], document)
@@ -346,7 +346,7 @@ async def add_to_pack(api, owner_id, user_id, name, webp):
             if short_name == base and _is_error(exc, "SHORT_NAME_OCCUPIED", "SHORTNAME_OCCUPIED"):
                 continue
             raise
-        save_pack(owner_id, user_id, n, short_name)
+        save_pack(owner_id, chat_id, n, short_name)
         return short_name, True
 
 
@@ -434,14 +434,14 @@ async def handle_qq(event):
         if reply is None or not is_q_sticker(event.chat_id, reply.id):
             await _say(event, "Ответь командой /qq на стикер, который я сделал по /q.")
             return
-        user_id = event.sender_id or event.chat_id
-        async with _locks.setdefault(user_id, asyncio.Lock()):
+        chat_id = event.chat_id
+        async with _locks.setdefault(chat_id, asyncio.Lock()):
             webp = await event.client.download_media(reply, file=bytes)
-            name = _display(await event.get_sender()) or "Аноним"
+            title = _display(await event.get_chat()) or "Чат"
             me = await event.client.get_me()
             short_name, created = await add_to_pack(
-                TelegramStickers(event.client), me.id, abs(user_id), name, webp)
-        head = "Набор создан, стикер добавлен" if created else "Стикер добавлен в твой набор"
+                TelegramStickers(event.client), me.id, chat_id, title, webp)
+        head = "Набор создан, стикер добавлен" if created else "Стикер добавлен в набор чата"
         await _say(event, f"✅ {head}:\nhttps://t.me/addstickers/{short_name}")
     except ImportError:
         await _say(event, "Для стикеров нужен Pillow: pkg install python-pillow")

@@ -96,6 +96,10 @@ class Packs(Base):
         self.add(FakeApi())
         self.assertTrue(self.add(FakeApi("StickersetInvalidError"))[1])
 
+    def test_group_id_gives_valid_name(self):
+        name = self.add(FakeApi(), user=-100123)[0]
+        self.assertRegex(name, r"^q[0-9]+(_[0-9]+)+$")
+
     def test_occupied_name(self):
         api = FakeApi(occupied=True)
         self.assertTrue(self.add(api)[1])
@@ -112,16 +116,16 @@ class AddBotSticker(Base):
         return SimpleNamespace(
             sender_id=5, chat_id=-1, id=1,
             get_reply_message=mock.AsyncMock(return_value=SimpleNamespace(id=reply_id, sender_id=999)),
-            get_sender=mock.AsyncMock(return_value=SimpleNamespace(first_name="Вася")),
+            get_chat=mock.AsyncMock(return_value=SimpleNamespace(title="Флудилка")),
             client=SimpleNamespace(send_human_message=mock.AsyncMock(),
                                    download_media=mock.AsyncMock(return_value=b"webp"),
                                    get_me=mock.AsyncMock(return_value=SimpleNamespace(id=1))))
 
-    def test_any_q_sticker_goes_to_callers_set(self):
+    def test_any_q_sticker_goes_to_chat_set(self):
         q.remember_sticker(-1, 77)
         with mock.patch.object(q, "add_to_pack", mock.AsyncMock(return_value=("set", True))) as add:
             run(q.handle_qq(self.event(77)))
-        self.assertEqual(add.call_args.args[1:], (1, 5, "Вася", b"webp"))
+        self.assertEqual(add.call_args.args[1:], (1, -1, "Флудилка", b"webp"))
 
     def test_other_messages_are_rejected(self):
         q.remember_sticker(-2, 77)          # тот же номер, но другой чат
