@@ -1,6 +1,7 @@
 """/q: сообщение в стикер-цитату. /qq: тот же стикер в личный набор участника.
 
-/qq принимает только собственные сообщения: в наборе участника лежат лишь его слова.
+/qq отвечают на стикер, сделанный через /q: он попадает в личный набор того, кто вызвал /qq.
+Чьё сообщение было на стикере, не важно.
 Наборы создаются на аккаунте, под которым работает бот (так устроен Telegram для обычных аккаунтов).
 """
 import asyncio
@@ -40,7 +41,18 @@ def _connect():
     conn.execute("CREATE TABLE IF NOT EXISTS colors (user_id INTEGER PRIMARY KEY, idx INTEGER UNIQUE NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS packs (owner_id INTEGER, user_id INTEGER, n INTEGER, "
                  "short_name TEXT NOT NULL, PRIMARY KEY (owner_id, user_id))")
+    conn.execute("CREATE TABLE IF NOT EXISTS made (chat_id INTEGER, msg_id INTEGER, PRIMARY KEY (chat_id, msg_id))")
     return conn
+
+
+def remember_sticker(chat_id, msg_id):
+    with closing(_connect()) as conn, conn:
+        conn.execute("INSERT OR IGNORE INTO made VALUES (?, ?)", (chat_id, msg_id))
+
+
+def is_q_sticker(chat_id, msg_id):
+    with closing(_connect()) as conn:
+        return conn.execute("SELECT 1 FROM made WHERE chat_id=? AND msg_id=?", (chat_id, msg_id)).fetchone() is not None
 
 
 def color_by_index(i):
@@ -384,10 +396,10 @@ async def _build(event, reply):
     return name, webp
 
 
-async def _source(event, command):
+async def _source(event):
     reply = await event.get_reply_message()
     if reply is None:
-        await _say(event, f"Ответь командой {command} на сообщение с текстом.")
+        await _say(event, "Ответь командой /q на сообщение с текстом.")
         return None
     if not (reply.raw_text or "").strip():
         await _say(event, "Пока я делаю стикеры только из текста (или подписи к фото).")
@@ -395,25 +407,20 @@ async def _source(event, command):
     return reply
 
 
-def is_own(event, reply):
-    """Своё сообщение: тот же участник, не пересланное и не через бота."""
-    sender = event.sender_id
-    return (sender is not None and sender > 0 and reply.sender_id == sender
-            and not getattr(reply, "fwd_from", None) and not getattr(reply, "via_bot_id", None))
-
-
 async def handle_q(event):
     try:
-        reply = await _source(event, "/q")
+        reply = await _source(event)
         if reply is None:
             return
         _, webp = await _build(event, reply)
         from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty
         bio = io.BytesIO(webp)
         bio.name = "sticker.webp"
-        await event.client.send_file(
+        sent = await event.client.send_file(
             event.chat_id, bio, reply_to=event.id,
             attributes=[DocumentAttributeSticker(alt=STICKER_EMOJI, stickerset=InputStickerSetEmpty())])
+        if sent is not None:
+            remember_sticker(event.chat_id, sent.id)
     except ImportError:
         await _say(event, "Для стикеров нужен Pillow: pkg install python-pillow")
     except Exception:
@@ -423,18 +430,17 @@ async def handle_q(event):
 
 async def handle_qq(event):
     try:
-        reply = await _source(event, "/qq")
-        if reply is None:
+        reply = await event.get_reply_message()
+        if reply is None or not is_q_sticker(event.chat_id, reply.id):
+            await _say(event, "Ответь командой /qq на стикер, который я сделал по /q.")
             return
-        if not is_own(event, reply):
-            await _say(event, "В набор можно добавить только собственное сообщение (не пересланное).")
-            return
-        user_id = event.sender_id
+        user_id = event.sender_id or event.chat_id
         async with _locks.setdefault(user_id, asyncio.Lock()):
-            name, webp = await _build(event, reply)
+            webp = await event.client.download_media(reply, file=bytes)
+            name = _display(await event.get_sender()) or "Аноним"
             me = await event.client.get_me()
             short_name, created = await add_to_pack(
-                TelegramStickers(event.client), me.id, user_id, name, webp)
+                TelegramStickers(event.client), me.id, abs(user_id), name, webp)
         head = "Набор создан, стикер добавлен" if created else "Стикер добавлен в твой набор"
         await _say(event, f"✅ {head}:\nhttps://t.me/addstickers/{short_name}")
     except ImportError:

@@ -107,26 +107,29 @@ class Packs(Base):
             self.add(FakeApi("FloodWaitError"))
 
 
-class OwnOnly(Base):
-    def msg(self, sender=5, fwd=None):
-        return SimpleNamespace(sender_id=sender, fwd_from=fwd, via_bot_id=None, raw_text="привет")
-
-    def test_rules(self):
-        event = SimpleNamespace(sender_id=5)
-        self.assertTrue(q.is_own(event, self.msg()))
-        self.assertFalse(q.is_own(event, self.msg(sender=6)))
-        self.assertFalse(q.is_own(event, self.msg(fwd=object())))
-        self.assertFalse(q.is_own(SimpleNamespace(sender_id=-100), self.msg(sender=-100)))
-
-    def test_qq_rejects_foreign_message(self):
-        event = SimpleNamespace(
+class AddBotSticker(Base):
+    def event(self, reply_id):
+        return SimpleNamespace(
             sender_id=5, chat_id=-1, id=1,
-            get_reply_message=mock.AsyncMock(return_value=self.msg(sender=6)),
-            client=SimpleNamespace(send_human_message=mock.AsyncMock()))
+            get_reply_message=mock.AsyncMock(return_value=SimpleNamespace(id=reply_id, sender_id=999)),
+            get_sender=mock.AsyncMock(return_value=SimpleNamespace(first_name="Вася")),
+            client=SimpleNamespace(send_human_message=mock.AsyncMock(),
+                                   download_media=mock.AsyncMock(return_value=b"webp"),
+                                   get_me=mock.AsyncMock(return_value=SimpleNamespace(id=1))))
+
+    def test_any_q_sticker_goes_to_callers_set(self):
+        q.remember_sticker(-1, 77)
+        with mock.patch.object(q, "add_to_pack", mock.AsyncMock(return_value=("set", True))) as add:
+            run(q.handle_qq(self.event(77)))
+        self.assertEqual(add.call_args.args[1:], (1, 5, "Вася", b"webp"))
+
+    def test_other_messages_are_rejected(self):
+        q.remember_sticker(-2, 77)          # тот же номер, но другой чат
+        event = self.event(77)
         with mock.patch.object(q, "add_to_pack") as add:
             run(q.handle_qq(event))
         add.assert_not_called()
-        self.assertIn("собственное", event.client.send_human_message.call_args.args[1])
+        self.assertIn("/q", event.client.send_human_message.call_args.args[1])
 
 
 if __name__ == "__main__":
