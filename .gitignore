@@ -107,3 +107,6 @@ __pycache__/
 
 theme.json
 theme.tmp
+
+# замеры времени тестов (tools/run_tests.py)
+tests/.timings.json

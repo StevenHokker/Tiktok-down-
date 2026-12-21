@@ -9,6 +9,8 @@
 import io
 import math
 import random
+import threading
+from collections import OrderedDict
 
 import numpy as np
 
@@ -91,8 +93,32 @@ def _stamp(layer, mask, cx, cy, k):
     layer.paste(ImageChops.lighter(layer.crop((x0, y0, x1, y1)), piece), (x0, y0))
 
 
+_BG_CACHE = OrderedDict()
+_BG_CACHE_MAX = 4                    # фон 1080×2900 весит ~9 МБ: держим несколько последних размеров
+_BG_LOCK = threading.Lock()
+
+
 def background(w, h, seed=1):
-    """Готический фон: RGB-картинка Pillow w×h. Самое яркое в нём заметно тусклее любого текста."""
+    """Готический фон: RGB-картинка Pillow w×h. Самое яркое в нём заметно тусклее любого текста.
+
+    Фон полностью определяется (w, h, seed), а считается ~0,8 с (три LANCZOS-сжатия больших слоёв), поэтому
+    результат кэшируется. Отдаётся копия: вызывающий может спокойно рисовать поверх."""
+    key = (int(w), int(h), int(seed))
+    with _BG_LOCK:
+        hit = _BG_CACHE.get(key)
+        if hit is not None:
+            _BG_CACHE.move_to_end(key)
+    if hit is None:
+        hit = _background_uncached(*key)
+        with _BG_LOCK:
+            _BG_CACHE[key] = hit
+            while len(_BG_CACHE) > _BG_CACHE_MAX:
+                _BG_CACHE.popitem(last=False)
+    return hit.copy()
+
+
+def _background_uncached(w, h, seed=1):
+    """Сам расчёт фона (см. background)."""
     from PIL import Image, ImageDraw, ImageFilter
     w, h = int(w), int(h)
     rnd = random.Random(int(seed) * 7919 + 13)

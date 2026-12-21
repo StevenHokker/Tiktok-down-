@@ -119,16 +119,33 @@ _noise_base = None
 
 def _noise(size, at):
     """Гауссов шум нужного размера. Генерируется один раз и режется по координатам детали:
-    зерно получается непрерывным по холсту, а effect_noise на каждую деталь больше не зовётся."""
-    global _noise_base
+    зерно получается непрерывным по холсту, а effect_noise на каждую деталь не зовётся.
+    Крупным деталям (больше базиса) базис один раз вырастает до нужного размера, кратного 512."""
+    global _noise_base, _NOISE_N
     w, h = size
-    if w > _NOISE_N or h > _NOISE_N:
-        return Image.effect_noise(size, 52)
+    need = max(w, h)
+    if need > _NOISE_N:
+        _NOISE_N = -(-need // 512) * 512
+        _noise_base = None
     if _noise_base is None:
         _noise_base = Image.effect_noise((_NOISE_N, _NOISE_N), 52)
-    x = at[0] % (_NOISE_N - w + 1)
-    y = at[1] % (_NOISE_N - h + 1)
+    n = _noise_base.size[0]
+    x = at[0] % (n - w + 1)
+    y = at[1] % (n - h + 1)
     return _noise_base.crop((x, y, x + w, y + h))
+
+
+def _over(img, color, at, mask):
+    """img.paste(color, at, mask), но только по области, где маска не нулевая.
+    Вне неё paste ничего не меняет (0 в маске = пиксель остаётся как был), так что результат тот же до бита,
+    а цена paste пропорциональна площади: у заливки детали «подушка» под размытие в разы больше самой маски."""
+    box = mask.getbbox()
+    if box is None:
+        return
+    if box != (0, 0) + mask.size:
+        mask = mask.crop(box)
+        at = (at[0] + box[0], at[1] + box[1])
+    img.paste(color, at, mask)
 
 
 def _blur(img, r):
@@ -150,6 +167,22 @@ def _dilate(mask, r):
     if r < 1:
         return mask
     return mask.filter(ImageFilter.GaussianBlur(r / 2.0)).point(_LUT)
+
+
+def _dilate_box(mask, r):
+    """То же, что _dilate, но считает только вокруг непустой части маски: (маска, смещение в исходной).
+    У гауссова размытия ограниченный носитель (~3σ), а за запасом 4σ+6 пикселей в маске нули, так что внутри
+    области результат совпадает с размытием всей картинки, а снаружи там и так 0 после порога _LUT."""
+    if r < 1:
+        return mask, (0, 0)
+    box = mask.getbbox()
+    if box is None:
+        return mask, (0, 0)
+    sigma = r / 2.0
+    m = int(sigma * 4) + 6
+    x0, y0 = max(0, box[0] - m), max(0, box[1] - m)
+    x1, y1 = min(mask.width, box[2] + m), min(mask.height, box[3] + m)
+    return mask.crop((x0, y0, x1, y1)).filter(ImageFilter.GaussianBlur(sigma)).point(_LUT), (x0, y0)
 
 
 # ───────────── перо ─────────────
@@ -234,34 +267,35 @@ class Canvas:
         at = box[:2]
         fill3 = tuple(fill[:3])
         if ow > 0:
-            self.img.paste(tuple(ink or edge(fill3)) + (255,), at, _dilate(sub, ow * k))
-        self.img.paste(fill3 + (255,), at, sub)
+            om, (ox, oy) = _dilate_box(sub, ow * k)
+            _over(self.img, tuple(ink or edge(fill3)) + (255,), (at[0] + ox, at[1] + oy), om)
+        _over(self.img, fill3 + (255,), at, sub)
         if shade or hl:
             d = max(1, int(rad * 0.55))
             if shade:
                 moved = _blur(ImageChops.offset(sub, -d, -d), rad)
                 soft = ImageChops.multiply(sub, ImageChops.invert(moved))
                 a = min(0.9, 0.42 + shade * 0.085)
-                self.img.paste(tuple(shade_col or _shade_tone(fill3))[:3] + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.5))))
+                _over(self.img, tuple(shade_col or _shade_tone(fill3))[:3] + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.5))))
                 # узкая жёсткая кромка тени: сохраняет «мультяшную» чёткость формы
                 thin = max(1, int(shade * k * 0.32))
                 rim = ImageChops.subtract(sub, ImageChops.offset(sub, -int(thin * 0.8), -thin))
-                self.img.paste(tuple(shade_col or _shade_tone(fill3))[:3] + (150,), at, rim)
+                _over(self.img, tuple(shade_col or _shade_tone(fill3))[:3] + (150,), at, rim)
             if hl:
                 moved = _blur(ImageChops.offset(sub, d, d), rad * 0.9)
                 soft = ImageChops.multiply(sub, ImageChops.invert(moved))
                 a = min(0.8, 0.22 + hl * 0.28)
-                self.img.paste(_glow_tone(fill3) + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.4))))
+                _over(self.img, _glow_tone(fill3) + (255,), at, soft.point(lambda v, a=a: int(min(255, v * a * 1.4))))
                 dd = max(1, int(hl * k * 0.7))
                 rim = ImageChops.subtract(sub, ImageChops.offset(sub, dd, dd))
-                self.img.paste(light(fill3, 0.55) + (255,), at, rim.point(lambda v: int(v * 0.8)))
+                _over(self.img, light(fill3, 0.55) + (255,), at, rim.point(lambda v: int(v * 0.8)))
         g = self.grain if tex is None else tex
         if g > 0 and min(bw, bh) > 18 and min(fill3) < 236:
             noise = _noise(sub.size, at)
             dk = ImageChops.multiply(sub, noise.point(lambda v, g=g: int(max(0, v - 132) * 7 * g)))
             lt = ImageChops.multiply(sub, noise.point(lambda v, g=g: int(max(0, 124 - v) * 7 * g)))
-            self.img.paste(_shade_tone(fill3) + (255,), at, dk.point(lambda v: v // 2))
-            self.img.paste(light(fill3, 0.5) + (255,), at, lt.point(lambda v: v // 2))
+            _over(self.img, _shade_tone(fill3) + (255,), at, dk.point(lambda v: v // 2))
+            _over(self.img, light(fill3, 0.5) + (255,), at, lt.point(lambda v: v // 2))
         return m
 
     def _region(self, mask, margin=0):
@@ -287,7 +321,7 @@ class Canvas:
             sub = ImageChops.multiply(sub, mask.crop(box))
         if alpha < 1.0:
             sub = sub.point(lambda v: int(v * alpha))
-        self.img.paste(tuple(color[:3]) + (255,), box[:2], sub)
+        _over(self.img, tuple(color[:3]) + (255,), box[:2], sub)
 
     def fur(self, mask, color, n=90, length=3.0, width=0.5, seed=1, bias=(0.0, 1.0), box=None):
         """Короткие штрихи шерсти внутри маски. bias: куда клонятся волоски (по умолчанию вниз)."""
@@ -303,7 +337,10 @@ class Canvas:
             mx, my = x + math.cos(a + 0.35) * ln * 0.55, y + math.sin(a + 0.35) * ln * 0.55
             d.line([(x * k, y * k), (mx * k, my * k), ((x + math.cos(a) * ln) * k, (y + math.sin(a) * ln) * k)],
                    fill=190, width=max(1, int(width * k)), joint="curve")
-        self.img.paste(tuple(color[:3]) + (255,), (0, 0), ImageChops.multiply(layer, mask))
+        box = self._region(mask)
+        if box is None:
+            return
+        _over(self.img, tuple(color[:3]) + (255,), box[:2], ImageChops.multiply(layer.crop(box), mask.crop(box)))
 
     def blush(self, x, y, rx, ry, color, alpha=0.55, blur=0.35):
         """Мягкий румянец без контура."""
@@ -326,7 +363,7 @@ class Canvas:
             return
         layer = Image.new("L", (self.W, self.H), 0)
         fn(Pen(ImageDraw.Draw(layer), self.k, 255))
-        self.img.paste(tuple(color[:3]) + (255,), box[:2], ImageChops.multiply(layer.crop(box), mask.crop(box)))
+        _over(self.img, tuple(color[:3]) + (255,), box[:2], ImageChops.multiply(layer.crop(box), mask.crop(box)))
 
     def glint(self, cx, cy, rx, ry=None, color=WHITE):
         self.pen(color).ell(cx, cy, rx, ry)

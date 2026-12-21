@@ -1,5 +1,6 @@
 import ast
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,19 +58,11 @@ print("\n🧪 UNIT-ТЕСТЫ")
 tests = ROOT / "tests"
 
 if tests.exists():
-    import unittest
+    # параллельный запуск (по процессу на ядро) с отчётом о самых медленных тестах: см. tools/run_tests.py
+    sys.path.insert(0, str(ROOT))
+    from tools import run_tests
 
-    suite = unittest.defaultTestLoader.discover(
-        str(tests),
-        pattern="test_*.py",
-        top_level_dir=str(ROOT)
-    )
-
-    result = unittest.TextTestRunner(
-        verbosity=1
-    ).run(suite)
-
-    if not result.wasSuccessful():
+    if not run_tests.run():
         errors.append("Unit-тесты завершились с ошибками.")
 else:
     print("⚠️ Папка tests отсутствует.")

@@ -18,6 +18,11 @@ def _noise(h, w, cell, rng, octaves=3):
     return acc / tot
 
 
+def _cmax(a):
+    """Максимум по трём каналам: то же, что максимум по последней оси, но в разы быстрее (numpy плохо редуцирует короткую ось)."""
+    return np.maximum(np.maximum(a[..., 0], a[..., 1]), a[..., 2])
+
+
 def press(im, seed=1, strength=1.0):
     """PIL RGB арт-слоя → PIL RGB с печатной фактурой."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -32,7 +37,7 @@ def press(im, seed=1, strength=1.0):
     sy = np.clip(yy + np.rint(dy).astype(np.int32), 0, h - 1)
     a = a[sy, sx]
     a = np.asarray(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.55)), np.float32)
-    ink = np.clip((a.max(axis=2) - 38.0) / 90.0, 0.0, 1.0)            # где краска, а где чёрный лист и дальний фон
+    ink = np.clip((_cmax(a) - 38.0) / 90.0, 0.0, 1.0)            # где краска, а где чёрный лист и дальний фон
     # 2. неровная пропечатка: давление печатного станка плывёт по листу, по вертикали волокнами
     p = _noise(h, w, 90, rng, 3) * 0.7 + _noise(h, w, 7, rng, 1) * 0.3
     fibre = _noise(h, w // 8 + 2, 40, rng, 1)
@@ -42,7 +47,7 @@ def press(im, seed=1, strength=1.0):
     press_k = 1.0 - (1.0 - press_k) * strength
     a *= (1.0 - ink * (1.0 - press_k))[..., None]
     # 3. сухая кисть: на мелких светлых штрихах краска местами не берётся
-    prot = np.clip((a.max(axis=2) - 170.0) / 50.0, 0.0, 1.0)
+    prot = np.clip((_cmax(a) - 170.0) / 50.0, 0.0, 1.0)
     dry = _noise(h, w, 5, rng, 2)
     dry_mask = (dry < 0.34 * (1.15 - p)) & (ink > 0.2)
     a[dry_mask] *= (0.35 + 0.55 * prot[dry_mask])[:, None]

@@ -5,9 +5,53 @@
 может быть красной линией на фоне, белой гравюрой на портрете или тёмной заливкой под текстом.
 Модуль ничего не знает про данные и Telegram.
 """
+import functools
 import math
+import threading
+from collections import OrderedDict
 
 K = 4                                     # запас по разрешению
+
+_MEMO_MAX = 96                            # масок в кэше на всё приложение (большие вроде сигила весят до ~2 МБ)
+_MEMO = OrderedDict()
+_MEMO_LOCK = threading.Lock()
+
+
+def _clone(v):
+    """Независимая копия результата: маски PIL копируются, tuple/list/dict обходятся рекурсивно."""
+    if hasattr(v, "copy") and hasattr(v, "getbbox"):
+        return v.copy()
+    if isinstance(v, tuple):
+        return tuple(_clone(x) for x in v)
+    if isinstance(v, list):
+        return [_clone(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _clone(x) for k, x in v.items()}
+    return v
+
+
+def _memo(fn):
+    """Орнамент зависит только от своих аргументов (seed-ы заданы явно), а рисуется с 4-кратным запасом и сжимается
+    LANCZOS: это самая дорогая часть карточек. Считаем один раз, отдаём копии: результат тот же до пикселя."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        key = (fn.__name__, args, tuple(sorted(kwargs.items())))
+        try:
+            hash(key)
+        except TypeError:
+            return fn(*args, **kwargs)                       # нехэшируемый аргумент: без кэша
+        with _MEMO_LOCK:
+            hit = _MEMO.get(key)
+            if hit is not None:
+                _MEMO.move_to_end(key)
+        if hit is None:
+            hit = fn(*args, **kwargs)
+            with _MEMO_LOCK:
+                _MEMO[key] = hit
+                while len(_MEMO) > _MEMO_MAX:
+                    _MEMO.popitem(last=False)
+        return _clone(hit)
+    return wrapper
 
 
 # ───────────────────────── геометрия ─────────────────────────
@@ -83,6 +127,7 @@ def star_points(cx, cy, r, inverted=True, rot=0.0):
              cy + math.sin(base + rot + i * 2 * math.pi / 5) * r) for i in range(5)]
 
 
+@_memo
 def pentagram(d, line=1.6, inverted=True, ring=True, double=False):
     """Пентаграмма в круге, маска d×d."""
     d = int(d)
@@ -103,6 +148,7 @@ _SKULL_R = [(0.0, -1.0), (0.44, -0.96), (0.76, -0.74), (0.88, -0.36), (0.83, 0.0
             (0.53, 0.60), (0.49, 0.74), (0.44, 0.92), (0.22, 1.0), (0.0, 1.02)]
 
 
+@_memo
 def skull(w, line=1.8, jaw=True):
     """Череп анфас: возвращает (контур, полости). Размер w по ширине, высота примерно 1.12·w."""
     w = int(w)
@@ -159,6 +205,7 @@ def _horn(sg, steps=44):
     return outer, inner, ribs
 
 
+@_memo
 def ram_skull(w, line=1.6):
     """Рогатый череп анфас с третьим глазом, клыками и серповидными бивнями (по гравюре-референсу).
     Возвращает словарь масок w×h: fill (силуэт, заливка костью), cut (чёрные впадины), outline (внешний контур),
@@ -210,6 +257,7 @@ def ram_skull(w, line=1.6):
     return {k: v.done() for k, v in P.items()}
 
 
+@_memo
 def horned(w, line=1.6):
     """Контур рогатого черепа линиями (без заливки): (линии, свечение третьего глаза). Для фона и мелких знаков."""
     from PIL import ImageChops
@@ -219,6 +267,7 @@ def horned(w, line=1.6):
 
 # ───────────────────────── сигил ─────────────────────────
 
+@_memo
 def sigil(d, line=1.6):
     """Большой круг-сигил: тройное кольцо, часовые засечки, пентаграмма, малые окружности в вершинах. Маска d×d."""
     d = int(d)
@@ -260,6 +309,7 @@ def sigil(d, line=1.6):
 
 # ───────────────────────── стрельчатая рама ─────────────────────────
 
+@_memo
 def lancet(w, h, inset=0, k=3):
     """Маска стрельчатого окна w×h: равносторонняя арка сверху, прямые стены вниз. inset: отступ внутрь."""
     from PIL import Image, ImageChops, ImageDraw
@@ -294,6 +344,7 @@ def tint(mask, color, op=1.0):
     return out
 
 
+@_memo
 def diamond(d, color, op=1.0):
     from PIL import Image, ImageDraw
     d = int(d)
@@ -344,6 +395,7 @@ def _flame(p, x, y, ang, length, curl, wid, lw):
         p.stroke([(cx_[i], cy_[i]), right[i + 1]], width=max(1, int(lw * 0.5)))
 
 
+@_memo
 def crown(w, line=1.4, spire=True):
     """Барочный венец над стрельчатой рамой: ланцетный шпиль с язычком пламени, две дуги-плеча и веер изогнутых
     листьев с каждой стороны (по гравюре-референсу). Маска w×h, h ≈ 0.62·w. Основание шпиля у нижнего края."""
@@ -375,6 +427,7 @@ def crown(w, line=1.4, spire=True):
     return p.done()
 
 
+@_memo
 def rose(d, line=1.3):
     """Роза сверху: тугая спираль в центре и три кольца лепестков-чашечек. Маска d×d."""
     d = int(d)
@@ -400,6 +453,7 @@ def rose(d, line=1.3):
     return p.done()
 
 
+@_memo
 def thorn_vine(w, h, seed=0, line=1.4, thorns=True):
     """Терновая лоза: плавная волна с шипами через равные промежутки и парой листьев. Маска w×h, лоза идёт сверху вниз."""
     import random
@@ -428,6 +482,7 @@ def thorn_vine(w, h, seed=0, line=1.4, thorns=True):
 
 # ───────────────────────── руны и кресты ─────────────────────────
 
+@_memo
 def glyph(d, seed, line=1.4):
     """Выдуманный знак вроде тех, что пишут вокруг сигила: 2–4 штриха и точка на сетке 3×4. Маска d×d."""
     import random
@@ -446,6 +501,7 @@ def glyph(d, seed, line=1.4):
     return p.done()
 
 
+@_memo
 def cross(d, line=1.6, inverted=False, leviathan=False):
     """Крест. inverted: перевёрнутый (длинная часть вверх, перекладина снизу). leviathan: двойная перекладина над знаком ∞."""
     d = int(d)
