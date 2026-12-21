@@ -204,78 +204,57 @@ def _avatar(photo, name, color, size):
 
 
 def render_sticker(name, text, color, photo=None, when=""):
-    """Стикер WEBP: ширина 512, высота до 512. Аватарка в кольце и неоновый пузырь цвета участника."""
+    """Стикер WEBP: ширина 512, высота до 512. Крупный текст в однотонном пузыре во всю ширину."""
     from PIL import Image, ImageDraw
     text = text.strip()
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS].rstrip() + "…"
     s = 2                                           # рисуем вдвое крупнее ради сглаживания
     W = 512 * s
-    ava, left, right = 76 * s, 98 * s, W - 14 * s
-    pad = 22 * s
-    inner = right - left - pad * 2
+    edge, pad, ava = 4 * s, 22 * s, 88 * s
+    inner = W - (edge + pad) * 2
+    head, foot = 116 * s, 46 * s
+    room = 512 * s - edge * 2 - head - foot
 
-    name_font = _font("FiraSans-Black.ttf", 29 * s)
+    name_font = _font("FiraSans-Black.ttf", 44 * s)
+    name_w = inner - ava - 16 * s
     title = tokens(" ".join(name.split()) or "Аноним")
-    if _line_width(title, name_font) > inner - 30 * s:
-        while title and _line_width(title + [("…", False)], name_font) > inner - 30 * s:
+    if _line_width(title, name_font) > name_w:
+        while title and _line_width(title + [("…", False)], name_font) > name_w:
             title.pop()
         title.append(("…", False))
 
-    head, foot, top = 56 * s, 36 * s, 16 * s
-    room = 512 * s - top * 2 - head - foot
-    for size in range(42, 17, -2):
-        font = _font("FiraSans-Medium.ttf", size * s)
-        step = int(size * s * 1.28)
+    words = text.split()
+    for size in range(96, 25, -4):                  # самый крупный кегль, при котором всё помещается
+        font = _font("FiraSans-Bold.ttf", size * s)
+        step = int(size * s * 1.22)
         lines = wrap(text, font, inner)
-        if len(lines) * step <= room:
+        whole = all(_line_width(tokens(w), font) <= inner for w in words)
+        if len(lines) * step <= room and (whole or size <= 46):
             break
     else:
         keep = max(1, room // step)
-        lines = lines[:keep]
-        while lines[-1] and _line_width(lines[-1] + [("…", False)], font) > inner:
-            lines[-1].pop()
-        lines[-1].append(("…", False))
+        if len(lines) > keep:
+            lines = lines[:keep]
+            while lines[-1] and _line_width(lines[-1] + [("…", False)], font) > inner:
+                lines[-1].pop()
+            lines[-1].append(("…", False))
 
-    need = max(_line_width(l, font) for l in lines + [[]])
-    need = max(need, _line_width(title, name_font) + 30 * s, 190 * s)
-    bw = int(min(inner, need)) + pad * 2
-    bh = head + len(lines) * step + foot
-    H = max(bh, ava) + top * 2
-    box = (left, top, left + bw, top + bh)
-
+    H = head + len(lines) * step + foot + edge * 2
+    box = (edge, edge, W - edge, H - edge)
     img = Image.new("RGBA", (W, H))
-    mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    md.rounded_rectangle(box, 30 * s, fill=255)
-    tail_y = top + bh - 34 * s
-    md.polygon([(left + 4 * s, tail_y - 16 * s), (left - 14 * s, tail_y + 20 * s), (left + 30 * s, tail_y + 12 * s)],
-               fill=255)
-    fill = tuple(int(c * 0.28) for c in color)    # один ровный тёмный тон цвета участника
-    img.paste(fill + (255,), (0, 0), mask)
-
     draw = ImageDraw.Draw(img)
-    quote = tuple(int(c * 0.45) for c in color)
-    draw.text((box[2] - 14 * s, top - 18 * s), "”", font=_font("FiraSans-Black.ttf", 150 * s),
-              fill=quote + (255,), anchor="ra")
-    draw.rounded_rectangle(box, 30 * s, outline=color + (255,), width=3 * s)
-    _draw_line(img, draw, (left + pad, top + 14 * s), title, name_font, color + (255,))
+    draw.rounded_rectangle(box, 40 * s, fill=tuple(int(c * 0.28) for c in color) + (255,),
+                           outline=color + (255,), width=6 * s)
+    x, y = edge + pad, edge + 16 * s
+    img.alpha_composite(_avatar(photo, name, color, ava), (x, y))
+    _draw_line(img, draw, (x + ava + 16 * s, y + 16 * s), title, name_font, color + (255,))
     for i, line in enumerate(lines):
-        _draw_line(img, draw, (left + pad, top + head + i * step), line, font, (246, 246, 252, 255))
+        _draw_line(img, draw, (x, edge + head + i * step), line, font, (255, 255, 255, 255))
     if when:
-        draw.text((box[2] - pad, box[3] - 12 * s), when, font=_font("FiraSans-Medium.ttf", 19 * s),
+        draw.text((box[2] - pad, box[3] - 14 * s), when, font=_font("FiraSans-Medium.ttf", 28 * s),
                   fill=color + (255,), anchor="rs")
-    draw.rounded_rectangle((left + pad, box[3] - 22 * s, left + pad + 46 * s, box[3] - 17 * s), 3 * s, fill=color)
-
-    ay = top + bh - ava
-    draw.ellipse((6 * s, ay - 2 * s, 6 * s + ava + 8 * s, ay + ava + 6 * s), outline=color, width=4 * s)
-    img.alpha_composite(_avatar(photo, name, color, ava - 4 * s), (12 * s, ay + 4 * s))
-    # искры
-    for cx, cy, r in ((34 * s, max(20 * s, ay - 34 * s), 11 * s), (66 * s, max(12 * s, ay - 62 * s), 6 * s)):
-        if cy + r < ay:
-            draw.polygon([(cx, cy - r), (cx + r // 4, cy - r // 4), (cx + r, cy), (cx + r // 4, cy + r // 4),
-                          (cx, cy + r), (cx - r // 4, cy + r // 4), (cx - r, cy), (cx - r // 4, cy - r // 4)],
-                         fill=color)
+    draw.rounded_rectangle((x, box[3] - 28 * s, x + 64 * s, box[3] - 20 * s), 4 * s, fill=color)
 
     img = img.resize((512, H // s), Image.LANCZOS)
     out = io.BytesIO()
