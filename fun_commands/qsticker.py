@@ -1,5 +1,6 @@
 """/q: сообщение в стикер-цитату. /qq: тот же стикер в личный набор участника.
 
+/q3: несколько сообщений подряд (от того, на которое ответили, вниз; без ответа: последние перед командой).
 /qq отвечают на стикер, сделанный через /q: он попадает в общий набор чата.
 Чьё сообщение было на стикере, не важно.
 Наборы создаются на аккаунте, под которым работает бот (так устроен Telegram для обычных аккаунтов).
@@ -17,6 +18,7 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
+from internals import blocked_users
 
 log = get_logger("qsticker")
 
@@ -29,6 +31,7 @@ EMOJI_FONTS = (
 PALETTE = ((255, 92, 122), (255, 159, 67), (254, 211, 48), (46, 213, 115), (0, 210, 211),
            (72, 156, 255), (146, 112, 255), (232, 98, 255), (163, 230, 53), (255, 121, 198))
 MAX_CHARS = 700
+MAX_MESSAGES = 10
 SET_LIMIT = 120          # столько статичных стикеров вмещает набор
 STICKER_EMOJI = "💬"
 
@@ -203,60 +206,83 @@ def _avatar(photo, name, color, size):
     return face
 
 
-def render_sticker(name, text, color, photo=None, when=""):
-    """Стикер WEBP: ширина 512, высота до 512. Крупный текст в однотонном пузыре во всю ширину."""
+def render_sticker(blocks, when=""):
+    """Стикер WEBP из блоков (имя, цвет, аватарка, [тексты]): у каждого автора свой однотонный пузырь."""
     from PIL import Image, ImageDraw
-    text = text.strip()
-    if len(text) > MAX_CHARS:
-        text = text[:MAX_CHARS].rstrip() + "…"
     s = 2                                           # рисуем вдвое крупнее ради сглаживания
     W = 512 * s
-    edge, pad, ava = 4 * s, 22 * s, 88 * s
+    single = len(blocks) == 1
+    edge, pad, gap = 4 * s, 22 * s, 8 * s
     inner = W - (edge + pad) * 2
-    head, foot = 116 * s, 46 * s
-    room = 512 * s - edge * 2 - head - foot
+    ava = (88 if single else 60) * s
+    head, foot, last_foot = ava + 28 * s, 18 * s, 46 * s
+    limit = max(60, MAX_CHARS // sum(len(b[3]) for b in blocks))
+    blocks = [(n, c, ph, [t.strip() if len(t.strip()) <= limit else t.strip()[:limit].rstrip() + "…"
+                          for t in texts]) for n, c, ph, texts in blocks]
 
-    name_font = _font("FiraSans-Black.ttf", 44 * s)
-    name_w = inner - ava - 16 * s
-    title = tokens(" ".join(name.split()) or "Аноним")
-    if _line_width(title, name_font) > name_w:
-        while title and _line_width(title + [("…", False)], name_font) > name_w:
-            title.pop()
-        title.append(("…", False))
+    def height(wrapped, step):
+        total = edge * 2 + gap * (len(wrapped) - 1) + foot * (len(wrapped) - 1) + last_foot
+        for messages in wrapped:
+            total += head + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3)
+        return total
 
-    words = text.split()
-    for size in range(96, 25, -4):                  # самый крупный кегль, при котором всё помещается
+    words = [w for b in blocks for t in b[3] for w in t.split()]
+    for size in range(96 if single else 64, 25, -4):    # самый крупный кегль, при котором всё помещается
         font = _font("FiraSans-Bold.ttf", size * s)
         step = int(size * s * 1.22)
-        lines = wrap(text, font, inner)
+        wrapped = [[wrap(t, font, inner) for t in b[3]] for b in blocks]
         whole = all(_line_width(tokens(w), font) <= inner for w in words)
-        if len(lines) * step <= room and (whole or size <= 46):
+        if height(wrapped, step) <= 512 * s and (whole or size <= 46):
             break
     else:
-        keep = max(1, room // step)
-        if len(lines) > keep:
-            lines = lines[:keep]
-            while lines[-1] and _line_width(lines[-1] + [("…", False)], font) > inner:
-                lines[-1].pop()
-            lines[-1].append(("…", False))
+        while height(wrapped, step) > 512 * s:          # урезаем самое длинное сообщение
+            longest = max((m for b in wrapped for m in b), key=len)
+            if len(longest) == 1:
+                break
+            longest.pop()
+            while longest[-1] and _line_width(longest[-1] + [("…", False)], font) > inner:
+                longest[-1].pop()
+            if longest[-1][-1:] != [("…", False)]:
+                longest[-1].append(("…", False))
 
-    H = head + len(lines) * step + foot + edge * 2
-    box = (edge, edge, W - edge, H - edge)
+    H = height(wrapped, step)
     img = Image.new("RGBA", (W, H))
     draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle(box, 40 * s, fill=tuple(int(c * 0.28) for c in color) + (255,),
-                           outline=color + (255,), width=6 * s)
-    x, y = edge + pad, edge + 16 * s
-    img.alpha_composite(_avatar(photo, name, color, ava), (x, y))
-    _draw_line(img, draw, (x + ava + 16 * s, y + 16 * s), title, name_font, color + (255,))
-    for i, line in enumerate(lines):
-        _draw_line(img, draw, (x, edge + head + i * step), line, font, (255, 255, 255, 255))
-    if when:
-        draw.text((box[2] - pad, box[3] - 14 * s), when, font=_font("FiraSans-Medium.ttf", 28 * s),
-                  fill=color + (255,), anchor="rs")
-    draw.rounded_rectangle((x, box[3] - 28 * s, x + 64 * s, box[3] - 20 * s), 4 * s, fill=color)
+    name_font = _font("FiraSans-Black.ttf", (44 if single else 34) * s)
+    name_w = inner - ava - 16 * s
+    top = edge
+    for k, ((name, color, photo, _), messages) in enumerate(zip(blocks, wrapped)):
+        last = k == len(blocks) - 1
+        bh = head + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
+            + (last_foot if last else foot)
+        box = (edge, top, W - edge, top + bh)
+        draw.rounded_rectangle(box, 40 * s, fill=tuple(int(c * 0.28) for c in color) + (255,),
+                               outline=color + (255,), width=6 * s)
+        x, y = edge + pad, top + 16 * s
+        img.alpha_composite(_avatar(photo, name, color, ava), (x, y))
+        title = tokens(" ".join(name.split()) or "Аноним")
+        if _line_width(title, name_font) > name_w:
+            while title and _line_width(title + [("…", False)], name_font) > name_w:
+                title.pop()
+            title.append(("…", False))
+        _draw_line(img, draw, (x + ava + 16 * s, y + (ava - name_font.size) // 2 - 4 * s),
+                   title, name_font, color + (255,))
+        y = top + head
+        for message in messages:
+            for line in message:
+                _draw_line(img, draw, (x, y), line, font, (255, 255, 255, 255))
+                y += step
+            y += step // 3
+        if last:
+            if when:
+                draw.text((box[2] - pad, box[3] - 14 * s), when, font=_font("FiraSans-Medium.ttf", 28 * s),
+                          fill=color + (255,), anchor="rs")
+            draw.rounded_rectangle((x, box[3] - 28 * s, x + 64 * s, box[3] - 20 * s), 4 * s, fill=color)
+        top += bh + gap
 
     img = img.resize((512, H // s), Image.LANCZOS)
+    if img.height > 512:                            # очень много авторов: уменьшаем целиком
+        img = img.resize((round(512 * 512 / img.height), 512), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, "WEBP", lossless=True)
     if out.tell() > 500 * 1024:                     # лимит Telegram на статичный стикер 512 КБ
@@ -345,9 +371,9 @@ def _display(entity):
     return full or getattr(entity, "title", None) or getattr(entity, "username", None) or ""
 
 
-async def _build(event, reply):
-    """Автор (для пересланных — настоящий), аватарка и цвет -> (имя, webp)."""
-    fwd = getattr(reply, "forward", None)
+async def _author(client, message):
+    """Автор (для пересланных настоящий) -> (id, имя, аватарка)."""
+    fwd = getattr(message, "forward", None)
     entity, author_id = None, None
     try:
         if fwd is not None:
@@ -355,43 +381,66 @@ async def _build(event, reply):
             author_id = fwd.sender_id or fwd.chat_id
             name = _display(entity) or fwd.from_name or "Аноним"
         else:
-            entity = await reply.get_sender()
-            author_id = reply.sender_id
+            entity = await message.get_sender()
+            author_id = message.sender_id
             name = _display(entity) or "Аноним"
     except Exception:
         name = "Аноним"
     photo = None
     if entity is not None:
         try:
-            photo = await event.client.download_profile_photo(entity, file=bytes, download_big=False)
+            photo = await client.download_profile_photo(entity, file=bytes, download_big=False)
         except Exception:
             log.debug("Аватарка не получена", exc_info=True)
     if author_id is None:                           # скрытый автор: цвет по имени
         author_id = -sum((i + 1) * ord(c) for i, c in enumerate(name))
-    when = reply.date.astimezone().strftime("%H:%M") if getattr(reply, "date", None) else ""
-    color = user_color(author_id)
-    webp = await asyncio.get_running_loop().run_in_executor(
-        None, render_sticker, name, reply.raw_text, color, photo, when)
-    return name, webp
+    return author_id, name, photo
 
 
-async def _source(event):
+def _usable(chat_id, message):
+    text = (getattr(message, "raw_text", "") or "").strip()
+    return bool(text) and not text.startswith("/") and not blocked_users.is_blocked(chat_id, message.sender_id)
+
+
+async def collect(event, count):
+    """Сообщения для стикера по порядку. count=None: только то, на которое ответили."""
     reply = await event.get_reply_message()
-    if reply is None:
-        await _say(event, "Ответь командой /q на сообщение с текстом.")
-        return None
-    if not (reply.raw_text or "").strip():
-        await _say(event, "Пока я делаю стикеры только из текста (или подписи к фото).")
-        return None
-    return reply
+    if count is None:
+        return [reply] if reply is not None and (reply.raw_text or "").strip() else []
+    count = max(1, min(count, MAX_MESSAGES))
+    if reply is not None:                           # от него и вниз
+        found = await event.client.get_messages(
+            event.chat_id, limit=count + 20, min_id=reply.id - 1, max_id=event.id, reverse=True)
+        return [m for m in found if _usable(event.chat_id, m)][:count]
+    found = await event.client.get_messages(event.chat_id, limit=count + 20, max_id=event.id)
+    return [m for m in found if _usable(event.chat_id, m)][:count][::-1]
+
+
+async def _build(event, messages):
+    blocks, authors, previous = [], {}, None
+    for message in messages:
+        fwd = getattr(message, "forward", None)
+        key = (message.sender_id, getattr(fwd, "sender_id", None), getattr(fwd, "from_name", None))
+        if key not in authors:
+            authors[key] = await _author(event.client, message)
+        author_id, name, photo = authors[key]
+        if (author_id, name) != previous:
+            blocks.append((name, user_color(author_id), photo, []))
+            previous = (author_id, name)
+        blocks[-1][3].append(message.raw_text)
+    date = getattr(messages[-1], "date", None)
+    when = date.astimezone().strftime("%H:%M") if date else ""
+    return await asyncio.get_running_loop().run_in_executor(None, render_sticker, blocks, when)
 
 
 async def handle_q(event):
     try:
-        reply = await _source(event)
-        if reply is None:
+        number = event.pattern_match.group(1)
+        messages = await collect(event, int(number) if number else None)
+        if not messages:
+            await _say(event, "Ответь командой /q на сообщение с текстом или напиши /q3 для нескольких.")
             return
-        _, webp = await _build(event, reply)
+        webp = await _build(event, messages)
         from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty
         bio = io.BytesIO(webp)
         bio.name = "sticker.webp"
@@ -433,5 +482,5 @@ async def handle_qq(event):
 
 
 def register_qsticker(client):
-    client.on(events.NewMessage(pattern=r"(?i)^/(?:q)(?:@\w+)?\s*$"))(handle_q)
+    client.on(events.NewMessage(pattern=r"(?i)^/(?:q)(?:@\w+)?(?:\s*(\d{1,3}))?(?:@\w+)?\s*$"))(handle_q)
     client.on(events.NewMessage(pattern=r"(?i)^/(?:qq)(?:@\w+)?\s*$"))(handle_qq)

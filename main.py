@@ -466,6 +466,7 @@ async def _whitelist_dispatch(callback, event):
     parts = text.split()
 
     command = parts[0].split("@")[0].lower() if parts else ""
+    command = re.sub(r"^/q\d+$", "/q", command)
 
     # PATCH_VOTE_ONLY: обработчик оценок ловит все сообщения, но ему нужны
     # только «+» и «-». Иначе он первым попадает в журнал команд

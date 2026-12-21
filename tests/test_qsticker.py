@@ -34,7 +34,7 @@ class Colors(Base):
 class Render(Base):
     def check(self, text, name="Вася"):
         from PIL import Image
-        data = q.render_sticker(name, text, (255, 92, 122), None, "12:30")
+        data = q.render_sticker([(name, (255, 92, 122), None, [text])], "12:30")
         im = Image.open(io.BytesIO(data))
         self.assertEqual(im.format, "WEBP")
         self.assertEqual(im.width, 512)
@@ -52,6 +52,31 @@ class Render(Base):
 
     def test_emoji_cluster_is_one_token(self):
         self.assertEqual(len(q.tokens("👨\u200d👩\u200d👧")), 1)
+
+
+    def test_many_authors(self):
+        from PIL import Image
+        blocks = [(f"Имя {i}", q.color_by_index(i), None, ["длинное сообщение " * 30]) for i in range(10)]
+        self.assertLessEqual(max(Image.open(io.BytesIO(q.render_sticker(blocks))).size), 512)
+
+
+class Several(Base):
+    def msg(self, i, text, sender=5):
+        return SimpleNamespace(id=i, raw_text=text, sender_id=sender)
+
+    def event(self, reply, found):
+        return SimpleNamespace(chat_id=-1, id=100, get_reply_message=mock.AsyncMock(return_value=reply),
+                               client=SimpleNamespace(get_messages=mock.AsyncMock(return_value=found)))
+
+    def test_down_from_reply(self):
+        a, b, c = self.msg(1, "раз"), self.msg(2, "/q"), self.msg(3, "два")
+        event = self.event(a, [a, b, c])
+        self.assertEqual(run(q.collect(event, 2)), [a, c])
+        self.assertEqual(event.client.get_messages.call_args.kwargs["min_id"], 0)
+
+    def test_last_ones_without_reply(self):
+        a, b, c = self.msg(1, "раз"), self.msg(2, "два"), self.msg(3, "три")
+        self.assertEqual(run(q.collect(self.event(None, [c, b, a]), 2)), [b, c])
 
 
 class FakeApi:
