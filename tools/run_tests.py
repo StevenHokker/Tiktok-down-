@@ -166,6 +166,12 @@ def run(names=(), jobs=None, slowest=10, quiet=False):
             futures = [pool.submit(_run_task, chunk) for _, chunk in tasks]
             for f in as_completed(futures):
                 take(f.result())
+                done, bad = merged["run"], len(merged["failures"]) + len(merged["errors"])
+                k = min(20, done * 20 // max(1, len(ids)))
+                pct = min(100, done * 100 // max(1, len(ids)))
+                color = 31 if bad else 32
+                print(f"\r\033[{color}m{'█' * k}{'░' * (20 - k)}\033[0m {pct:3}% ✗{bad}", end="", flush=True)
+            print()
 
     total = time.perf_counter() - t0
     if merged["durations"]:
