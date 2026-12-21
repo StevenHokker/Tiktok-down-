@@ -2,6 +2,10 @@
 from pathlib import Path
 
 PATCHES = (
+    # аккаунт бота остаётся «в сети», чтобы не тормозить после переключения в приложении
+    ("main.py", "    start_auto_backup()\n",
+     "    start_auto_backup()\n    from internals.keep_online import start_keep_online\n"
+     "    start_keep_online(client)\n", "start_keep_online"),
     ("main.py", "register_weather(client)\n",
      "register_weather(client)\nfrom fun_commands.qsticker import register_qsticker\nregister_qsticker(client)\n",
      "register_qsticker"),

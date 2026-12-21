@@ -1131,6 +1131,8 @@ async def main():
 
     from tools.auto_backup import start_auto_backup
     start_auto_backup()
+    from internals.keep_online import start_keep_online
+    start_keep_online(client)
     from publishing.site_sync import start_site_sync
     start_site_sync()
 
