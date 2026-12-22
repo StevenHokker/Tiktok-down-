@@ -258,7 +258,7 @@ def render_sticker(blocks, when=""):
         if height(wrapped, step) <= 512 * s and (whole or size <= 36):
             break
     else:
-        while height(wrapped, step) > 512 * s:          # урезаем самое длинное сообщение
+        while height(wrapped, step) > (512 if sum(map(len, wrapped)) == 1 else 900) * s:   # несколько сообщений не режем зря
             longest = max((m for b in wrapped for m in b), key=len)
             if len(longest) == 1:
                 break
