@@ -32,6 +32,15 @@ class ServiceReportTest(unittest.TestCase):
         self.assertIn("Архивов на диске: 1", text)
         self.assertNotIn("Последний: ещё не делался", text)
 
+    def test_external_backup_folder_is_counted(self):
+        project, folder = self.root / "project", self.root / "external"
+        project.mkdir()
+        folder.mkdir()
+        (folder / "autobackup_data_20260101_120000.zip").write_bytes(b"x" * 2048)
+        with mock.patch.object(S.ab, "BACKUP_DIR", folder):
+            text = S.build_status(project)
+        self.assertIn("Архивы бэкапов во внешней папке: 2,0 КБ, архивов: 1", text)
+
 
 if __name__ == "__main__":
     unittest.main()

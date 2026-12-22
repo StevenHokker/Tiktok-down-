@@ -179,7 +179,7 @@ def _trash_lines(root, st, now):
 
 def _project_lines(root):
     own, extra = project_sizes(root)
-    about = {".git": "история версий git", "бэкапы": "служебные файлы автобэкапа, архивы лежат отдельно",
+    about = {".git": "история версий git", "бэкапы": "служебные файлы в папке проекта",
              "корзина": "удалённое сборщиком, ждёт очистки", "загрузки": "скачанные видео и файлы",
              "логи": "журналы работы бота"}
     known = {".git", "auto_backups", ".trash", "logs",
@@ -200,6 +200,11 @@ def _project_lines(root):
         lines.append(f"  · остальное: {M.fmt_size(sum(s for s, _ in top[5:]))}")
     lines += ["", f"Служебное: {M.fmt_size(sum(extra.values()))}"]
     lines += [f"  · {k}: {M.fmt_size(v)} ({about[k]})" for k, v in extra.items()]
+    ext = ab.BACKUP_DIR
+    if root.resolve() not in ext.resolve().parents:
+        count = len(ab.list_backups())
+        lines += ["", f"Архивы бэкапов во внешней папке: {M.fmt_size(_tree(ext))}, архивов: {count}",
+                  f"  · {ext}", "  · в «всего в папке» не входят"]
     return lines
 
 
