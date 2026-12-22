@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
 from tests._stubs import needs_cairosvg  # noqa: E402
 
-from fun_commands import weather  # noqa: E402
+from fun_commands.weather_art import command as weather  # noqa: E402
 from fun_commands.weather_art import pipeline  # noqa: E402
 from fun_commands.weather_art.sky_numpy import generate_paper_grain_numpy, generate_sky_numpy  # noqa: E402
 from tests.test_weather import PLACE, forecast  # noqa: E402

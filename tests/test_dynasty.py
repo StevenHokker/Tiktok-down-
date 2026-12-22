@@ -4,7 +4,7 @@ import unittest
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import marriage as m
+from fun_commands.family import marriage as m
 from tree_site.image import build_html
 from tests.test_shelter import Base
 

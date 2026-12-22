@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
 
-from fun_commands import stat_cards  # noqa: E402
+from fun_commands.stats import stat_cards  # noqa: E402
 from fun_commands.engrave import cards, charts, frames, photo, press, sigils  # noqa: E402
 from fun_commands.engrave.core import BLACK, BLOOD, CARMINE, CRIMSON, Scene  # noqa: E402
 from fun_commands.engrave.engine import EngravingEngine  # noqa: E402

@@ -8,7 +8,7 @@ from unittest import mock
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import qsticker as q
+from fun_commands.stickers import qsticker as q
 
 
 def run(coro):

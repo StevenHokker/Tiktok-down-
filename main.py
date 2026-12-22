@@ -678,7 +678,7 @@ async def whitelist_commands(event):
         # Базы статистики удалённого чата стираются.
         if cursor.rowcount:
             try:
-                from fun_commands.chat_stats import forget_chat as forget_chat_stats
+                from fun_commands.stats.chat_stats import forget_chat as forget_chat_stats
                 await forget_chat_stats(target_id)
             except Exception:
                 log.warning("Не удалось стереть статистику чата %s", target_id, exc_info=True)
@@ -1005,15 +1005,15 @@ _original_add_event_handler(
 
 # ═══════════ РЕГИСТРАЦИЯ МОДУЛЕЙ ═══════════
 
-from fun_commands.pidor import register_pidor
-from fun_commands.predictions import register_predictions
+from fun_commands.games.pidor import register_pidor
+from fun_commands.games.predictions import register_predictions
 from fun_commands.sud.court import register_court
-from fun_commands.warcrime import register_warcrime
-from fun_commands.reputation import register_reputation
-from fun_commands.treat import register_treat
-from fun_commands.marriage import register_marriage
-from fun_commands.fake_news import register_fake_news
-from fun_commands.chat_stats import register_chat_stats
+from fun_commands.games.warcrime import register_warcrime
+from fun_commands.social.reputation import register_reputation
+from fun_commands.social.treat import register_treat
+from fun_commands.family.marriage import register_marriage
+from fun_commands.games.fake_news import register_fake_news
+from fun_commands.stats.chat_stats import register_chat_stats
 
 register_pidor(client)
 register_predictions(client)
@@ -1024,13 +1024,13 @@ register_treat(client)
 register_marriage(client)
 register_fake_news(client)
 register_chat_stats(client)
-from fun_commands.amelius import register_amelius
+from fun_commands.games.amelius import register_amelius
 register_amelius(client)
-from fun_commands.chat_cards import register_chat_cards
+from fun_commands.stats.chat_cards import register_chat_cards
 register_chat_cards(client)
-from fun_commands.weather import register_weather
+from fun_commands.weather_art.command import register_weather
 register_weather(client)
-from fun_commands.qsticker import register_qsticker
+from fun_commands.stickers.qsticker import register_qsticker
 register_qsticker(client)
 
 # TAMAGOTCHI: общий питомец чата
@@ -1154,7 +1154,7 @@ async def main():
 
     # Аватарки участников древа: фото профиля из Telegram кладутся в кэш и попадают в кружки на странице.
     try:
-        from fun_commands.avatars import start_avatar_refresher
+        from fun_commands.stats.avatars import start_avatar_refresher
         start_avatar_refresher(client)
     except Exception:
         log.warning("Аватарки древа не запущены", exc_info=True)
@@ -1162,7 +1162,7 @@ async def main():
     log.info("Вход выполнен: %s (id %s)", me.first_name, me.id)
 
     # Статистика чата: сбор за месяц и дочитывание простоя.
-    from fun_commands.chat_stats import start_chat_stats
+    from fun_commands.stats.chat_stats import start_chat_stats
     start_chat_stats(client)
 
     # TAMAGOTCHI: часовой расчёт здоровья питомцев

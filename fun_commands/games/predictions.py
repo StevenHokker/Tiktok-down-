@@ -6,7 +6,7 @@ from telethon import events
 from internals.members_cache import get_chat_members
 from internals.randomizer import choice as no_repeat_choice, sample as randomizer_sample
 from administration.bot_logging import get_logger
-from fun_commands.reputation import get_rank
+from fun_commands.social.reputation import get_rank
 
 log = get_logger("predictions")
 
@@ -342,7 +342,7 @@ def survival_chance(balance):
 def reputation_balance(chat_id, user_id):
     """Баланс репутации (плюсы минус минусы) или 0, если данных нет."""
     try:
-        from fun_commands.reputation import get_balance
+        from fun_commands.social.reputation import get_balance
         return get_balance(chat_id, user_id)
     except Exception:
         log.warning("Не удалось получить репутацию для апокалипсиса", exc_info=True)

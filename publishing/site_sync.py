@@ -41,7 +41,7 @@ def tree_url(chat_id, user_id=None):
 
 
 def _fingerprint():
-    from fun_commands import marriage
+    from fun_commands.family import marriage
     h = hashlib.sha256()
     with marriage.session() as db:
         for t in TABLES:
@@ -52,7 +52,7 @@ def _fingerprint():
             h.update(t.encode())
             h.update(repr([tuple(r) for r in rows]).encode())
     try:                                   # новая или сменившаяся аватарка тоже пересобирает сайт
-        from fun_commands import avatars
+        from fun_commands.stats import avatars
         h.update(b"avatars" + avatars.fingerprint().encode())
     except Exception:
         pass
@@ -81,7 +81,7 @@ def _html(path, graph):
 
 
 def _build_pages():
-    from fun_commands import marriage
+    from fun_commands.family import marriage
     pages = {}
     with marriage.session() as db:
         chats = [r[0] for r in db.execute("SELECT DISTINCT chat_id FROM people")]

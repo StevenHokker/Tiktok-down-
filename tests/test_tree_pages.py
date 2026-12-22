@@ -9,7 +9,7 @@ from unittest import mock
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import marriage as m
+from fun_commands.family import marriage as m
 from publishing import github_pages as tp
 
 try:

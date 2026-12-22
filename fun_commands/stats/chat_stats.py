@@ -25,13 +25,13 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands import avatars
+from fun_commands.stats import avatars
 from fun_commands.sud.court_data import ALIASES as COURT_COMMANDS
 from internals import blocked_users
 
 log = get_logger("chat_stats")
 
-DB_FILE = Path(__file__).resolve().parent.parent / "internals" / "chat_stats.sqlite3"
+DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "chat_stats.sqlite3"
 
 WINDOW_HOURS = 24
 PERIOD_HOURS = {"неделя": 7 * 24, "месяц": 30 * 24}
@@ -781,7 +781,7 @@ async def forget_chat(chat_id):
 
 def _allowed_chats_sync():
     """Группы из белого списка бота; None, если список прочитать не удалось."""
-    path = Path(__file__).resolve().parent.parent / "whitelist.db"
+    path = Path(__file__).resolve().parent.parent.parent / "whitelist.db"
     if not path.exists():
         return None
     try:
@@ -1100,8 +1100,8 @@ def _fit(draw, text, max_w, size, min_size, bold=False):
 
 def render(title, subtitle, columns, photos, extra="", stats=None):
     """Картинка топа за 24 часа (/стата и /слова). columns: [{uid, name, value, label, sub, others}].
-    stats: плитки с итогами [(значение, подпись)]. Рисует fun_commands/stat_cards.py."""
-    from fun_commands import stat_cards as sk
+    stats: плитки с итогами [(значение, подпись)]. Рисует fun_commands/stats/stat_cards.py."""
+    from fun_commands.stats import stat_cards as sk
     if columns and "others" in columns[0]:
         rows = [{"word": c["label"], "total": c["value"], "leaders": c.get("others", [])} for c in columns]
         return sk.words_card(title, subtitle, stats or [], rows, photos,
@@ -1117,7 +1117,7 @@ def _num(n):
 
 def render_all(data, photos, kind="msgs", title="Статистика сообщений"):
     """Картинка за период (неделя, месяц, всё время). kind: msgs или words. Рисует stat_cards.py."""
-    from fun_commands import stat_cards as sk
+    from fun_commands.stats import stat_cards as sk
     days = max(1, int((time.time() - data["since"]) // 86400) + 1)
     note = sk.days_text(days)
     if kind == "words":

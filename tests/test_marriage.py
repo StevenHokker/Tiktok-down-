@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import marriage as m
+from fun_commands.family import marriage as m
 
 CHAT = 1
 

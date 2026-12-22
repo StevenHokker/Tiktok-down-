@@ -9,7 +9,7 @@ from pathlib import Path
 from tests import _stubs  # noqa: F401
 
 from tree_site import page as site_page
-from fun_commands import marriage as m
+from fun_commands.family import marriage as m
 
 try:
     from tree_site import image as fi

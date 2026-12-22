@@ -16,7 +16,7 @@ import time
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands import chat_stats as cs
+from fun_commands.stats import chat_stats as cs
 from fun_commands.weather_art import compose_weather_card
 from fun_commands.weather_art.flags import FLAGS, flag_sprite as _flag_sprite  # noqa: F401  (FLAGS/_flag_sprite нужны тестам)
 

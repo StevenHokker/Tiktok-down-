@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
 from tests._stubs import needs_cairosvg  # noqa: E402
 
-from fun_commands import weather  # noqa: E402
+from fun_commands.weather_art import command as weather  # noqa: E402
 
 PLACE = {"name": "Москва", "admin1": "Москва", "country": "Россия", "latitude": 55.7, "longitude": 37.6}
 

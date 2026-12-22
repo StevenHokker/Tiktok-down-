@@ -308,7 +308,7 @@ class Doc:
 def text_width(s, size, stroke=0):
     """Ширина текста в пикселях тем же шрифтом, каким его потом нарисует CairoSVG (DejaVu Bold)."""
     from PIL import Image, ImageDraw
-    from fun_commands import chat_stats as cs
+    from fun_commands.stats import chat_stats as cs
     if not hasattr(text_width, "_d"):
         text_width._d = ImageDraw.Draw(Image.new("L", (1, 1)))
     return text_width._d.textlength(s, font=cs._font(int(size), True)) + 2 * stroke

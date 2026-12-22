@@ -23,8 +23,8 @@ from pathlib import Path
 
 import numpy as np
 
-from fun_commands import stat_fx as fx
-from fun_commands import stat_orn as orn
+from fun_commands.stats import stat_fx as fx
+from fun_commands.stats import stat_orn as orn
 
 W = 1080
 PAD = 48
@@ -66,7 +66,7 @@ def days_text(n):
 
 # ───────────────────────── шрифты ─────────────────────────
 
-_DIR = Path(__file__).resolve().parent / "fonts"
+_DIR = Path(__file__).resolve().parent.parent / "fonts"
 _FILES = {
     "black": "FiraSans-Black.ttf", "bold": "FiraSans-Bold.ttf", "med": "FiraSans-Medium.ttf",
     "forum": "Forum-Regular.ttf",

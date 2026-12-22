@@ -170,7 +170,7 @@ async def _is_owner(client, event):
 async def _is_bot_message(chat_id, msg_id):
     """Исходящее сообщение отправил сам юзербот (ответ на команду и т. п.)?"""
     try:
-        from fun_commands import chat_stats
+        from fun_commands.stats import chat_stats
         return await chat_stats._bot_sent(chat_id, msg_id)
     except Exception:
         return True      # не можем отличить: безопаснее не считать

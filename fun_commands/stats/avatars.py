@@ -24,7 +24,7 @@ from administration.bot_logging import get_logger
 
 log = get_logger("avatars")
 
-DB_FILE = Path(__file__).resolve().parent.parent / "internals" / "avatars.sqlite3"
+DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "avatars.sqlite3"
 
 SIZE = 88                      # сторона квадрата в пикселях (кружок на странице 42 px, с запасом под Retina)
 QUALITY = 72                   # качество JPEG: фото ~2–4 КБ
@@ -163,7 +163,7 @@ def process(raw):
 
 def known_user_ids():
     """Все люди, которые есть в древах (синхронно: вызывать из потока)."""
-    from fun_commands import marriage
+    from fun_commands.family import marriage
     ids = set()
     with marriage.session() as db:
         for sql in ("SELECT user_id FROM people",

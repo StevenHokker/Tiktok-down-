@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
 
-from fun_commands import chat_stats, stat_cards  # noqa: E402
+from fun_commands.stats import chat_stats  # noqa: E402
+from fun_commands.stats import stat_cards  # noqa: E402
 
 LONG = "Александр Длиннофамильный Очень Длинный Второй Вариант"
 DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
@@ -146,7 +147,7 @@ class StatCardsTest(unittest.TestCase):
     def test_background_is_dark_gothic_and_quiet(self):
         """Кибер-готический фон тёмный: самые яркие линии тусклее текста, а в среднем почти чёрный."""
         import numpy as np
-        from fun_commands import stat_fx as fx
+        from fun_commands.stats import stat_fx as fx
         im = fx.background(1080, 1700, 3)
         a = np.asarray(im, np.float32)
         self.assertEqual(im.size, (1080, 1700))
@@ -156,7 +157,7 @@ class StatCardsTest(unittest.TestCase):
 
     def test_background_dims_under_text_and_charts(self):
         import numpy as np
-        from fun_commands import stat_fx as fx
+        from fun_commands.stats import stat_fx as fx
         m = fx.quiet_mask(400, 300, boxes=[(50, 40, 250, 80)], guard=[(0, 150, 400, 220)], quiet=[(300, 0, 400, 30)])
         self.assertLess(m[60, 150], 0.2)                            # под текстом фон почти гаснет
         self.assertLess(m[185, 200], 0.5)                           # под графиком тише
@@ -199,7 +200,7 @@ class StatCardsTest(unittest.TestCase):
     def test_vector_layer_is_valid_svg_and_has_pillow_fallback(self):
         import sys
         import xml.dom.minidom
-        from fun_commands import stat_fx as fx
+        from fun_commands.stats import stat_fx as fx
         vec = fx.Vec(10, 20, 200, 120)
         vec.line(10, 20, 180, 100, fx.ICE, 2, 0.8)
         vec.arc(100, 80, 40, 0, 270, fx.CRIMSON, 4, 0.9)
@@ -227,14 +228,14 @@ class StatCardsTest(unittest.TestCase):
 
     def test_digit_matrix_is_gone(self):
         """Цифровой матрицы больше нет: ни портретов из цифр, ни полос и стены из цифр, ни глитча."""
-        from fun_commands import stat_fx as fx
+        from fun_commands.stats import stat_fx as fx
         for name in ("matrix", "mosaic", "text_matrix", "digit_bars", "digit_wall", "dominant"):
             self.assertFalse(hasattr(stat_cards, name), name)
         for name in ("_glitch", "crown", "_hex"):
             self.assertFalse(name == "_glitch" and hasattr(fx, name), name)
 
     def test_ornaments_draw_ink(self):
-        from fun_commands import stat_orn as orn
+        from fun_commands.stats import stat_orn as orn
         sk, cav = orn.skull(60)
         masks = {"skull": sk, "pentagram": orn.pentagram(60), "sigil": orn.sigil(300), "crown": orn.crown(240),
                  "rose": orn.rose(60), "vine": orn.thorn_vine(40, 160, 1), "cross": orn.cross(40, 2, True),
@@ -249,7 +250,7 @@ class StatCardsTest(unittest.TestCase):
 
     def test_pentagram_is_inverted(self):
         """Перевёрнутая звезда: у неё два луча вверх и один вниз, значит внизу вершина по центру, вверху её нет."""
-        from fun_commands import stat_orn as orn
+        from fun_commands.stats import stat_orn as orn
         m = orn.pentagram(120, 2.0, True, False)
         w, h = m.size
         bottom = m.crop((w // 2 - 4, h - 14, w // 2 + 4, h)).getbbox()

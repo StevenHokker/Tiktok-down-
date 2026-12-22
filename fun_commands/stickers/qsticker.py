@@ -17,14 +17,14 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands import qsticker_extras as extras
+from fun_commands.stickers import qsticker_extras as extras
 from internals import blocked_users, glyphs
 from internals.glyphs import tokens
 
 log = get_logger("qsticker")
 
-DB_FILE = Path(__file__).resolve().parent.parent / "internals" / "qsticker.sqlite3"
-FONTS = Path(__file__).resolve().parent / "fonts"
+DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "qsticker.sqlite3"
+FONTS = Path(__file__).resolve().parent.parent / "fonts"
 PALETTE = ((255, 92, 122), (255, 159, 67), (254, 211, 48), (46, 213, 115), (0, 210, 211),
            (72, 156, 255), (146, 112, 255), (232, 98, 255), (163, 230, 53), (255, 121, 198))
 MAX_CHARS = 700

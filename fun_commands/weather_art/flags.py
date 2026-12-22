@@ -128,6 +128,6 @@ def flag_sprite(cc, w=60, h=40):
     L.paste(img, (int(o * K), int(o * K)))
     d = ImageDraw.Draw(L)
     if not spec:
-        from fun_commands import chat_stats as cs
+        from fun_commands.stats import chat_stats as cs
         d.text((o + w / 2, o + h / 2), (cc or "?")[:3], font=cs._font(22, True), fill=WHITE, anchor="mm")
     return L

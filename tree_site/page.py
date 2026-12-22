@@ -4,7 +4,7 @@
 
 Страница одна, без сети и внешних файлов. Для сайта звуки, CSS и JS выносятся в <сайт>/assets/
 (site_assets), и страница остаётся лёгкой. Для телефона: без фильтров SVG, размытия, canvas и
-requestAnimationFrame. Фото в кружках берутся из кэша fun_commands/avatars.py, иначе инициалы.
+requestAnimationFrame. Фото в кружках берутся из кэша fun_commands/stats/avatars.py, иначе инициалы.
 """
 import base64
 import functools

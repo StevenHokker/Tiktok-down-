@@ -14,7 +14,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from fun_commands import stat_orn as orn
+from fun_commands.stats import stat_orn as orn
 
 # Палитра прежняя: чёрное, красное и белое. Старые имена ICE/BLUE/VIOLET/AMBER/MINT оставлены
 # (на них ссылаются тесты и другие места), но это оттенки красного и белый.

@@ -2,7 +2,7 @@
 # Установка бота одной командой:  bash install.sh
 # Работает в Termux и на обычном Linux/macOS. Можно запускать повторно: готовое не трогает.
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 say() { printf '\n==> %s\n' "$*"; }
 

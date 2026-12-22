@@ -7,7 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tests import _stubs  # noqa: F401,E402
 
-from fun_commands import chat_cards, chat_stats  # noqa: E402
+from fun_commands.stats import chat_cards  # noqa: E402
+from fun_commands.stats import chat_stats  # noqa: E402
 
 
 class ChatCardsTest(unittest.TestCase):

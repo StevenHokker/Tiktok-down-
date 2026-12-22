@@ -8,7 +8,7 @@ from internals import glyphs
 log = get_logger("qsticker")
 
 # картинки Google Noto Emoji лежат рядом: сеть не нужна, и от шрифта телефона ничего не зависит
-EMOJI_DIR = Path(__file__).resolve().parent / "emoji_png"
+EMOJI_DIR = Path(__file__).resolve().parent.parent / "emoji_png"
 
 
 def _role(participant):

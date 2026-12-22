@@ -446,7 +446,7 @@ def load_exes(db, chat_id):
 def reputation_balance(chat_id, user_id):
     """Баланс репутации (плюсы − минусы) из модуля reputation; при сбое 0."""
     try:
-        from fun_commands.reputation import get_balance
+        from fun_commands.social.reputation import get_balance
         return float(get_balance(chat_id, user_id))
     except Exception:
         log.warning("Не удалось получить репутацию %s", user_id, exc_info=True)
@@ -456,7 +456,7 @@ def reputation_balance(chat_id, user_id):
 def give_reputation(chat_id, user_id, amount, source="marriage", reason=""):
     """Начисление (amount < 0 — списание) через интерфейс репутации; False при сбое."""
     try:
-        from fun_commands.reputation import grant
+        from fun_commands.social.reputation import grant
         grant(chat_id, user_id, amount, source=source, reason=reason)
         return True
     except Exception:
@@ -1134,7 +1134,7 @@ def tree_events(db, chat_id, shown):
 
 def incest_kin(db, chat_id, shown):
     """{(a, b): (кем a приходится b, кем b приходится a)} для кровосмесительных браков."""
-    from fun_commands.kinship import pair_kin
+    from fun_commands.family.kinship import pair_kin
 
     parents, kinds = load_parents(db, chat_id), load_parent_kinds(db, chat_id)
     result = {}
@@ -2014,7 +2014,7 @@ def vote_blocker(chat_id, voter_id, target_id):
 
 def _register_reputation_hooks():
     try:
-        from fun_commands import reputation
+        from fun_commands.social import reputation
         reputation.register_vote_blocker(vote_blocker)
     except Exception:
         log.warning("Не удалось подключить запрет голосов супругов", exc_info=True)

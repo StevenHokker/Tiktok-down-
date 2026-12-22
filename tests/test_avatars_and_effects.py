@@ -8,7 +8,7 @@ from unittest import mock
 
 from tests import _stubs  # noqa: F401
 
-from fun_commands import avatars
+from fun_commands.stats import avatars
 
 try:
     from PIL import Image

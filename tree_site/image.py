@@ -1780,11 +1780,11 @@ def _render(graph, max_side, fmt, sound_base=None):
         draw_dashed_path(cv, round_corners(path), link_color(kind, inc), width=3)
         cv.end()
 
-    # Аватарки из кэша (fun_commands/avatars.py): только читаем, сеть не нужна; нет фото — инициалы
+    # Аватарки из кэша (fun_commands/stats/avatars.py): только читаем, сеть не нужна; нет фото — инициалы
     photos = {}
     if html:
         try:
-            from fun_commands import avatars
+            from fun_commands.stats import avatars
             photos = avatars.load(list(all_box))
         except Exception:
             photos = {}

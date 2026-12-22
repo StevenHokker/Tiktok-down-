@@ -36,7 +36,7 @@ class Files(unittest.TestCase):
             self.assertIn(pattern, ignore)
 
     def test_warcrime_cases_valid(self):
-        data = json.loads((ROOT / "fun_commands/warcrime_cases.json")
+        data = json.loads((ROOT / "fun_commands/games/warcrime_cases.json")
                           .read_text(encoding="utf-8"))
         self.assertGreater(len(data), 0)
         ids = [c["id"] for c in data]

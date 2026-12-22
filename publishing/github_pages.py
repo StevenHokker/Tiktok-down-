@@ -217,7 +217,7 @@ def fingerprint(graph):
     """Короткий хеш данных древа: меняется только когда меняется семья."""
     text = json.dumps(_norm(graph), sort_keys=True, ensure_ascii=False)
     try:                                   # сменилась аватарка — страницу нужно перезалить
-        from fun_commands import avatars
+        from fun_commands.stats import avatars
         text += "|avatars:" + avatars.fingerprint()
     except Exception:
         pass
@@ -234,7 +234,7 @@ def fingerprint(graph):
 # ───────────────────────── реестр страниц (таблица в marriage.db) ─────────────────────────
 
 def _marriage():
-    from fun_commands import marriage
+    from fun_commands.family import marriage
     return marriage
 
 
