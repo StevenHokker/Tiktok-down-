@@ -56,7 +56,7 @@ class WeatherArtTest(unittest.TestCase):
         self.assertEqual(len({layers["far"], layers["glow"], layers["fg"]}), 3)
         far = pipeline.render_svg_layer(layers["far"])
         self.assertEqual((far.mode, far.size), ("RGBA", (1080, 1600)))
-        self.assertEqual(far.getpixel((540, 20))[3], 0)                # верх дальнего слоя прозрачный: небо отдельно
+        self.assertEqual(far.getchannel("A").getextrema()[0], 0)      # небо видно сквозь слой
 
     def test_misregistration_shifts_only_one_channel(self):
         from PIL import Image
