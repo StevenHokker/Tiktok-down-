@@ -2662,35 +2662,6 @@ def register_marriage(client):
             log.warning("Ссылка на древо не отправлена", exc_info=True)
             return False
 
-    async def send_tree_link(event, graph, key, user_id):
-        """Публикует страницу древа на GitHub Pages и отвечает ссылкой. True, если вышло.
-
-        Страница запоминается: дальше её сама обновляет фоновая задача, когда семья меняется."""
-        from publishing import github_pages
-        if not github_pages.enabled():
-            return False
-        try:
-            url = await asyncio.get_running_loop().run_in_executor(
-                None, lambda: github_pages.publish(event.chat_id, key, user_id, graph))
-        except github_pages.PagesError as e:
-            log.warning("Страница древа не опубликована: %s", e)
-            return False
-        except Exception:
-            log.warning("Страница древа не опубликована", exc_info=True)
-            return False
-        text = "🌳 " + graph["title"]
-        if graph.get("hidden"):
-            text += f" (показаны не все семьи, ещё людей: {graph['hidden']})"
-        text += (f"\n🔗 {url}\n"
-                 "Страница обновляется сама, когда в чате появляются новые браки и ветви "
-                 "(сайт подхватывает изменения за 1–2 минуты). Нажми на человека — подсветится его родня.")
-        try:
-            await event.client.send_message(event.chat_id, text, reply_to=event.id, link_preview=False)
-        except Exception:
-            log.warning("Ссылка на древо не отправлена", exc_info=True)
-            return False
-        return True
-
     async def send_tree(event, text, graph, page=None):
         """Ссылка на страницу GitHub Pages; если не вышло — HTML файлом, затем картинка, затем текст.
 

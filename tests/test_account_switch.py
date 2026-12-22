@@ -2,7 +2,6 @@ import asyncio
 import json
 import sqlite3
 import tempfile
-import time
 import types
 import unittest
 from pathlib import Path

@@ -116,13 +116,6 @@ class EngravingEngine:
                           L * 1.1, color, op)
             done += 1
 
-    def grain_box(self, box, n, color, r=(0.5, 1.3), op=1.0):
-        x0, y0, x1, y1 = box
-        rnd = self.rng
-        for _ in range(int(n)):
-            x, y = rnd.uniform(x0, x1), rnd.uniform(y0, y1)
-            self.sc.dot(x, y, rnd.uniform(*r), color, op)
-
     # ───────── рваные края ─────────
     def ragged(self, pts, amp=2.5, step=9.0, notch=0.12, closed=True, spike=1.0):
         """Рваный контур: точки по краю, смещённые пилой, с выколотыми зубцами. Имитирует скол резца."""
@@ -248,6 +241,3 @@ class EngravingEngine:
                 tl = tick_len * r.uniform(0.6, 1.2)
                 self.sc.taper([(p[0] - nv[0] * tl / 2, p[1] - nv[1] * tl / 2), p, (p[0] + nv[0] * tl / 2, p[1] + nv[1] * tl / 2)],
                               w * 0.9, color, op)
-
-    def rect_pts(self, x0, y0, x1, y1, step=14.0):
-        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]

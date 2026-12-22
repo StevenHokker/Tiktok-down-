@@ -5,8 +5,7 @@
 """
 import math
 
-from fun_commands.engrave.core import BLACK, BLOOD, CARMINE, CRIMSON, SEAL, catmull, lerp, normals, resample
-from fun_commands.engrave.engine import EngravingEngine
+from fun_commands.engrave.core import BLACK, CARMINE, CRIMSON, catmull, lerp, normals, resample
 
 
 def _mirror(half):

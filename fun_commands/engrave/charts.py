@@ -2,7 +2,7 @@
 import math
 
 from fun_commands.engrave import sigils
-from fun_commands.engrave.core import BLACK, BLOOD, CARMINE, CRIMSON, SEAL, catmull, lerp, resample
+from fun_commands.engrave.core import BLACK, BLOOD, CARMINE, CRIMSON
 from fun_commands.engrave.sigils import arc_pts
 
 
@@ -58,32 +58,6 @@ def obelisk(eng, xc, w, base_y, h, hot=False, lite=False, glyph_seed=0):
     sc.fill(eng.ragged([bl, br, (xc + bw * 1.08, base_y - base_h), (xc - bw * 1.08, base_y - base_h)], amp=0.8, step=7), main, smooth=False)
     eng.stroke_between((xc - bw * 1.1, base_y - base_h), (xc + bw * 1.1, base_y - base_h), 1.6, BLACK, 1.0, 0.0, "blunt")
     return apex
-
-
-def blade(eng, x0, x1, ymid, hh, frac, hot=False, color_main=None):
-    """Клинок вместо полосы: остриё справа, жёлоб посередине, рваная кромка, диагональная насечка.
-    Под ним тонкая борозда-дорожка на всю длину."""
-    sc, r = eng.sc, eng.rng
-    L = (x1 - x0)
-    eng.carved_line([(x0, ymid), lerp((x0, ymid), (x1, ymid), 0.5), (x1, ymid)], CARMINE, 1.0, 0.7)
-    xe = x0 + max(hh * 2.2, L * frac)
-    xe = min(xe, x1)
-    top = ymid - hh / 2
-    bot = ymid + hh / 2
-    tip = xe
-    shaft = xe - hh * 1.2
-    poly = [(x0, top + hh * 0.12), (shaft, top), (tip, ymid), (shaft, bot), (x0, bot - hh * 0.12)]
-    col = BLOOD if hot else CRIMSON
-    sc.fill(eng.ragged(poly, amp=0.9, step=7, notch=0.1), col, smooth=False)
-    # жёлоб и фаски
-    eng.stroke_between((x0 + 4, ymid), (tip - hh * 0.9, ymid), max(1.6, hh * 0.14), BLACK, 0.95, 0.0, "blunt", 0.3)
-    low = [(x0, ymid + hh * 0.08), (shaft, ymid + hh * 0.08), (tip - 2, ymid + 0.5), (shaft, bot), (x0, bot - hh * 0.12)]
-    eng.hatch_polygon(low, 62, 3.0, BLACK, w=(0.6, 1.3), skip=0.15, bow=0.5)
-    eng.jagged_shadow(poly, light=(-0.3, -1.0), depth=hh * 0.5, step=6, drops=0, chips=2, thresh=0.3)
-    eng.chips_along(poly, BLACK, max(2, int(L * frac / 60)), size=(1.0, 2.2))
-    # гарда в начале
-    sc.fill([(x0 - 3, top - 3), (x0 + 5, top - 1), (x0 + 5, bot + 1), (x0 - 3, bot + 3)], CARMINE, smooth=False)
-    return xe
 
 
 def astrolabe(eng, cx, cy, r_in, r_out, values, peak=None, hub_star=True, calm=False):

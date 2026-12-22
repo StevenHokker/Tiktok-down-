@@ -2,8 +2,7 @@
 import math
 
 from fun_commands.engrave import sigils
-from fun_commands.engrave.core import BLACK, BLOOD, CARMINE, CRIMSON, SEAL, catmull, lerp, normals, resample
-from fun_commands.engrave.skull import ribbon
+from fun_commands.engrave.core import BLACK, CARMINE, CRIMSON, catmull, lerp, normals, resample
 
 
 def plaque(eng, x0, y0, x1, y1, corners=True, edge=CARMINE, lite=False, solid=True):
@@ -28,73 +27,6 @@ def plaque(eng, x0, y0, x1, y1, corners=True, edge=CARMINE, lite=False, solid=Tr
             sc.fill([(cx + math.cos(a / 8 * 6.283) * 13, cy + math.sin(a / 8 * 6.283) * 13) for a in range(8)], BLACK)
             sigils.ring(eng, cx, cy, 12, edge, 1.3, 1.0, 2)
             sigils.glyph(eng, gl[(int(x0 + y0 + i * 3)) % len(gl)], cx, cy - 1, 5.5, edge, 1.2)
-
-
-def gothic_header(eng, y0, y1, x0=24, x1=1056, color=CARMINE):
-    """Шапка карточки: стрельчатая килевидная арка на двух столбах, шпиль с крокетами, сводчатые рёбра."""
-    r, sc = eng.rng, eng.sc
-    w = x1 - x0
-    xm = (x0 + x1) / 2
-    ys = y0 + 166                       # линия начала арки
-    # столбы: вертикальные ленты со штриховкой, капитель и база
-    for xl, sg in ((x0, 1), (x1, -1)):
-        xa, xb = xl, xl + sg * 46
-        A = [(xa, y) for y in range(int(ys), int(y1) + 1, 6)]
-        B = [(xb, y) for y in range(int(ys), int(y1) + 1, 6)]
-        sc.fill(eng.ragged(A + list(reversed(B)), amp=1.8, step=10, notch=0.1), color)
-        eng.contour_hatch(A, B, 14, BLACK, w=(0.8, 1.8), cut=(0.0, 0.1), bias=1.3)
-        eng.contour_hatch(A, B, 5, CRIMSON, w=(0.8, 1.4), cut=(0.05, 0.3), bias=0.5)
-        for yy in (ys, ys + 12, y1 - 14):
-            eng.stroke_between((xa - sg * 4, yy), (xb + sg * 4, yy), 2.2, BLACK, 1.0, 0.0, "blunt")
-            eng.stroke_between((xa - sg * 6, yy + 4), (xb + sg * 6, yy + 4), 1.4, CRIMSON, 0.9, 0.0, "blunt")
-        eng.jagged_shadow([(xa, ys), (xb, ys), (xb, y1), (xa, y1)], light=(-1, 0), depth=14, step=7, drops=4, chips=6)
-    # килевидная арка
-    hh = ys - y0 - 38
-    half = [(0.0, 0.0), (0.03, -0.3), (0.16, -0.58), (0.32, -0.78), (0.44, -0.9), (0.495, -0.985)]
-    def side(sg):
-        return [(xm + sg * (0.5 - px) * w, ys + py * hh) for px, py in half[::-1]][::-1] if False else \
-               [(x0 + 23 + (xm - x0 - 23) * 2 * px if sg < 0 else x1 - 23 - (x1 - 23 - xm) * 2 * px, ys + py * hh) for px, py in half]
-    left = side(-1)
-    right = side(1)
-    for pts in (left, right):
-        c, A, B = ribbon(catmull(pts, 6), 38, taper=0.0, tip=0.0) if False else (None, None, None)
-    for pts, sg in ((left, 1), (right, -1)):
-        cl = catmull(pts, 8)
-        cl = resample(cl, 6.0)
-        nr = normals(cl)
-        A = [(x + nx * 19, y + ny * 19) for (x, y), (nx, ny) in zip(cl, nr)]
-        B = [(x - nx * 19, y - ny * 19) for (x, y), (nx, ny) in zip(cl, nr)]
-        poly = A + list(reversed(B))
-        sc.fill(eng.ragged(poly, amp=1.6, step=9, notch=0.1), color)
-        mid = [lerp(a, b, 0.5) for a, b in zip(A, B)]
-        eng.ribs(A, B, 2, BLACK, w=(0.9, 1.8), bow=(0.0, 1.5), cut=(0.1, 0.35))
-        eng.contour_hatch(A, mid, 3, CRIMSON, w=(0.8, 1.4), cut=(0.02, 0.2), op=0.9)
-        eng.chips_along(A, BLACK, 8, size=(1.5, 3))
-        # крокеты: листья по внешней кромке
-        for i in range(8, len(A) - 4, 6):
-            x, y = A[i]
-            nx, ny = nr[i]
-            ln = r.uniform(10, 16)
-            ang = math.atan2(ny, nx) + sg * 0.4
-            eng.burin([(x, y), (x + math.cos(ang) * ln * 0.5 + nx * 2, y + math.sin(ang) * ln * 0.5 + ny * 2),
-                       (x + math.cos(ang) * ln, y + math.sin(ang) * ln)], 4.2, color, 1.0, "ramp")
-    # внутренняя тонкая арка-трасерия и внешний контур
-    for k, (off, wd, col) in enumerate(((30, 1.4, CRIMSON), (-31, 1.2, color), (-37, 1.0, CRIMSON))):
-        for pts in (left, right):
-            cl = resample(catmull(pts, 8), 8.0)
-            nr = normals(cl)
-            eng.burin([(x + nx * off, y + ny * off) for (x, y), (nx, ny) in zip(cl, nr)], wd, col, 0.9, "blunt", 0.3)
-    # шпиль на вершине: клинок с рёбрами и глаз
-    apex = left[-1]
-    sp = [(apex[0], apex[1] - 54), (apex[0] + 11, apex[1] - 8), (apex[0] - 11, apex[1] - 8)]
-    sc.fill(sp, color, smooth=False)
-    eng.hatch_polygon(sp, 90, 3.2, BLACK, w=(0.7, 1.3))
-    eng.hatch_polygon(sp, 80, 5, CRIMSON, w=(0.6, 1.0), skip=0.4)
-    for sg in (-1, 1):
-        eng.burin([(apex[0] + sg * 9, apex[1] - 12), (apex[0] + sg * 22, apex[1] - 22), (apex[0] + sg * 24, apex[1] - 38)], 3.0, color, 1.0, "ramp")
-    # свод: сетка рёбер за аркой (штриховка между опор)
-    vault = [(x0 + 46, ys + 2), (xm, ys - hh * 0.9), (x1 - 46, ys + 2)]
-    return {"inner": (x0 + 60, ys + 16, x1 - 60, y1), "apex": apex}
 
 
 def lancet(x0, y0, w, h, inset=0.0):

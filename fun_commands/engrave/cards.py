@@ -7,8 +7,8 @@
 import io
 import math
 
-from fun_commands.engrave import background, charts, frames, photo, sigils
-from fun_commands.engrave.core import ASH, BLACK, BLOOD, BONE, CARMINE, CRIMSON, SEAL, W, Scene
+from fun_commands.engrave import background, charts, frames, photo
+from fun_commands.engrave.core import ASH, BLOOD, BONE, CARMINE, CRIMSON, W, Scene
 from fun_commands.engrave.engine import EngravingEngine
 from fun_commands.engrave.press import press
 from fun_commands.engrave.skull import ram_skull

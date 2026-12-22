@@ -1,7 +1,7 @@
 """Оккультные знаки и фоновые печати: пентаграмма, гексаграмма, алхимические символы, руны, созвездия, печати."""
 import math
 
-from fun_commands.engrave.core import BLACK, CARMINE, CRIMSON, SEAL, catmull, lerp
+from fun_commands.engrave.core import catmull
 
 
 def arc_pts(cx, cy, r, a0, a1, n=None, ry=None):
@@ -99,27 +99,6 @@ def star4(eng, x, y, r, color, op=1.0):
     """Четырёхлучевая звезда: ромб из двух вытянутых штрихов."""
     eng.sc.taper([(x - r, y), (x, y), (x + r, y)], r * 0.35 + 0.6, color, op)
     eng.sc.taper([(x, y - r * 1.3), (x, y), (x, y + r * 1.3)], r * 0.35 + 0.6, color, op)
-
-
-def constellation(eng, box, n, color, op=1.0):
-    """Созвездие: n звёзд в рамке, соединённых ломаной ближайших соседей; яркие звёзды с лучами."""
-    r = eng.rng
-    x0, y0, x1, y1 = box
-    pts = [(r.uniform(x0, x1), r.uniform(y0, y1)) for _ in range(n)]
-    order = [pts[0]]
-    left = pts[1:]
-    while left:
-        last = order[-1]
-        nxt = min(left, key=lambda p: (p[0] - last[0]) ** 2 + (p[1] - last[1]) ** 2)
-        left.remove(nxt)
-        order.append(nxt)
-    for a, b in zip(order, order[1:]):
-        eng.stroke_between(a, b, 1.0, color, op * 0.8, 0.0, "blunt", 0.2)
-    for p in order:
-        if r.chance(0.4):
-            star4(eng, p[0], p[1], r.uniform(3, 7), color, op)
-        else:
-            eng.sc.dot(p[0], p[1], r.uniform(1.0, 2.2), color, op)
 
 
 def seal(eng, cx, cy, R, color, op=1.0, kind=0):

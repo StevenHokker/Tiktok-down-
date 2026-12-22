@@ -68,7 +68,7 @@ class TextLayer:
     """Очередь надписей: сначала раскладываем (знаем рамки), потом рисуем одним проходом по готовой гравюре."""
 
     def __init__(self):
-        from PIL import Image, ImageDraw
+        from PIL import Image
         from internals import glyphs
         self._d = glyphs.draw_on(Image.new("L", (4, 4)))
         self.ops = []
@@ -142,7 +142,6 @@ class TextLayer:
         return bb
 
     def draw(self, im):
-        from PIL import ImageDraw
         from internals import glyphs
         d = glyphs.draw_on(im)
         for x, y, s, f, fill, anchor in self.ops:

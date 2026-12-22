@@ -104,15 +104,6 @@ def normals(pts):
     return out
 
 
-def poly_area(pts):
-    s = 0.0
-    for i in range(len(pts)):
-        x0, y0 = pts[i]
-        x1, y1 = pts[(i + 1) % len(pts)]
-        s += x0 * y1 - x1 * y0
-    return s / 2
-
-
 def in_poly(x, y, poly):
     c = False
     n = len(poly)

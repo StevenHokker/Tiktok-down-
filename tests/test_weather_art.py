@@ -1,5 +1,4 @@
 """Конвейер карточки погоды: NumPy (небо, зерно) → CairoSVG (три слоя) → Pillow (эффекты)."""
-import re
 import sys
 import unittest
 from pathlib import Path

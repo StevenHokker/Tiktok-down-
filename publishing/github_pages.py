@@ -16,7 +16,6 @@ GITHUB_BRANCH (по умолчанию gh-pages), PAGES_BASE_URL (свой до�
 Первичная настройка репозитория: python -m publishing.setup_pages
 """
 
-import asyncio
 import base64
 import hashlib
 import hmac
@@ -322,31 +321,3 @@ def refresh_all():
         done += 1
         time.sleep(1)                         # не частим с коммитами
     return done
-
-
-async def autoupdate_loop():
-    loop = asyncio.get_running_loop()
-    delay = 0
-    while True:
-        await asyncio.sleep(delay)
-        wait = max(10, settings()["refresh"])
-        try:
-            done = await loop.run_in_executor(None, refresh_all)
-            if done:
-                log.info("Автообновление: страниц обновлено %d", done)
-            delay = wait
-        except PagesError as e:
-            log.warning("Автообновление страниц: %s", e)
-            delay = min(900, max(delay, wait) * 2)       # при сбоях сети/GitHub реже
-        except Exception:
-            log.warning("Автообновление страниц упало", exc_info=True)
-            delay = min(900, max(delay, wait) * 2)
-
-
-def start_autoupdate():
-    """Запускает фоновое обновление (вызывать из работающего цикла событий). None, если публикация не настроена."""
-    if not enabled():
-        log.info("GitHub Pages не настроен: древо уходит файлом")
-        return None
-    log.info("GitHub Pages: %s, автообновление каждые %s с", base_url(), max(10, settings()["refresh"]))
-    return asyncio.get_running_loop().create_task(autoupdate_loop())
