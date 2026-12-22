@@ -23,6 +23,17 @@ class Glyphs(unittest.TestCase):
             self.assertEqual(text, token)
             self.assertTrue(all(glyphs._has(path or font, c) for c in text))
 
+    def test_uses_emoji_library(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from PIL import Image, ImageFont
+        font = ImageFont.truetype(str(_stubs.ROOT / "fun_commands/fonts/FiraSans-Bold.ttf"), 32)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(glyphs, "LIBRARY", Path(folder)), \
+                mock.patch.dict(glyphs._pictures, clear=True), mock.patch.object(glyphs, "_emoji_font", lambda: None):
+            Image.new("RGBA", (72, 72), "red").save(Path(folder) / "1f1ef_1f1f5.png")
+            self.assertEqual(glyphs.runs("🇯🇵", font), [("🇯🇵", None)])
+
     def test_draws_mixed_text(self):
         from PIL import Image, ImageFont
         font = ImageFont.truetype(str(_stubs.ROOT / "fun_commands/fonts/FiraSans-Bold.ttf"), 32)

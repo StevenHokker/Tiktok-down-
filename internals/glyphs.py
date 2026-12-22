@@ -46,6 +46,24 @@ def add_emoji(token, image):
 def has_picture(token):
     return token in _pictures
 
+
+LIBRARY = Path(__file__).resolve().parents[1] / "fun_commands" / "emoji_png"     # своя библиотека эмодзи бота
+
+
+def _from_library(token):
+    """Берёт картинку эмодзи из библиотеки, если она там есть."""
+    if token in _pictures:
+        return True
+    path = LIBRARY / ("_".join(f"{ord(c):04x}" for c in token if c != "\ufe0f") + ".png")
+    if not path.is_file():
+        return False
+    from PIL import Image
+    try:
+        _pictures[token] = (Image.open(path).convert("RGBA"), False)
+    except OSError:
+        return False
+    return True
+
 def is_emoji(ch):
     o = ord(ch)
     if 0x2700 <= o <= 0x27BF:
@@ -166,7 +184,10 @@ def _resolve(token, primary):
     if token.isspace() or token == "\u200d" or all(_has(primary, c) for c in token):
         return token, None
     # буква и её значки должны рисоваться одним шрифтом, иначе вместо значков квадратики
-    for path in _font_files():
+    candidates = _font_files()
+    if any(w in Path(primary).stem for w in ("Bold", "Black")):     # жирное имя остаётся жирным
+        candidates = tuple(sorted(candidates, key=lambda p: Path(p).name != "DejaVuSans-Bold.ttf"))
+    for path in candidates:
         if all(_has(path, c) for c in token):
             return token, path
     base, marks = token[0], token[1:]
@@ -186,7 +207,7 @@ def runs(text, font):
         return [(text, font)]
     out = []
     for token, emoji in tokens(text.replace("\n", " ")):
-        if emoji and (token in _pictures or _emoji_font() is not None):
+        if emoji and (_from_library(token) or _emoji_font() is not None):
             out.append((token, None))
             continue
         token, path = _resolve(token, primary)
