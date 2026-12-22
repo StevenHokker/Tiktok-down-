@@ -25,7 +25,7 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
-from fun_commands.stats import avatars
+from fun_commands.stats import activity, avatars
 from fun_commands.sud.court_data import ALIASES as COURT_COMMANDS
 from internals import blocked_users
 
@@ -130,11 +130,14 @@ def _connect():
     """Подключение к базе. Таблицы и индексы проверяются один раз на процесс, дальше это лёгкий connect."""
     key = str(DB_FILE)
     if key in _schema_ready:
-        return sqlite3.connect(key, timeout=10)
+        conn = sqlite3.connect(key, timeout=10)
+        activity.register(conn)
+        return conn
     with _schema_lock:
         DB_FILE.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(key, timeout=10)
         try:
+            activity.register(conn)
             _init_schema(conn)
         except BaseException:
             conn.close()
@@ -170,8 +173,9 @@ def _init_counters(conn):
         for t in old:
             conn.execute(f"ALTER TABLE {t} RENAME TO {t}_old")
         conn.execute("CREATE TABLE IF NOT EXISTS dict (id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE)")
-        for sql in _COUNTERS.values():
-            conn.execute(sql)
+        for table, sql in _COUNTERS.items():
+            if not ("activity" in have and table in ("msgs", "words")):
+                conn.execute(sql)
         conn.execute("CREATE TABLE IF NOT EXISTS all_since (chat_id INTEGER PRIMARY KEY, since INTEGER NOT NULL)")
         for t in old:
             if t in ("words", "all_words"):
@@ -204,6 +208,7 @@ def _init_counters(conn):
 
 def _init_schema(conn):
     _init_counters(conn)
+    activity.migrate(conn, DB_FILE, log)
     conn.execute("""CREATE TABLE IF NOT EXISTS names (
         chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL,
         PRIMARY KEY (chat_id, user_id))""")
@@ -257,17 +262,22 @@ def _add_words(conn, words):
     conn.executemany("INSERT OR IGNORE INTO dict (word) VALUES (?)", [(w,) for w in words])
 
 
+def _add_hourly(conn, msgs, words):
+    """Прибавляет счётчики к почасовым строкам. Слова уже должны быть в dict."""
+    rows = {(c, h, u): [n, {}] for (c, u, h), n in msgs.items()}
+    ids = {}
+    for (c, u, h, w), n in words.items():
+        if w not in ids:
+            ids[w] = conn.execute("SELECT id FROM dict WHERE word=?", (w,)).fetchone()[0]
+        rows.setdefault((c, h, u), [0, {}])[1][ids[w]] = n
+    for (c, h, u), (n, per_word) in rows.items():
+        activity.add(conn, c, h, u, n, per_word)
+
+
 def _write(conn, msgs, words, names):
     """Добавляет счётчики в почасовые таблицы и в таблицы за всё время."""
-    conn.executemany(
-        "INSERT INTO msgs (chat_id,user_id,hour,cnt) VALUES (?,?,?,?) "
-        "ON CONFLICT(chat_id,user_id,hour) DO UPDATE SET cnt=cnt+excluded.cnt",
-        [(c, u, h, n) for (c, u, h), n in msgs.items()])
     _add_words(conn, {k[3] for k in words})
-    conn.executemany(
-        f"INSERT INTO words (chat_id,user_id,hour,word_id,cnt) VALUES (?,?,?,{_WORD_ID},?) "
-        "ON CONFLICT(chat_id,user_id,hour,word_id) DO UPDATE SET cnt=cnt+excluded.cnt",
-        [(c, u, h, w, n) for (c, u, h, w), n in words.items()])
+    _add_hourly(conn, msgs, words)
     conn.executemany(
         "INSERT INTO names (chat_id,user_id,name) VALUES (?,?,?) "
         "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name",
@@ -495,13 +505,9 @@ def _apply_month_sync(chat_id, start, history, live, pending):
                     "INSERT INTO all_since (chat_id, since) VALUES (?, ?) "
                     "ON CONFLICT(chat_id) DO UPDATE SET since=MIN(since, excluded.since)",
                     (chat_id, min(k[2] for k in new_msgs)))
-            conn.execute("DELETE FROM msgs WHERE chat_id=? AND hour>=?", (chat_id, start))
-            conn.execute("DELETE FROM words WHERE chat_id=? AND hour>=?", (chat_id, start))
-            conn.executemany("INSERT INTO msgs (chat_id,user_id,hour,cnt) VALUES (?,?,?,?)",
-                             [k + (n,) for k, n in new_msgs.items()])
+            conn.execute("DELETE FROM activity WHERE chat_id=? AND hour>=?", (chat_id, start))
             _add_words(conn, {k[3] for k in new_words})
-            conn.executemany(f"INSERT INTO words (chat_id,user_id,hour,word_id,cnt) VALUES (?,?,?,{_WORD_ID},?)",
-                             [k + (n,) for k, n in new_words.items()])
+            _add_hourly(conn, new_msgs, new_words)
             conn.executemany(
                 "INSERT INTO names (chat_id,user_id,name) VALUES (?,?,?) "
                 "ON CONFLICT(chat_id,user_id) DO UPDATE SET name=excluded.name",
@@ -665,12 +671,12 @@ def _cleanup_apply_sync(chat_id, found, groups, position=0):
                     continue
                 removed += 1
                 who = {"chat_id": chat_id, "user_id": user_id}
-                _subtract(conn, "msgs", dict(who, hour=hour), 1)
+                activity.add(conn, chat_id, hour, user_id, -1)
                 _subtract(conn, "all_msgs", who, 1)
                 for word, n in Counter(words).items():
                     row = conn.execute("SELECT id FROM dict WHERE word=?", (word,)).fetchone()
                     if row:
-                        _subtract(conn, "words", dict(who, hour=hour, word_id=row[0]), n)
+                        activity.add(conn, chat_id, hour, user_id, words={row[0]: -n})
                         _subtract(conn, "all_words", dict(who, word_id=row[0]), n)
             if position:        # порция: запоминаем место той же транзакцией, после обрыва не задвоится
                 conn.execute("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", (f"clean4_pos:{chat_id}", position))
@@ -747,7 +753,7 @@ def _forget_sync(chat_id):
     conn = _connect()
     try:
         with conn:
-            for table in ("msgs", "words", "all_msgs", "all_words", "all_since", "names",
+            for table in ("activity", "all_msgs", "all_words", "all_since", "names",
                           "chat_meta", "month_done", "bot_sent"):
                 conn.execute(f"DELETE FROM {table} WHERE chat_id=?", (chat_id,))
             conn.execute("DELETE FROM kv WHERE k IN (?, ?)", (f"extra_top:{chat_id}", f"extra_pos:{chat_id}"))
