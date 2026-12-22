@@ -13,6 +13,16 @@ class Glyphs(unittest.TestCase):
         self.assertEqual(glyphs.clean("a\u202eb"), "ab")
         self.assertLessEqual(len(glyphs.clean("x" + "\u0336" * 40)), 3)
 
+    def test_plain_understands_decorated_words(self):
+        self.assertEqual(glyphs.plain("м̷͢у̸̷х с̷͜о̸͢з̶н̷͜а̸н̷͢и̶е й̷ ё̸"), "мух сознание й ё")
+
+    def test_marks_and_decor_are_drawable(self):
+        font = str(_stubs.ROOT / "fun_commands/fonts/FiraSans-Bold.ttf")
+        for token, _ in glyphs.tokens("м̷͢у̸̷х̶͜а̴ п̷͜и̸͢в̶о ⋆˚✿˖"):
+            text, path = glyphs._resolve(token, font)
+            self.assertEqual(text, token)
+            self.assertTrue(all(glyphs._has(path or font, c) for c in text))
+
     def test_draws_mixed_text(self):
         from PIL import Image, ImageFont
         font = ImageFont.truetype(str(_stubs.ROOT / "fun_commands/fonts/FiraSans-Bold.ttf"), 32)

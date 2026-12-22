@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 FONT_DIRS = (
+    str(Path(__file__).resolve().parents[1] / "fun_commands" / "fonts" / "symbols"),
     "/system/fonts",                                        # Android / Termux
     "/data/data/com.termux/files/usr/share/fonts",
     "/usr/share/fonts",
@@ -15,6 +16,11 @@ FONT_DIRS = (
 EMOJI_FILE = "NotoColorEmoji.ttf"
 PREFERRED = ("DejaVuSans", "NotoSansMath", "NotoSansSymbols", "NotoSansCJK", "DroidSansFallback", "Roboto")
 MAX_MARKS = 2                                               # защита от «zalgo»-ников
+# из блока дингбатов эмодзи только эти; остальные (✿ ❀ ✦ ✧) рисуются обычным шрифтом
+_EMOJI_DINGBATS = "✂✅✈✉✊✋✌✍✏✒✔✖✝✡✨✳✴❄❇❌❎❓❔❕❗❣❤➕➖➗➡➰➿"
+_TEXT_SYMBOLS = "★☆♡♢♤♧♩♪♫♬☼☽☾"
+_DECOR_MARKS = ((0x0300, 0x036F), (0x0483, 0x0489), (0x1AB0, 0x1AFF), (0x1DC0, 0x1DFF),
+                (0x20D0, 0x20FF), (0xFE20, 0xFE2F))
 _KEEP_FORMAT = ("\u200d",)
 EMOJI_FILES = (EMOJI_FILE, "SamsungColorEmoji.ttf")
 
@@ -42,6 +48,10 @@ def has_picture(token):
 
 def is_emoji(ch):
     o = ord(ch)
+    if 0x2700 <= o <= 0x27BF:
+        return ch in _EMOJI_DINGBATS
+    if ch in _TEXT_SYMBOLS:
+        return False
     return (0x1F300 <= o <= 0x1FAFF or 0x1F1E6 <= o <= 0x1F1FF or 0x2600 <= o <= 0x27BF
             or 0x2B00 <= o <= 0x2BFF or o in (0x231A, 0x231B, 0x23F0, 0x23F3))
 
@@ -80,6 +90,32 @@ def tokens(text):
 def clean(text):
     """Убирает управляющие знаки (в том числе разворот текста) и нагромождения значков."""
     return "".join(t for t, _ in tokens(text)).strip()
+
+
+def plain(text):
+    """Текст для разбора, а не для показа: «м̷͢у̸х» -> «мух», «𝓐» -> «A». Буквы й и ё сохраняются."""
+    text = unicodedata.normalize("NFKC", text or "")
+    return "".join(c for c in text if c != "\u034f"
+                   and not any(a <= ord(c) <= b for a, b in _DECOR_MARKS))
+
+
+def fix_command(message):
+    """Чистит спецсимволы в самой команде («/с̷у̸д» -> «/суд»), аргументы не трогает."""
+    text = getattr(message, "message", None)
+    if not text or not text.startswith("/"):
+        return
+    word = text.split(maxsplit=1)[0]
+    fixed = plain(word)
+    if fixed == word or len(fixed.split()) != 1:
+        return
+    size = lambda s: len(s.encode("utf-16-le")) // 2        # так Telegram считает смещения
+    shift = size(word) - size(fixed)
+    for entity in getattr(message, "entities", None) or ():
+        if entity.offset >= size(word):
+            entity.offset -= shift
+        elif entity.offset == 0:
+            entity.length = size(fixed)
+    message.message = fixed + text[len(word):]
 
 
 @lru_cache(maxsize=1)
@@ -127,14 +163,19 @@ def _fallback(ch):
 @lru_cache(maxsize=8192)
 def _resolve(token, primary):
     """-> (что рисовать, путь к запасному шрифту или None для основного)."""
-    if token.isspace() or token == "\u200d" or _has(primary, token[0]):
+    if token.isspace() or token == "\u200d" or all(_has(primary, c) for c in token):
         return token, None
-    path = _fallback(token[0])
-    if path:
-        return token, path
-    plain = unicodedata.normalize("NFKC", token)
-    if plain != token and all(_has(primary, c) for c in plain):
-        return plain, None
+    # буква и её значки должны рисоваться одним шрифтом, иначе вместо значков квадратики
+    for path in _font_files():
+        if all(_has(path, c) for c in token):
+            return token, path
+    base, marks = token[0], token[1:]
+    path = None if _has(primary, base) else _fallback(base)
+    if path or _has(primary, base):
+        return base + "".join(c for c in marks if _has(path or primary, c)), path
+    normal = unicodedata.normalize("NFKC", token)
+    if normal != token and all(_has(primary, c) for c in normal):
+        return normal, None
     return "", None
 
 

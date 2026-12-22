@@ -19,6 +19,7 @@ setup_logging()
 log = get_logger("main")
 
 from telethon import TelegramClient, events
+from internals import glyphs
 from config import API_ID, API_HASH, SESSION_NAME
 from administration.command_logging import finish_command, log_command
 from internals import antispam
@@ -120,6 +121,14 @@ whitelist_init()
 refresh_allowed_chats()
 
 _original_add_event_handler = client.add_event_handler
+
+
+async def _fix_command_symbols(event):
+    glyphs.fix_command(event.message)
+
+
+# регистрируется первым: остальные обработчики видят уже чистую команду
+_original_add_event_handler(_fix_command_symbols, events.NewMessage(pattern=r"^/"))
 
 # Команды, запрещённые обычным пользователям
 RESTRICTED_COMMANDS = {

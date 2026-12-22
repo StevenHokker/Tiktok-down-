@@ -48,6 +48,8 @@ MIN_WORD_LEN = 4
 EXTRA_MONTH_CHATS = (-1002081650924,)   # разово дочитать ещё месяц вглубь («Дурак онлайн»)
 CHECKPOINT_EVERY = 2000         # как часто разовое дочитывание сохраняет место, где остановилось
 
+from internals import glyphs
+
 _WORD_RE = re.compile(r"[а-яёa-z]+(?:-[а-яёa-z]+)*", re.IGNORECASE)
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+|@\w+|/\w+", re.IGNORECASE)
 
@@ -233,7 +235,7 @@ def tokenize(text):
         return []
     text = _URL_RE.sub(" ", text)
     out = []
-    for w in _WORD_RE.findall(text.lower()):
+    for w in _WORD_RE.findall(glyphs.plain(text).lower()):
         w = w.replace("ё", "е")
         if len(w) >= MIN_WORD_LEN and w not in STOP_WORDS:
             out.append(w)
