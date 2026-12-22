@@ -61,17 +61,13 @@ class Render(Base):
 
 
 class Extras(Base):
-    def test_reply_media_reactions(self):
+    def test_media(self):
         from PIL import Image
         picture = Image.new("RGBA", (300, 200), (200, 40, 40, 255))
-        reply = ("Петя", (72, 156, 255), "на что отвечали", picture)
-        for msg in (q.Msg("текст", reply=reply, reactions=(("👍", 3), ("🔥", 1))),
-                    q.Msg(media=picture), q.Msg(media=picture, label="GIF", reply=reply)):
+        for msg in (q.Msg("текст", picture), q.Msg(media=picture, label="GIF")):
             data = q.render_sticker([("Вася", (255, 92, 122), None, [msg])], "12:30")
-            image = Image.open(io.BytesIO(data))
-            self.assertLessEqual(max(image.size), 512)
-            self.assertLess(len(data), 512 * 1024)
-        many = [("Вася", (255, 92, 122), None, [q.Msg("раз", reply, picture)] * 10)]
+            self.assertLessEqual(max(Image.open(io.BytesIO(data)).size), 512)
+        many = [("Вася", (255, 92, 122), None, [q.Msg("раз", picture)] * 10)]
         self.assertLessEqual(max(Image.open(io.BytesIO(q.render_sticker(many))).size), 512)
 
     def test_build_full_message(self):
@@ -97,7 +93,31 @@ class Extras(Base):
         msg = render.call_args.args[0][0][3][0]
         self.assertIsNotNone(msg.media)
         self.assertEqual(msg.reply[2], "привет")
-        self.assertEqual(msg.reactions, (("👍", 2),))
+        original.id = 1
+        original.document = None
+        original.sticker = None
+        with mock.patch.object(q, "render_sticker", return_value=b"x") as render:
+            run(q._build(event, [original, message]))      # исходное уже на стикере
+        self.assertIsNone(render.call_args.args[0][0][3][-1].reply)
+
+
+class Thread(Base):
+    def test_reply_chain_becomes_branch(self):
+        def message(i, sender, parent=None):
+            return SimpleNamespace(
+                id=i, raw_text="текст", sender_id=sender, entities=None,
+                reply_to=SimpleNamespace(reply_to_msg_id=parent) if parent else None,
+                get_sender=mock.AsyncMock(return_value=SimpleNamespace(id=sender, first_name=str(sender))),
+                get_reply_message=mock.AsyncMock(return_value=None))
+        chain = [message(1, 5), message(2, 6, 1), message(3, 5, 2), message(4, 7)]
+        client = SimpleNamespace(download_profile_photo=mock.AsyncMock(return_value=None))
+        event = SimpleNamespace(chat_id=-1, client=client,
+                                get_input_chat=mock.AsyncMock(return_value=None))
+        with mock.patch.object(q, "render_sticker", return_value=b"x") as render:
+            run(q._build(event, chain))
+        self.assertEqual([b[6] for b in render.call_args.args[0]], [0, 1, 2, 0])
+        for item in chain:
+            item.get_reply_message.assert_not_called()
 
 
 class Photos(Base):

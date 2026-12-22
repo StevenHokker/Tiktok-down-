@@ -1,4 +1,4 @@
-"""Реплаи, стикеры, GIF и реакции для /q: всё, что нужно достать из Telegram до отрисовки."""
+"""Стикеры, GIF и фото для /q: всё, что нужно достать из Telegram до отрисовки."""
 import asyncio
 import io
 import os
@@ -14,17 +14,15 @@ from internals import blocked_users
 log = get_logger("qsticker")
 
 MAX_DOWNLOAD = 8 * 1024 * 1024          # GIF тяжелее этого берём миниатюрой
-MAX_REACTIONS = 8
 
 
 @dataclass
 class Msg:
     text: str = ""
-    reply: tuple = None                 # (имя, цвет, текст, картинка или None)
     media: object = None                # PIL.Image
     label: str = ""                     # подпись на кадре: GIF
-    reactions: tuple = ()               # ((эмодзи, число), ...)
     rounded: bool = False               # скруглять углы (фото и GIF)
+    reply: tuple = None                 # (имя, цвет, текст)
 
 
 def kind_of(message):
@@ -66,7 +64,7 @@ def _first_frame(data, mime):
         os.unlink(path)
 
 
-async def media_image(client, message, small=False):
+async def media_image(client, message):
     """Картинка стикера, GIF или фото сообщения -> PIL.Image или None."""
     loop = asyncio.get_running_loop()
     document = getattr(message, "document", None)
@@ -75,7 +73,7 @@ async def media_image(client, message, small=False):
         if document is not None and kind_of(message) in ("sticker", "gif"):
             mime = getattr(document, "mime_type", "")
             size = getattr(document, "size", 0) or 0
-            if not small and size <= MAX_DOWNLOAD and mime in ("image/webp", "image/gif",
+            if size <= MAX_DOWNLOAD and mime in ("image/webp", "image/gif",
                                                                "video/webm", "video/mp4"):
                 data = await client.download_media(document, file=bytes)
                 if mime.startswith("image/"):
@@ -86,8 +84,8 @@ async def media_image(client, message, small=False):
             thumb = extras.preview(document)         # .tgs и запасной вариант
             if thumb is not None:
                 return _open(await client.download_media(document, file=bytes, thumb=thumb))
-        elif photo is not None and (small or kind_of(message) == "photo"):
-            data = await client.download_media(message, file=bytes, thumb=0 if small else -1)
+        elif photo is not None and kind_of(message) == "photo":
+            data = await client.download_media(message, file=bytes, thumb=-1)
             return await loop.run_in_executor(None, _open, data)
     except Exception:
         log.debug("Картинка сообщения не получена", exc_info=True)
@@ -129,16 +127,3 @@ async def reply_of(client, chat_id, message):
     name = name or getattr(sender, "title", None) or getattr(original, "post_author", None) or "Аноним"
     text = quote or (original.raw_text or "").strip() or describe(original)
     return original.sender_id or 0, name, " ".join(text.split())[:120], original
-
-
-def reactions_of(message):
-    """-> [(эмодзи или id премиум-эмодзи, число)] по убыванию числа."""
-    found = []
-    for item in getattr(getattr(message, "reactions", None), "results", None) or []:
-        reaction = item.reaction
-        value = getattr(reaction, "emoticon", None) or getattr(reaction, "document_id", None)
-        if not value and type(reaction).__name__ == "ReactionPaid":
-            value = "⭐"
-        if value:
-            found.append((value, item.count))
-    return sorted(found, key=lambda pair: -pair[1])[:MAX_REACTIONS]
