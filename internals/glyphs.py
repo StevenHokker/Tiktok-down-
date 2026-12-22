@@ -16,7 +16,29 @@ EMOJI_FILE = "NotoColorEmoji.ttf"
 PREFERRED = ("DejaVuSans", "NotoSansMath", "NotoSansSymbols", "NotoSansCJK", "DroidSansFallback", "Roboto")
 MAX_MARKS = 2                                               # защита от «zalgo»-ников
 _KEEP_FORMAT = ("\u200d",)
+EMOJI_FILES = (EMOJI_FILE, "SamsungColorEmoji.ttf")
 
+_pictures = {}          # знак или эмодзи -> (картинка, красить ли в цвет текста)
+_custom_ids = {}        # id премиум-эмодзи -> знак-заместитель из частной области
+
+
+def custom_char(document_id):
+    return _custom_ids.get(document_id)
+
+
+def add_custom(document_id, image, tint=False):
+    char = _custom_ids.get(document_id) or chr(0xF0000 + len(_custom_ids))
+    _pictures[char] = (image, tint)
+    _custom_ids[document_id] = char
+    return char
+
+
+def add_emoji(token, image):
+    _pictures[token] = (image, False)
+
+
+def has_picture(token):
+    return token in _pictures
 
 def is_emoji(ch):
     o = ord(ch)
@@ -30,11 +52,14 @@ def tokens(text):
     out, i, n = [], 0, len(text)
     while i < n:
         ch, j = text[i], i + 1
-        if is_emoji(ch):
+        if ch >= "\U000F0000" and ch in _pictures:           # премиум-эмодзи
+            out.append((ch, True))
+        elif is_emoji(ch) or text[j:j + 1] == "\ufe0f" and ch not in "\n\t ":
             if 0x1F1E6 <= ord(ch) <= 0x1F1FF and j < n and 0x1F1E6 <= ord(text[j]) <= 0x1F1FF:
                 j += 1
             while j < n:
-                if text[j] == "\ufe0f" or 0x1F3FB <= ord(text[j]) <= 0x1F3FF:
+                if text[j] in "\ufe0f\u20e3" or 0x1F3FB <= ord(text[j]) <= 0x1F3FF \
+                        or 0xE0020 <= ord(text[j]) <= 0xE007F:
                     j += 1
                 elif text[j] == "\u200d" and j + 1 < n:
                     j += 2
@@ -120,7 +145,7 @@ def runs(text, font):
         return [(text, font)]
     out = []
     for token, emoji in tokens(text.replace("\n", " ")):
-        if emoji and _emoji_font() is not None:
+        if emoji and (token in _pictures or _emoji_font() is not None):
             out.append((token, None))
             continue
         token, path = _resolve(token, primary)
@@ -143,7 +168,7 @@ def _emoji_font():
     from PIL import ImageFont
     for folder in FONT_DIRS:
         root = Path(folder)
-        for path in (root.rglob(EMOJI_FILE) if root.is_dir() else ()):
+        for path in (p for name in EMOJI_FILES if root.is_dir() for p in root.rglob(name)):
             try:
                 return ImageFont.truetype(str(path), 109)   # единственный размер цветного Noto
             except OSError:
@@ -160,9 +185,22 @@ def _emoji_tile(cluster, side):
         box = tile.getbbox()
         if box and (box[2] - box[0] <= 200 or attempt != cluster):   # связка склеилась
             piece = tile.crop(box)
-            piece.thumbnail((side, side), Image.LANCZOS)
-            return piece
+            scale = side / max(piece.size)                  # крупный текст: эмодзи растёт вместе с ним
+            return piece.resize((max(1, round(piece.width * scale)), max(1, round(piece.height * scale))),
+                                Image.LANCZOS)
     return None
+
+
+def _picture_tile(key, side, fill):
+    from PIL import Image
+    image, tint = _pictures[key]
+    scale = side / max(image.size)
+    piece = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
+    if tint and isinstance(fill, tuple):                    # одноцветные эмодзи красятся как текст
+        colored = Image.new("RGBA", piece.size, fill[:3] + (255,))
+        colored.putalpha(piece.getchannel("A"))
+        return colored
+    return piece
 
 
 @lru_cache(maxsize=1)
@@ -203,7 +241,16 @@ def _draw_class():
             parts, x, base = self._layout(xy, text, font, anchor)
             for part, used in parts:
                 if used is None:
-                    piece = _emoji_tile(part, int(font.size * 1.05))
+                    side = int(font.size * 1.05)
+                    if part in _pictures:
+                        piece = _picture_tile(part, side, fill)
+                    else:
+                        piece = _emoji_tile(part, side)
+                    if piece is None:                       # совсем не рисуется: хотя бы значком
+                        plain = _fallback(part[0])
+                        if plain:
+                            super().text((x, base), part[0], fill=fill,
+                                         font=_load(plain, int(font.size)), anchor="ls")
                     if piece is not None:
                         pos = (int(x), int(base - font.size * 0.88))
                         if self.target.mode == "RGBA":

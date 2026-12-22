@@ -3,8 +3,9 @@
 
 Два уровня: «data» (базы и json, часто) и «full» (весь проект, раз в сутки).
 Базы sqlite снимаются безопасно (backup API) и проверяются PRAGMA integrity_check;
-при находке порчи старые архивы не удаляются. Копии дублируются на /sdcard (если
-есть) и в «Избранное» Telegram (полный раз в сутки). config.py, cookies и сессия
+при находке порчи старые архивы не удаляются. Архивы лежат вне папки бота, в
+TikBot_backups (на памяти телефона, без доступа к ней в домашней папке), копии в
+«Избранное» Telegram (полный раз в сутки). config.py, cookies и сессия
 в архив не попадают.
 
   python tools/auto_backup.py            полный бэкап сейчас
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools import maintenance as M  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-BACKUP_DIR = ROOT / "auto_backups"
+OLD_DIR_NAME = "auto_backups"       # здесь архивы лежали раньше, внутри бота
 KINDS = ("data", "full")
 INTERVAL_H = {"data": 4, "full": 24}
 KEEP = {"data": 6, "full": 7}
@@ -37,7 +38,8 @@ RETRY_S = 900
 NAME_RE = re.compile(r"^autobackup_(?:(data|full)_)?(\d{8})_(\d{6})\.zip$")
 BAK_RE = re.compile(r"\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
 SKIP_DIRS = {".git", "__pycache__", "venv", ".venv", "node_modules", "auto_backups",
-             "downloads", "logs", ".trash", "tmp"}
+             "downloads", "logs", ".trash", "tmp",
+             "emoji_png"}                   # набор эмодзи не меняется, в архивах не нужен
 SKIP_DIR_PREFIXES = ("backup_patch_", ".human_", ".snap_")
 SKIP_FILE_PREFIXES = ("config.py", "cookies")
 SKIP_SUFFIXES = (".session", ".session-journal", ".pyc", ".lock", ".pid")
@@ -179,29 +181,37 @@ def _cleanup_stale():
 
 
 def _external_dir():
+    """Папка архивов вне бота: уже существующая TikBot_backups, иначе будет создана."""
+    home = Path.home()
     custom = _cfg("BACKUP_EXTERNAL_DIR", "")
-    if custom == "off":
-        return None
-    for base in ([Path(custom)] if custom else []) + [Path.home() / "storage" / "shared", Path("/sdcard")]:
-        if base.is_dir() and os.access(base, os.W_OK):
-            return base / "TikBot_backups"
-    return None
+    bases = [] if custom == "off" else [home / "storage" / "shared", Path("/sdcard")]
+    bases = [b for b in bases if b.is_dir() and os.access(b, os.W_OK)] + [home]
+    if custom and custom != "off" and Path(custom).is_dir() and os.access(custom, os.W_OK):
+        return Path(custom) / "TikBot_backups"
+    existing = [b / "TikBot_backups" for b in bases if (b / "TikBot_backups").is_dir()]
+    return existing[0] if existing else bases[0] / "TikBot_backups"
 
 
-def _copy_external(path, kind):
-    ext = _external_dir()
-    if ext is None:
-        return None
-    try:
-        ext.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, ext / path.name)
-        mine = sorted((p for p in ext.glob("autobackup_*.zip") if (parse_name(p.name) or ("",))[0] == kind),
-                      key=lambda p: p.name)
-        for old in mine[:-(2 if kind == "data" else 3)]:
-            old.unlink(missing_ok=True)
-        return None
-    except OSError as e:
-        return str(e)
+BACKUP_DIR = _external_dir()
+
+
+def _move_old_archives():
+    """Переносит архивы, оставшиеся в папке бота."""
+    old = ROOT / OLD_DIR_NAME
+    if not old.is_dir() or old.resolve() == BACKUP_DIR.resolve():
+        return
+    for p in old.iterdir():
+        if parse_name(p.name):
+            try:
+                # copyfile: память телефона не даёт переносить права файла
+                shutil.move(str(p), str(BACKUP_DIR / p.name), copy_function=shutil.copyfile)
+            except OSError:
+                _log().warning("Не удалось перенести %s", p.name, exc_info=True)
+
+
+def _prepare_dir():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    _move_old_archives()
 
 
 def _prune(kind, keep, protect):
@@ -216,13 +226,13 @@ def make_backup(kind="full"):
     if kind not in KINDS:
         raise ValueError(kind)
     with M.lock(ROOT, wait=180):
-        BACKUP_DIR.mkdir(exist_ok=True)
+        _prepare_dir()
         _cleanup_stale()
         stamp = time.strftime("%Y%m%d_%H%M%S")
         final = BACKUP_DIR / f"autobackup_{kind}_{stamp}.zip"
         tmp = BACKUP_DIR / f".{final.name}.tmp"
         problems, skipped, count = [], [], 0
-        snapdir = Path(tempfile.mkdtemp(prefix=".snap_", dir=BACKUP_DIR))
+        snapdir = Path(tempfile.mkdtemp(prefix=".snap_"))         # не на памяти телефона
         try:
             with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
                 for i, src in enumerate(_files(kind)):
@@ -267,13 +277,11 @@ def make_backup(kind="full"):
             good[kind] = final.name
             protect.add(final.name)
         _prune(kind, _keep(kind) + (3 if problems else 0), protect)
-        ext_err = _copy_external(final, kind)
         M.update_state(ROOT, "last_good", **good)
         M.update_state(ROOT, "backup", **{kind: {
             "name": final.name, "ts": time.time(), "size": final.stat().st_size,
             "files": count, "problems": problems[:10], "skipped": skipped[:10]}})
-        M.update_state(ROOT, "external", dir=str(_external_dir() or ""), error=ext_err,
-                       ts=time.time())
+        M.update_state(ROOT, "external", dir=str(BACKUP_DIR), error=None, ts=time.time())
         return final
 
 
@@ -352,6 +360,10 @@ def _install_sigterm(loop):
 
 def start_auto_backup(client=None):
     """Запускает фоновый автобэкап в цикле событий бота."""
+    try:
+        _prepare_dir()                  # сразу при старте: создать папку и забрать старые архивы
+    except OSError:
+        _log().warning("Папка бэкапов %s недоступна", BACKUP_DIR, exc_info=True)
     loop = asyncio.get_event_loop()
     task = loop.create_task(_loop(client))
     _install_sigterm(loop)

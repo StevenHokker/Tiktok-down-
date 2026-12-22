@@ -26,6 +26,7 @@ GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 CACHE_SECONDS = 600
 HTTP_TIMEOUT = 12
+HTTP_ATTEMPTS = 3       # на мобильной сети соединение иногда зависает, со второго раза проходит
 _cache = {}                     # город -> (когда, данные)
 
 DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
@@ -61,8 +62,16 @@ def fmt_temp(t):
 
 def _get_json(url, params):
     import requests
-    r = requests.get(url, params=params, timeout=HTTP_TIMEOUT,
-                     headers={"User-Agent": "chat-bot-weather/1.0"})
+    for attempt in range(1, HTTP_ATTEMPTS + 1):
+        try:
+            r = requests.get(url, params=params, timeout=HTTP_TIMEOUT,
+                             headers={"User-Agent": "chat-bot-weather/1.0"})
+            break
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt == HTTP_ATTEMPTS:
+                raise
+            log.info("Сервер погоды не ответил, попытка %s из %s", attempt + 1, HTTP_ATTEMPTS)
+            time.sleep(attempt)
     r.raise_for_status()
     return r.json()
 

@@ -17,6 +17,7 @@ from pathlib import Path
 from telethon import events
 
 from administration.bot_logging import get_logger
+from fun_commands import qsticker_extras as extras
 from internals import blocked_users, glyphs
 from internals.glyphs import tokens
 
@@ -30,6 +31,8 @@ MAX_CHARS = 700
 MAX_MESSAGES = 10
 SET_LIMIT = 120          # столько статичных стикеров вмещает набор
 STICKER_EMOJI = "💬"
+# цвета префиксов по роли, как в Telegram
+TAG_COLORS = {"owner": (178, 140, 255), "admin": (84, 214, 110), "member": (168, 176, 188)}
 
 
 # ───────────────────────── база: цвета и наборы ─────────────────────────
@@ -91,8 +94,14 @@ def _font(name, size):
     return ImageFont.truetype(str(FONTS / name), size)
 
 
+@lru_cache(maxsize=20000)
+def _char_width(char, font):
+    return glyphs.length(font, char)
+
+
 def _width(token, font):
-    return glyphs.length(font, token[0])
+    # ширину букв запоминаем: замер шрифтом съедал большую часть времени отрисовки
+    return glyphs.length(font, token[0]) if token[1] else _char_width(token[0], font)
 
 
 def _line_width(line, font):
@@ -102,15 +111,17 @@ def _line_width(line, font):
 def wrap(text, font, max_w):
     lines = []
     for para in text.split("\n"):
-        line = []
+        line, width = [], 0                     # ширину копим, а не считаем строку заново
         for tok in tokens(para):
             line.append(tok)
-            if _line_width(line, font) <= max_w or len(line) == 1:
+            width += _width(tok, font)
+            if width <= max_w or len(line) == 1:
                 continue
             spaces = [k for k, t in enumerate(line[:-1]) if t[0] == " "]
             cut = spaces[-1] if spaces else len(line) - 1
             lines.append(line[:cut])
             line = line[cut + 1:] if spaces else line[cut:]
+            width = _line_width(line, font)
         lines.append(line)
     return lines
 
@@ -138,33 +149,113 @@ def _avatar(photo, name, color, size):
     return face
 
 
+def _fit(text, font, max_w):
+    line = tokens(" ".join(text.split()))
+    if _line_width(line, font) > max_w:
+        while line and _line_width(line + [("…", False)], font) > max_w:
+            line.pop()
+        line.append(("…", False))
+    return line
+
+
+def _header(name, tag, status, width, size, s):
+    """Раскладка шапки: имя (длинное обрезается), эмодзи-статус и префикс под ними."""
+    name = " ".join(name.split()) or "Аноним"
+    name_size = (size - 4 if tag else size) * s
+    status_w = name_size * 1.15 + 8 * s if status else 0
+    font = _font("FiraSans-Black.ttf", name_size)
+    while name_size > size * 3 * s // 4 and _line_width(tokens(name), font) > width - status_w:
+        name_size -= 2 * s                          # чуть уменьшаем, дальше обрезаем
+        font = _font("FiraSans-Black.ttf", name_size)
+    status_w = name_size * 1.15 + 8 * s if status else 0
+    lines = [_fit(name, font, width - status_w) or tokens("Аноним")]    # всегда одна строка
+    pill = None
+    if tag:
+        tag_font = _font("FiraSans-Bold.ttf", (size * 3 // 5) * s)
+        pill = (_fit(tag[0], tag_font, width - 20 * s), tag_font, TAG_COLORS[tag[1]])
+    step = int(name_size * 1.18)
+    height = step * len(lines) + (int(pill[1].size * 1.3) + 4 * s if pill else 0)
+    need = max(_line_width(line, font) for line in lines) + status_w
+    if pill:
+        need = max(need, _line_width(pill[0], pill[1]) + 20 * s)
+    return font, lines, step, pill, height, need
+
+
+def _draw_header(draw, x, y, ava, header, color, status, s):
+    """Имя и префикс одной группой по центру высоты аватарки."""
+    font, lines, step, pill, height, _ = header
+    y += max(0, (ava - height) // 2)
+    for k, line in enumerate(lines):
+        _draw_line(draw, (x, y - 2 * s), line, font, color + (255,))
+        if status and k == len(lines) - 1:
+            draw.text((x + _line_width(line, font) + 8 * s, y - 2 * s), status, font=font, fill=color + (255,))
+        y += step
+    if pill:
+        text, tag_font, paint = pill
+        tall = int(tag_font.size * 1.3)
+        y += 4 * s
+        box = (x, y, x + _line_width(text, tag_font) + 20 * s, y + tall)
+        draw.rounded_rectangle(box, tall // 2, fill=tuple(int(c * 0.22) for c in paint) + (255,))
+        _draw_line(draw, (x + 10 * s, y + (tall - tag_font.size) // 2 - 2 * s), text, tag_font, paint + (255,))
+
+
+def _start_size(texts, single):
+    """Кегль по объёму текста: короткое крупно, длинное мельче, без гигантских букв."""
+    parts = [t for text in texts for t in tokens(text) if t[0] not in (" ", "\n")]
+    if single and parts and all(emoji for _, emoji in parts) and len(parts) <= 8:
+        return 100 if len(parts) <= 3 else 68           # одни эмодзи показываем крупно
+    total = sum(len(text) for text in texts)
+    size = 52 if total <= 25 else 44 if total <= 80 else 36 if total <= 180 else 32
+    return size if single else min(size, 36)
+
+
+def _balance(text, font, max_w, min_w, s):
+    """Переносы с самой узкой шириной при том же числе строк: без одинокого слова в конце."""
+    lines = wrap(text, font, max_w)
+    if len(lines) < 2:
+        return lines
+    low, high = int(min_w), int(max_w)
+    while high - low > 4 * s:
+        middle = (low + high) // 2
+        if len(wrap(text, font, middle)) > len(lines):
+            low = middle
+        else:
+            high = middle
+    return wrap(text, font, high)
+
+
 def render_sticker(blocks, when=""):
-    """Стикер WEBP из блоков (имя, цвет, аватарка, [тексты]): у каждого автора свой однотонный пузырь."""
+    """Стикер WEBP из блоков (имя, цвет, аватарка, [тексты][, префикс, статус])."""
     from PIL import Image, ImageDraw
     s = 2                                           # рисуем вдвое крупнее ради сглаживания
     W = 512 * s
     single = len(blocks) == 1
     edge, pad, gap = 4 * s, 22 * s, 8 * s
     inner = W - (edge + pad) * 2
-    ava = (88 if single else 60) * s
-    head, foot, last_foot = ava + 28 * s, 18 * s, 46 * s
+    ava = (80 if single else 60) * s
+    name_size = 40 if single else 32
+    foot, last_foot = 16 * s, 42 * s
     limit = max(60, MAX_CHARS // sum(len(b[3]) for b in blocks))
+    badges = [(tuple(b[4:]) + (None, None))[:2] for b in blocks]
     blocks = [(n, c, ph, [t.strip() if len(t.strip()) <= limit else t.strip()[:limit].rstrip() + "…"
-                          for t in texts]) for n, c, ph, texts in blocks]
+                          for t in texts]) for n, c, ph, texts, *_ in blocks]
+    headers = [_header(b[0], *badge, inner - ava - 16 * s, name_size, s) for b, badge in zip(blocks, badges)]
+    heads = [max(ava, h[4]) + 26 * s for h in headers]
 
     def height(wrapped, step):
         total = edge * 2 + gap * (len(wrapped) - 1) + foot * (len(wrapped) - 1) + last_foot
-        for messages in wrapped:
+        for head, messages in zip(heads, wrapped):
             total += head + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3)
         return total
 
     words = [w for b in blocks for t in b[3] for w in t.split()]
-    for size in range(96 if single else 64, 25, -4):    # самый крупный кегль, при котором всё помещается
+    start = _start_size([t for b in blocks for t in b[3]], single)
+    for size in range(start, 25, -4):                   # уменьшаем, пока не поместится по высоте
         font = _font("FiraSans-Bold.ttf", size * s)
         step = int(size * s * 1.22)
         wrapped = [[wrap(t, font, inner) for t in b[3]] for b in blocks]
         whole = all(_line_width(tokens(w), font) <= inner for w in words)
-        if height(wrapped, step) <= 512 * s and (whole or size <= 46):
+        if height(wrapped, step) <= 512 * s and (whole or size <= 36):
             break
     else:
         while height(wrapped, step) > 512 * s:          # урезаем самое длинное сообщение
@@ -177,29 +268,33 @@ def render_sticker(blocks, when=""):
             if longest[-1][-1:] != [("…", False)]:
                 longest[-1].append(("…", False))
 
+    # ширина пузыря по содержимому: от 300 px до всей ширины стикера
+    header = ava + 16 * s + max(h[5] for h in headers)
+    floor = max(300 * s - (edge + pad) * 2, min(header, inner))
+    if sum(len(m) for b in wrapped for m in b) <= sum(len(b[3]) for b in blocks) * 12:
+        balanced = [[_balance(t, font, inner, floor, s) for t in b[3]] for b in blocks]
+        if height(balanced, step) <= height(wrapped, step):
+            wrapped = balanced
+    widest = max((_line_width(line, font) for b in wrapped for m in b for line in m), default=0)
+    inner = int(min(inner, max(floor, widest)))
+    bw = inner + (edge + pad) * 2
+    x0 = (W - bw) // 2                              # узкий пузырь по центру прозрачного поля
+
     H = height(wrapped, step)
     img = Image.new("RGBA", (W, H))
     draw = glyphs.draw_on(img)
-    name_font = _font("FiraSans-Black.ttf", (44 if single else 34) * s)
-    name_w = inner - ava - 16 * s
     top = edge
     for k, ((name, color, photo, _), messages) in enumerate(zip(blocks, wrapped)):
         last = k == len(blocks) - 1
-        bh = head + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
+        bh = heads[k] + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
             + (last_foot if last else foot)
-        box = (edge, top, W - edge, top + bh)
+        box = (x0 + edge, top, x0 + bw - edge, top + bh)
         draw.rounded_rectangle(box, 40 * s, fill=tuple(int(c * 0.28) for c in color) + (255,),
                                outline=color + (255,), width=6 * s)
-        x, y = edge + pad, top + 16 * s
+        x, y = x0 + edge + pad, top + 16 * s
         img.alpha_composite(_avatar(photo, name, color, ava), (x, y))
-        title = tokens(" ".join(name.split()) or "Аноним")
-        if _line_width(title, name_font) > name_w:
-            while title and _line_width(title + [("…", False)], name_font) > name_w:
-                title.pop()
-            title.append(("…", False))
-        _draw_line(draw, (x + ava + 16 * s, y + (ava - name_font.size) // 2 - 4 * s),
-                   title, name_font, color + (255,))
-        y = top + head
+        _draw_header(draw, x + ava + 16 * s, y, ava, headers[k], color, badges[k][1], s)
+        y = top + heads[k]
         for message in messages:
             for line in message:
                 _draw_line(draw, (x, y), line, font, (255, 255, 255, 255))
@@ -216,7 +311,7 @@ def render_sticker(blocks, when=""):
     if img.height > 512:                            # очень много авторов: уменьшаем целиком
         img = img.resize((round(512 * 512 / img.height), 512), Image.LANCZOS)
     out = io.BytesIO()
-    img.save(out, "WEBP", lossless=True)
+    img.save(out, "WEBP", lossless=True, quality=40, method=1)    # быстрое сжатие без потерь
     if out.tell() > 500 * 1024:                     # лимит Telegram на статичный стикер 512 КБ
         out = io.BytesIO()
         img.save(out, "WEBP", quality=90)
@@ -336,7 +431,7 @@ def _display(entity):
 
 
 async def _author(client, message):
-    """Автор (для пересланных настоящий) -> (id, имя, аватарка)."""
+    """Автор (для пересланных настоящий) -> (id, имя, аватарка, id эмодзи-статуса)."""
     fwd = getattr(message, "forward", None)
     entity, author_id = None, None
     try:
@@ -358,7 +453,8 @@ async def _author(client, message):
             log.debug("Аватарка не получена", exc_info=True)
     if author_id is None:                           # скрытый автор: цвет по имени
         author_id = -sum((i + 1) * ord(c) for i, c in enumerate(name))
-    return author_id, name, photo
+    status = getattr(entity, "emoji_status", None)
+    return author_id, name, photo, getattr(status, "document_id", None)
 
 
 def _usable(chat_id, message):
@@ -381,17 +477,35 @@ async def collect(event, count):
 
 
 async def _build(event, messages):
-    blocks, authors, previous = [], {}, None
-    for message in messages:
+    client = event.client
+    ids = [e.document_id for m in messages for e in extras.custom_entities(m)]
+    def key_of(message):
         fwd = getattr(message, "forward", None)
-        key = (message.sender_id, getattr(fwd, "sender_id", None), getattr(fwd, "from_name", None))
-        if key not in authors:
-            authors[key] = await _author(event.client, message)
-        author_id, name, photo = authors[key]
-        if (author_id, name) != previous:
-            blocks.append((name, user_color(author_id), photo, []))
-            previous = (author_id, name)
-        blocks[-1][3].append(message.raw_text)
+        return (message.sender_id, getattr(fwd, "sender_id", None), getattr(fwd, "from_name", None),
+                getattr(message, "from_rank", None), getattr(message, "post_author", None))
+
+    async def load(message):
+        author_id, name, photo, status_id = await _author(client, message)
+        tag = await extras.author_tag(client, event, message, author_id)
+        return author_id, name, photo, tag, status_id
+
+    first = {}
+    for message in messages:
+        first.setdefault(key_of(message), message)
+    authors = dict(zip(first, await asyncio.gather(*map(load, first.values()))))
+    blocks, previous = [], None
+    ids += [a[4] for a in authors.values() if a[4]]
+    chars = await extras.load_custom(client, ids) if ids else {}
+    texts = [extras.replace_custom(m, chars) for m in messages]
+    names = [a[1] for a in authors.values()] + [a[3][0] for a in authors.values() if a[3]]
+    extras.load_emoji(texts + names)
+    for message, text in zip(messages, texts):
+        key = key_of(message)
+        author_id, name, photo, tag, status_id = authors[key]
+        if (author_id, name, tag) != previous:
+            blocks.append((name, user_color(author_id), photo, [], tag, chars.get(status_id)))
+            previous = (author_id, name, tag)
+        blocks[-1][3].append(text)
     date = getattr(messages[-1], "date", None)
     when = date.astimezone().strftime("%H:%M") if date else ""
     return await asyncio.get_running_loop().run_in_executor(None, render_sticker, blocks, when)
