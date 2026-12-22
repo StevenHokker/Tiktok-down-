@@ -37,7 +37,7 @@ class ChatStatsTest(unittest.TestCase):
         msgs = {(1, 10, h): 50, (1, 11, h): 30, (1, 12, h): 7, (1, 13, old): 999, (1, 14, h): 3}
         words = {(1, 10, h, "ладно"): 9, (1, 11, h, "ладно"): 4, (1, 12, h, "кринж"): 8, (1, 13, old, "старое"): 99}
         names = {(1, 10): "Вася Пупкин 😎", (1, 11): "Очень Длинное Имя Участника Чата", (1, 12): "Маша"}
-        chat_stats._flush_sync(msgs, words, names, False)
+        chat_stats._flush_sync(msgs, words, names)
         rows, total = chat_stats._top_messages_sync(1, {14})
         self.assertEqual([r[0] for r in rows], [10, 11, 12])
         self.assertEqual(total, 87)
@@ -92,10 +92,10 @@ class ChatStatsTest(unittest.TestCase):
         now = time.time()
         h = chat_stats._hour(now)
         # данные трёхдневной давности в окно 24 ч не входят, но в общую сводку входят
-        chat_stats._flush_sync({(1, 10, h - 70): 40, (1, 11, h - 70): 5}, {(1, 10, h - 70, "привет"): 6}, {}, False)
+        chat_stats._flush_sync({(1, 10, h - 70): 40, (1, 11, h - 70): 5}, {(1, 10, h - 70, "привет"): 6}, {})
         chat_stats._flush_sync({(1, 10, h): 20, (1, 12, h): 8, (1, 13, h): 2},
                                {(1, 10, h, "привет"): 4, (1, 12, h, "привет"): 7, (1, 12, h, "кринж"): 5},
-                               {(1, 10): "Вася", (1, 11): "Петя", (1, 12): "Маша", (1, 13): "Бан"}, False)
+                               {(1, 10): "Вася", (1, 11): "Петя", (1, 12): "Маша", (1, 13): "Бан"})
         data = chat_stats._top_all_sync(1, {13})
         self.assertEqual(data["total"], 40 + 5 + 20 + 8)
         self.assertEqual(data["participants"], 3)
@@ -130,7 +130,7 @@ class ChatStatsTest(unittest.TestCase):
                         yield m
 
         old = chat_stats._hour(now - 3600)
-        chat_stats._flush_sync({(1, 7, old): 1}, {(1, 7, old, "привет"): 1}, {}, False)
+        chat_stats._flush_sync({(1, 7, old): 1}, {(1, 7, old, "привет"): 1}, {})
         live = (1, 7, chat_stats._hour(now - 5))
         chat_stats._buf_msgs[live] += 1
         chat_stats._live_msgs[live] += 1
@@ -200,7 +200,7 @@ class ChatStatsTest(unittest.TestCase):
         msgs = {(1, u, h): 100 - u * 7 for u in range(1, 13)}
         words = {(1, u, h, f"слово{chr(1072 + u)}"): 50 - u for u in range(1, 13)}
         names = {(1, u): f"Участник {u}" for u in range(1, 13)}
-        chat_stats._flush_sync(msgs, words, names, False)
+        chat_stats._flush_sync(msgs, words, names)
         rows, total = chat_stats._top_messages_sync(1, set())
         self.assertEqual(len(rows), 10)
         self.assertEqual(len(chat_stats._top_words_sync(1, set())), 10)
@@ -219,18 +219,18 @@ class ChatStatsTest(unittest.TestCase):
         for u in range(1, 6):
             for i in range(14):
                 words[(1, u, h, f"слово{chr(1072 + i)}")] = (u * 3 + i) % 7 + 1
-        chat_stats._flush_sync(msgs, words, names, False)
+        chat_stats._flush_sync(msgs, words, names)
 
     def test_leaders_batch_matches_per_word_query(self):
         self._fill()
         conn = chat_stats._connect()
-        words = [r[0] for r in conn.execute("SELECT DISTINCT word FROM all_words")][:6]
+        words = [r[0] for r in conn.execute("SELECT word FROM dict")][:6]
         for hours in (None, 24):
             table = "words" if hours else "all_words"
             got = chat_stats._word_leaders_sync(1, words, {2}, hours)
             for w in words:
                 rows = conn.execute(
-                    f"SELECT user_id, SUM(cnt) c FROM {table} WHERE chat_id=? AND word=? "
+                    f"SELECT user_id, SUM(cnt) c FROM {table} JOIN dict d ON d.id=word_id WHERE chat_id=? AND d.word=? "
                     "GROUP BY user_id ORDER BY c DESC, user_id", (1, w)).fetchall()
                 want = [(u, f"У{u}", n) for u, n in rows if u != 2][:3]
                 self.assertEqual(got[w], want, (hours, w))
@@ -259,22 +259,15 @@ class ChatStatsTest(unittest.TestCase):
         self.assertIn(str(chat_stats.DB_FILE), chat_stats._schema_ready)
         chat_stats._connect().close()
 
-    def test_bot_sent_buffered_pruned_and_seen_in_history(self):
+    def test_bot_sent_buffered_and_seen_in_history(self):
         now = time.time()
         chat_stats._sent_recent.clear()
         del chat_stats._sent_unsaved[:]
         chat_stats._sent_recent[(1, 7)] = now
         chat_stats._sent_unsaved.append((1, 7, int(now)))
-        chat_stats._state["last_prune"] = 0
         asyncio.run(chat_stats.flush())
         self.assertEqual(chat_stats._sent_unsaved, [])
         self.assertTrue(chat_stats._is_bot_sent(1, 7))
-        # старые записи при чистке удаляются, свежие остаются
-        old = int(now) - (chat_stats.KEEP_HOURS + 2) * 3600
-        chat_stats._flush_sync({}, {}, {}, True, None, [(1, 8, old)])
-        self.assertTrue(chat_stats._is_bot_sent(1, 7))
-        self.assertFalse(chat_stats._is_bot_sent(1, 8))
-
         from datetime import datetime, timezone
         from types import SimpleNamespace as NS
         user = NS(first_name="Бот", last_name=None, username=None, bot=False)
@@ -289,6 +282,93 @@ class ChatStatsTest(unittest.TestCase):
         msgs, _w, _n = asyncio.run(chat_stats._read_history(Client(), 1, now - 100))
         self.assertEqual(sum(msgs.values()), 0)
         chat_stats._sent_recent.clear()
+
+    def test_old_data_kept_and_forget_chat(self):
+        h = chat_stats._hour(time.time())
+        for chat in (1, 2):
+            chat_stats._flush_sync({(chat, 5, h - 2000): 3}, {(chat, 5, h - 2000, "привет"): 3}, {(chat, 5): "У"})
+        asyncio.run(chat_stats.flush())
+        self.assertEqual(chat_stats._top_all_sync(1, set(), 3000)["total"], 3)
+        asyncio.run(chat_stats.forget_chat(1))
+        self.assertIsNone(chat_stats._top_all_sync(1, set()))
+        self.assertEqual(chat_stats._top_all_sync(2, set())["words"][0][0], "привет")
+
+    def test_extra_month_resumes_without_double_count(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as NS
+        h = chat_stats._hour(time.time())
+        top = (h - 100) * 3600
+        chat_stats._flush_sync({(1, 7, h - 100): 1}, {}, {})
+        user = NS(first_name="В", last_name=None, username=None, bot=False)
+        history = [NS(id=i, date=datetime.fromtimestamp(top - (10 - i) * 60, timezone.utc), sender_id=7,
+                      sender=user, raw_text="привет") for i in range(9, 0, -1)]
+        fail = [True]
+
+        class Client:
+            async def get_entity(self, chat):
+                return NS(title="t")
+
+            async def iter_messages(self, chat, limit=None, offset_id=0, offset_date=None):
+                for m in history:
+                    if offset_id and m.id >= offset_id:
+                        continue
+                    if fail[0] and m.id == 3:
+                        fail[0] = False
+                        raise ConnectionError
+                    yield m
+
+        old, chat_stats.CHECKPOINT_EVERY = chat_stats.CHECKPOINT_EVERY, 2
+        try:
+            with self.assertRaises(ConnectionError):
+                asyncio.run(chat_stats.extra_month(Client(), 1))
+            asyncio.run(chat_stats.extra_month(Client(), 1))
+            asyncio.run(chat_stats.extra_month(Client(), 1))
+        finally:
+            chat_stats.CHECKPOINT_EVERY = old
+        self.assertEqual(chat_stats._top_all_sync(1, set())["total"], 10)
+
+    def test_family_messages_removed_once(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace as NS
+        now = time.time()
+        h = chat_stats._hour(now - 3600)
+        chat_stats._flush_sync({(1, 9, h): 5}, {(1, 9, h, "приятного"): 1}, {}, sent=[(1, 4, int(now))])
+        texts = {1: "/брак @x", 2: "🎁 Вася, тебя угощают!\n\nЛови суши!\n\nПриятного аппетита!",
+                 3: "обычное сообщение", 4: "/древо", 5: "/статаа"}
+
+        class Client:
+            async def get_entity(self, chat):
+                return NS(title="t")
+
+            async def iter_messages(self, chat, limit=None, offset_id=0, min_id=0):
+                for i in sorted(texts, reverse=True):
+                    if offset_id and i >= offset_id:
+                        continue
+                    if fail and i == 1:
+                        fail.pop()
+                        raise ConnectionError
+                    yield NS(id=i, out=False, sender_id=9, raw_text=texts[i],
+                             date=datetime.fromtimestamp((h * 3600) + i, timezone.utc))
+
+        self.addCleanup(setattr, chat_stats, "CLEAN_USER_ID", chat_stats.CLEAN_USER_ID)
+        chat_stats.CLEAN_USER_ID = 9
+        fail = [True]
+        old, chat_stats.CHECKPOINT_EVERY = chat_stats.CHECKPOINT_EVERY, 2
+        self.addCleanup(setattr, chat_stats, "CHECKPOINT_EVERY", old)
+        with self.assertRaises(ConnectionError):         # обрыв посреди чтения: продолжит с места
+            asyncio.run(chat_stats.cleanup_history(Client(), 1, {"family": now, "games": now}))
+        for _ in range(2):
+            asyncio.run(chat_stats.cleanup_history(Client(), 1, {"family": now, "games": now}))
+        data = chat_stats._top_all_sync(1, set())
+        self.assertEqual((data["total"], data["words"]), (3, []))     # 1 и 2; 4 бот и так не считал
+
+    def test_games_filter(self):
+        for text in ("/суд @x", "/судьба 3", "/апокалипсис", "/проклятие", "/прокурор текст",
+                     "🔮 ПРЕДСКАЗАНИЕ\n👤 В", "☄️ АПОКАЛИПСИС\n🌍 x", "💀 ПРОКЛЯТИЕ\n👤 В",
+                     "⚖️ Дело № 3", "🔴 Прокурор: В", "⏳ Сейчас ход: адвокат"):
+            self.assertTrue(chat_stats._excluded(text), text)
+        for text in ("суд идёт", "привет", "/стата", "/да", "❌ нет уж", "💀 ну всё"):
+            self.assertFalse(chat_stats._excluded(text), text)
 
 
 if __name__ == "__main__":

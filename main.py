@@ -675,6 +675,14 @@ async def whitelist_commands(event):
 
         ALLOWED_CHATS.discard(target_id)
 
+        # Базы статистики удалённого чата стираются.
+        if cursor.rowcount:
+            try:
+                from fun_commands.chat_stats import forget_chat as forget_chat_stats
+                await forget_chat_stats(target_id)
+            except Exception:
+                log.warning("Не удалось стереть статистику чата %s", target_id, exc_info=True)
+
         # Кэш участников удалённого чата больше не нужен (репутация остаётся).
         try:
             from internals.members_cache import forget_chat

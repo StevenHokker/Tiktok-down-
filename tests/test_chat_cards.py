@@ -22,7 +22,7 @@ class ChatCardsTest(unittest.TestCase):
             words[(1, 10, h - back, "кринж")] = 2
         words[(1, 10, h, "ладно")] = 1
         msgs[(1, 13, h)] = 40                     # заблокированный
-        chat_stats._flush_sync(msgs, words, {(1, 10): "Вася 😎", (1, 11): "Маша"}, False)
+        chat_stats._flush_sync(msgs, words, {(1, 10): "Вася 😎", (1, 11): "Маша"})
 
     def test_hours(self):
         data = chat_cards._heat_sync(1, {13})

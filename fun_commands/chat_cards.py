@@ -69,7 +69,7 @@ def _me_sync(chat_id, user_id, hidden):
         all_people = [(u, n) for u, n in conn.execute(
             "SELECT user_id, cnt FROM all_msgs WHERE chat_id=?", (chat_id,)) if u not in hidden]
         words = conn.execute(
-            "SELECT word, SUM(cnt) c FROM words WHERE chat_id=? AND user_id=? AND hour>=? "
+            "SELECT word, SUM(cnt) c FROM words JOIN dict ON dict.id=word_id WHERE chat_id=? AND user_id=? AND hour>=? "
             "GROUP BY word ORDER BY c DESC, word LIMIT ?", (chat_id, user_id, start, TOP_WORDS)).fetchall()
         word_total = conn.execute(
             "SELECT COALESCE(SUM(cnt), 0) FROM words WHERE chat_id=? AND user_id=? AND hour>=?",
@@ -87,7 +87,7 @@ def _me_sync(chat_id, user_id, hidden):
             "SELECT user_id, SUM(cnt) FROM msgs WHERE chat_id=? AND hour>=? AND hour<? GROUP BY user_id",
             (chat_id, w14, w7)).fetchall()
         mine_words = conn.execute(
-            "SELECT word, SUM(cnt) c FROM words WHERE chat_id=? AND user_id=? AND hour>=? "
+            "SELECT word, SUM(cnt) c FROM words JOIN dict ON dict.id=word_id WHERE chat_id=? AND user_id=? AND hour>=? "
             "GROUP BY word HAVING c>=4 ORDER BY c DESC LIMIT 150", (chat_id, user_id, start)).fetchall()
         chat_words = {}
         if mine_words:
@@ -95,7 +95,7 @@ def _me_sync(chat_id, user_id, hidden):
             hcond = f" AND user_id NOT IN ({','.join('?' * len(hid))})" if hid else ""
             marks = ",".join("?" * len(mine_words))
             for w, c in conn.execute(
-                    f"SELECT word, SUM(cnt) FROM words WHERE chat_id=? AND hour>=?{hcond} "
+                    f"SELECT word, SUM(cnt) FROM words JOIN dict ON dict.id=word_id WHERE chat_id=? AND hour>=?{hcond} "
                     f"AND word IN ({marks}) GROUP BY word",
                     (chat_id, start) + hid + tuple(w for w, _ in mine_words)):
                 chat_words[w] = c
