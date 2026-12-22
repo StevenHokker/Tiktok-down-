@@ -110,3 +110,5 @@ theme.tmp
 
 # замеры времени тестов (tools/run_tests.py)
 tests/.timings.json
+
+!autogit.sh
