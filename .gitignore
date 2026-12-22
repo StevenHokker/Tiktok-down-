@@ -112,3 +112,6 @@ theme.tmp
 tests/.timings.json
 
 !autogit.sh
+
+emoji_png/
+emoji.zip
