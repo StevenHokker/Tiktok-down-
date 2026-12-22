@@ -60,6 +60,63 @@ class Render(Base):
         self.assertLessEqual(max(Image.open(io.BytesIO(q.render_sticker(blocks))).size), 512)
 
 
+class Extras(Base):
+    def test_reply_media_reactions(self):
+        from PIL import Image
+        picture = Image.new("RGBA", (300, 200), (200, 40, 40, 255))
+        reply = ("Петя", (72, 156, 255), "на что отвечали", picture)
+        for msg in (q.Msg("текст", reply=reply, reactions=(("👍", 3), ("🔥", 1))),
+                    q.Msg(media=picture), q.Msg(media=picture, label="GIF", reply=reply)):
+            data = q.render_sticker([("Вася", (255, 92, 122), None, [msg])], "12:30")
+            image = Image.open(io.BytesIO(data))
+            self.assertLessEqual(max(image.size), 512)
+            self.assertLess(len(data), 512 * 1024)
+        many = [("Вася", (255, 92, 122), None, [q.Msg("раз", reply, picture)] * 10)]
+        self.assertLessEqual(max(Image.open(io.BytesIO(q.render_sticker(many))).size), 512)
+
+    def test_build_full_message(self):
+        from PIL import Image
+        png = io.BytesIO()
+        Image.new("RGBA", (100, 100), (1, 200, 1, 255)).save(png, "WEBP")
+        sender = SimpleNamespace(id=5, first_name="Вася")
+        original = SimpleNamespace(raw_text="привет", sender_id=6, entities=None,
+                                   get_sender=mock.AsyncMock(return_value=sender))
+        message = SimpleNamespace(
+            id=2, raw_text="", sender_id=5, entities=None, sticker=True,
+            document=SimpleNamespace(mime_type="image/webp", size=100),
+            reply_to=SimpleNamespace(reply_to_msg_id=1),
+            reactions=SimpleNamespace(results=[SimpleNamespace(reaction=SimpleNamespace(emoticon="👍"), count=2)]),
+            get_sender=mock.AsyncMock(return_value=sender),
+            get_reply_message=mock.AsyncMock(return_value=original))
+        client = SimpleNamespace(download_media=mock.AsyncMock(return_value=png.getvalue()),
+                                 download_profile_photo=mock.AsyncMock(return_value=None))
+        event = SimpleNamespace(chat_id=-1, client=client,
+                                get_input_chat=mock.AsyncMock(return_value=None))
+        with mock.patch.object(q, "render_sticker", return_value=b"x") as render:
+            run(q._build(event, [message]))
+        msg = render.call_args.args[0][0][3][0]
+        self.assertIsNotNone(msg.media)
+        self.assertEqual(msg.reply[2], "привет")
+        self.assertEqual(msg.reactions, (("👍", 2),))
+
+
+class Photos(Base):
+    def test_photo_is_quoted_but_link_preview_is_not(self):
+        from PIL import Image
+        jpg = io.BytesIO()
+        Image.new("RGB", (1280, 720), (10, 90, 200)).save(jpg, "JPEG")
+        media = type("MessageMediaPhoto", (), {})()
+        photo = SimpleNamespace(media=media, photo=True, document=None)
+        link = SimpleNamespace(media=type("MessageMediaWebPage", (), {})(), photo=True, document=None)
+        self.assertEqual(q.media.kind_of(photo), "photo")
+        self.assertEqual(q.media.kind_of(link), "")
+        client = SimpleNamespace(download_media=mock.AsyncMock(return_value=jpg.getvalue()))
+        image = run(q.media.media_image(client, photo))
+        self.assertEqual(image.size, (1024, 576))
+        data = q.render_sticker([("Вася", (255, 92, 122), None, [q.Msg("подпись", media=image, rounded=True)])])
+        self.assertLess(len(data), 512 * 1024)
+
+
 class Several(Base):
     def msg(self, i, text, sender=5):
         return SimpleNamespace(id=i, raw_text=text, sender_id=sender)

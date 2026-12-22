@@ -1,5 +1,6 @@
 """/q: сообщение в стикер-цитату. /qq: тот же стикер в личный набор участника.
 
+На стикере видны реплаи, фото, стикеры, кадр GIF и реакции.
 /q3: несколько сообщений подряд (от того, на которое ответили, вниз; без ответа: последние перед командой).
 /qq отвечают на стикер, сделанный через /q: он попадает в общий набор чата.
 Чьё сообщение было на стикере, не важно.
@@ -18,6 +19,8 @@ from telethon import events
 
 from administration.bot_logging import get_logger
 from fun_commands.stickers import qsticker_extras as extras
+from fun_commands.stickers import qsticker_media as media
+from fun_commands.stickers.qsticker_media import Msg
 from internals import blocked_users, glyphs
 from internals.glyphs import tokens
 
@@ -224,6 +227,98 @@ def _balance(text, font, max_w, min_w, s):
     return wrap(text, font, high)
 
 
+def _picture(msg, max_w, max_h, s):
+    """Стикер или кадр GIF в нужном размере; на GIF скруглённые углы и плашка."""
+    from PIL import Image, ImageChops, ImageDraw
+    image = msg.media
+    scale = min(max_w / image.width, max_h / image.height)
+    image = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))), Image.LANCZOS)
+    if not (msg.label or msg.rounded):
+        return image
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, image.width - 1, image.height - 1), 18 * s, fill=255)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
+    if not msg.label:
+        return image
+    font = _font("FiraSans-Black.ttf", 22 * s)
+    badge = Image.new("RGBA", (int(font.getlength(msg.label)) + 20 * s, 32 * s))
+    pen = ImageDraw.Draw(badge)
+    pen.rounded_rectangle((0, 0, badge.width - 1, badge.height - 1), 12 * s, fill=(0, 0, 0, 165))
+    pen.text((badge.width / 2, badge.height / 2), msg.label, font=font, fill=(255, 255, 255, 255), anchor="mm")
+    if badge.width + 16 * s <= image.width and badge.height + 16 * s <= image.height:
+        image.alpha_composite(badge, (8 * s, 8 * s))
+    return image
+
+
+def _pills(reactions, max_w, s):
+    """Реакции рядами -> ([[(эмодзи, число, ширина)]], ширина самого широкого ряда)."""
+    font = _font("FiraSans-Bold.ttf", 26 * s)
+    rows, row, width, widest = [], [], 0, 0
+    for emoji, count in reactions:
+        w = int(_line_width(tokens(emoji), font) + _line_width(tokens(str(count)), font)) + 32 * s
+        if row and width + 8 * s + w > max_w:
+            rows.append(row)
+            row, width = [], 0
+        width += w + (8 * s if row else 0)
+        row.append((emoji, count, w))
+        widest = max(widest, width)
+    if row:
+        rows.append(row)
+    return rows, widest
+
+
+def _extra(msg, max_w, max_h, s):
+    """Всё, кроме текста: реплай, картинка, реакции -> (картинка, ряды реакций, высота, ширина)."""
+    height = width = 0
+    if msg.reply:
+        name, _, text, thumb = msg.reply
+        font = _font("FiraSans-Bold.ttf", 26 * s)
+        height += 78 * s + 8 * s
+        width = min(max_w, max(_line_width(tokens(name), font), _line_width(tokens(text), font))
+                    + 30 * s + (68 * s if thumb else 0))
+    picture = None
+    if msg.media is not None:
+        picture = _picture(msg, max_w, max_h, s)
+        height += picture.height + 8 * s
+        width = max(width, picture.width)
+    rows, widest = _pills(msg.reactions, max_w, s)
+    height += len(rows) * 50 * s
+    return picture, rows, height, max(width, widest)
+
+
+def _draw_reply(img, draw, x, y, width, reply, s):
+    name, color, text, thumb = reply
+    font = _font("FiraSans-Bold.ttf", 26 * s)
+    small = _font("FiraSans-Medium.ttf", 26 * s)
+    draw.rounded_rectangle((x, y, x + width, y + 78 * s), 14 * s,
+                           fill=tuple(int(c * 0.16) for c in color) + (255,))
+    draw.rounded_rectangle((x, y, x + 7 * s, y + 78 * s), 3 * s, fill=color + (255,))
+    left = x + 18 * s
+    if thumb is not None:
+        from PIL import Image
+        icon = thumb.copy()
+        icon.thumbnail((60 * s, 60 * s), Image.LANCZOS)
+        img.alpha_composite(icon, (left + (60 * s - icon.width) // 2, y + (78 * s - icon.height) // 2))
+        left += 68 * s
+    room = x + width - left - 10 * s
+    _draw_line(draw, (left, y + 6 * s), _fit(name, font, room), font, color + (255,))
+    _draw_line(draw, (left, y + 40 * s), _fit(text, small, room), small, (222, 226, 232, 255))
+
+
+def _draw_pills(draw, x, y, rows, color, s):
+    font = _font("FiraSans-Bold.ttf", 26 * s)
+    for row in rows:
+        left = x
+        for emoji, count, w in row:
+            draw.rounded_rectangle((left, y + 4 * s, left + w, y + 46 * s), 21 * s,
+                                   fill=tuple(int(c * 0.48) for c in color) + (255,))
+            _draw_line(draw, (left + 12 * s, y + 9 * s), tokens(emoji), font, (255, 255, 255, 255))
+            draw.text((left + w - 12 * s, y + 9 * s), str(count), font=font,
+                      fill=(255, 255, 255, 255), anchor="ra")
+            left += w + 8 * s
+        y += 50 * s
+
+
 def render_sticker(blocks, when=""):
     """Стикер WEBP из блоков (имя, цвет, аватарка, [тексты][, префикс, статус])."""
     from PIL import Image, ImageDraw
@@ -237,14 +332,19 @@ def render_sticker(blocks, when=""):
     foot, last_foot = 16 * s, 42 * s
     limit = max(60, MAX_CHARS // sum(len(b[3]) for b in blocks))
     badges = [(tuple(b[4:]) + (None, None))[:2] for b in blocks]
-    blocks = [(n, c, ph, [t.strip() if len(t.strip()) <= limit else t.strip()[:limit].rstrip() + "…"
-                          for t in texts]) for n, c, ph, texts, *_ in blocks]
+    items = [[t if isinstance(t, Msg) else Msg(t) for t in b[3]] for b in blocks]
+    blocks = [(n, c, ph, [t if len(t) <= limit else t[:limit].rstrip() + "…"
+                          for t in (m.text.strip() for m in messages)])
+              for (n, c, ph, *_), messages in zip(blocks, items)]
+    max_h = (290 if sum(map(len, items)) == 1 else 160) * s
+    extra = [[_extra(m, inner, max_h, s) for m in messages] for messages in items]
     headers = [_header(b[0], *badge, inner - ava - 16 * s, name_size, s) for b, badge in zip(blocks, badges)]
     heads = [max(ava, h[4]) + 26 * s for h in headers]
 
     def height(wrapped, step):
         total = edge * 2 + gap * (len(wrapped) - 1) + foot * (len(wrapped) - 1) + last_foot
-        for head, messages in zip(heads, wrapped):
+        for head, messages, more in zip(heads, wrapped, extra):
+            total += sum(e[2] for e in more)
             total += head + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3)
         return total
 
@@ -253,14 +353,14 @@ def render_sticker(blocks, when=""):
     for size in range(start, 25, -4):                   # уменьшаем, пока не поместится по высоте
         font = _font("FiraSans-Bold.ttf", size * s)
         step = int(size * s * 1.22)
-        wrapped = [[wrap(t, font, inner) for t in b[3]] for b in blocks]
+        wrapped = [[wrap(t, font, inner) if t else [] for t in b[3]] for b in blocks]
         whole = all(_line_width(tokens(w), font) <= inner for w in words)
         if height(wrapped, step) <= 512 * s and (whole or size <= 36):
             break
     else:
         while height(wrapped, step) > (512 if sum(map(len, wrapped)) == 1 else 900) * s:   # несколько сообщений не режем зря
             longest = max((m for b in wrapped for m in b), key=len)
-            if len(longest) == 1:
+            if len(longest) <= 1:
                 break
             longest.pop()
             while longest[-1] and _line_width(longest[-1] + [("…", False)], font) > inner:
@@ -272,10 +372,11 @@ def render_sticker(blocks, when=""):
     header = ava + 16 * s + max(h[5] for h in headers)
     floor = max(300 * s - (edge + pad) * 2, min(header, inner))
     if sum(len(m) for b in wrapped for m in b) <= sum(len(b[3]) for b in blocks) * 12:
-        balanced = [[_balance(t, font, inner, floor, s) for t in b[3]] for b in blocks]
+        balanced = [[_balance(t, font, inner, floor, s) if t else [] for t in b[3]] for b in blocks]
         if height(balanced, step) <= height(wrapped, step):
             wrapped = balanced
     widest = max((_line_width(line, font) for b in wrapped for m in b for line in m), default=0)
+    widest = max(widest, max(e[3] for more in extra for e in more))
     inner = int(min(inner, max(floor, widest)))
     bw = inner + (edge + pad) * 2
     x0 = (W - bw) // 2                              # узкий пузырь по центру прозрачного поля
@@ -286,7 +387,7 @@ def render_sticker(blocks, when=""):
     top = edge
     for k, ((name, color, photo, _), messages) in enumerate(zip(blocks, wrapped)):
         last = k == len(blocks) - 1
-        bh = heads[k] + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
+        bh = heads[k] + sum(e[2] for e in extra[k]) + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
             + (last_foot if last else foot)
         box = (x0 + edge, top, x0 + bw - edge, top + bh)
         draw.rounded_rectangle(box, 40 * s, fill=tuple(int(c * 0.28) for c in color) + (255,),
@@ -295,11 +396,18 @@ def render_sticker(blocks, when=""):
         img.alpha_composite(_avatar(photo, name, color, ava), (x, y))
         _draw_header(draw, x + ava + 16 * s, y, ava, headers[k], color, badges[k][1], s)
         y = top + heads[k]
-        for message in messages:
+        for msg, message, (picture, rows, _, _) in zip(items[k], messages, extra[k]):
+            if msg.reply:
+                _draw_reply(img, draw, x, y, inner, msg.reply, s)
+                y += 86 * s
+            if picture is not None:
+                img.alpha_composite(picture, (x, y))
+                y += picture.height + 8 * s
             for line in message:
                 _draw_line(draw, (x, y), line, font, (255, 255, 255, 255))
                 y += step
-            y += step // 3
+            _draw_pills(draw, x, y, rows, color, s)
+            y += len(rows) * 50 * s + step // 3
         if last:
             if when:
                 draw.text((box[2] - pad, box[3] - 14 * s), when, font=_font("FiraSans-Medium.ttf", 28 * s),
@@ -307,14 +415,18 @@ def render_sticker(blocks, when=""):
             draw.rounded_rectangle((x, box[3] - 28 * s, x + 64 * s, box[3] - 20 * s), 4 * s, fill=color)
         top += bh + gap
 
-    img = img.resize((512, H // s), Image.LANCZOS)
-    if img.height > 512:                            # очень много авторов: уменьшаем целиком
-        img = img.resize((round(512 * 512 / img.height), 512), Image.LANCZOS)
+    w, h = 512, H // s
+    if h > 512:                                     # очень много авторов: уменьшаем целиком
+        w, h = round(512 * 512 / h), 512
+    img = img.resize((w, h), Image.LANCZOS)         # один проход: быстрее и чётче, чем два
     out = io.BytesIO()
-    img.save(out, "WEBP", lossless=True, quality=40, method=1)    # быстрое сжатие без потерь
+    img.save(out, "WEBP", lossless=True, quality=0, method=0)    # без потерь, самый быстрый режим
     if out.tell() > 500 * 1024:                     # лимит Telegram на статичный стикер 512 КБ
         out = io.BytesIO()
-        img.save(out, "WEBP", quality=90)
+        img.save(out, "WEBP", lossless=True, quality=80, method=4)   # сначала сжимаем плотнее
+    if out.tell() > 500 * 1024:
+        out = io.BytesIO()
+        img.save(out, "WEBP", quality=95)
     return out.getvalue()
 
 
@@ -430,6 +542,22 @@ def _display(entity):
     return full or getattr(entity, "title", None) or getattr(entity, "username", None) or ""
 
 
+_avatars = {}          # (id, id фото) -> байты: смена аватарки меняет ключ
+
+
+async def _photo(client, entity):
+    photo_id = getattr(getattr(entity, "photo", None), "photo_id", None)
+    key = (getattr(entity, "id", None), photo_id)
+    if photo_id and key in _avatars:
+        return _avatars[key]
+    data = await client.download_profile_photo(entity, file=bytes, download_big=False)
+    if photo_id and data:
+        if len(_avatars) >= 128:
+            _avatars.pop(next(iter(_avatars)))
+        _avatars[key] = data
+    return data
+
+
 async def _author(client, message):
     """Автор (для пересланных настоящий) -> (id, имя, аватарка, id эмодзи-статуса)."""
     fwd = getattr(message, "forward", None)
@@ -448,7 +576,7 @@ async def _author(client, message):
     photo = None
     if entity is not None:
         try:
-            photo = await client.download_profile_photo(entity, file=bytes, download_big=False)
+            photo = await _photo(client, entity)
         except Exception:
             log.debug("Аватарка не получена", exc_info=True)
     if author_id is None:                           # скрытый автор: цвет по имени
@@ -459,14 +587,15 @@ async def _author(client, message):
 
 def _usable(chat_id, message):
     text = (getattr(message, "raw_text", "") or "").strip()
-    return bool(text) and not text.startswith("/") and not blocked_users.is_blocked(chat_id, message.sender_id)
+    return bool(text or media.kind_of(message)) and not text.startswith("/") and not blocked_users.is_blocked(chat_id, message.sender_id)
 
 
 async def collect(event, count):
     """Сообщения для стикера по порядку. count=None: только то, на которое ответили."""
     reply = await event.get_reply_message()
     if count is None:
-        return [reply] if reply is not None and (reply.raw_text or "").strip() else []
+        ok = reply is not None and bool((reply.raw_text or "").strip() or media.kind_of(reply))
+        return [reply] if ok else []
     count = max(1, min(count, MAX_MESSAGES))
     if reply is not None:                           # от него и вниз
         found = await event.client.get_messages(
@@ -492,20 +621,55 @@ async def _build(event, messages):
     first = {}
     for message in messages:
         first.setdefault(key_of(message), message)
-    authors = dict(zip(first, await asyncio.gather(*map(load, first.values()))))
-    blocks, previous = [], None
+
+    async def attached(message):                    # картинка и реплай одного сообщения
+        picture, reply = await asyncio.gather(media.media_image(client, message),
+                                              media.reply_of(client, event.chat_id, message))
+        thumb = None
+        if reply and reply[3] is not None:
+            thumb = await media.media_image(client, reply[3], small=True)
+        return picture, reply, thumb
+
+    loaded, extra = await asyncio.gather(asyncio.gather(*map(load, first.values())),
+                                         asyncio.gather(*map(attached, messages)))
+    authors = dict(zip(first, loaded))
+    reactions = [media.reactions_of(m) for m in messages]
+    quoted = [r[3] for _, r, _ in extra if r and r[3] is not None]
+
     ids += [a[4] for a in authors.values() if a[4]]
+    ids += [value for found in reactions for value, _ in found if isinstance(value, int)]
+    ids += [e.document_id for m in quoted for e in extras.custom_entities(m)]
     chars = await extras.load_custom(client, ids) if ids else {}
     texts = [extras.replace_custom(m, chars) for m in messages]
+    reactions = [tuple((chars.get(v) if isinstance(v, int) else v, n) for v, n in found
+                       if not isinstance(v, int) or v in chars) for found in reactions]
+    replies = []
+    for _, reply, thumb in extra:
+        if not reply:
+            replies.append(None)
+            continue
+        author_id, name, text, original = reply
+        if original is not None and extras.custom_entities(original):
+            if not getattr(original.reply_to, "quote_text", None) and original.raw_text:
+                text = " ".join(extras.replace_custom(original, chars).split())[:120]
+        replies.append((name, user_color(author_id), text, thumb))
+
     names = [a[1] for a in authors.values()] + [a[3][0] for a in authors.values() if a[3]]
+    names += [value for r in replies if r for value in (r[0], r[2])]
+    names += [emoji for found in reactions for emoji, _ in found]
     extras.load_emoji(texts + names)
-    for message, text in zip(messages, texts):
-        key = key_of(message)
-        author_id, name, photo, tag, status_id = authors[key]
+
+    blocks, previous = [], None
+    for message, text, (picture, _, _), reply, found in zip(messages, texts, extra, replies, reactions):
+        author_id, name, photo, tag, status_id = authors[key_of(message)]
         if (author_id, name, tag) != previous:
             blocks.append((name, user_color(author_id), photo, [], tag, chars.get(status_id)))
             previous = (author_id, name, tag)
-        blocks[-1][3].append(text)
+        kind = media.kind_of(message)
+        if kind and picture is None and not text.strip():
+            text = media.describe(message)          # картинка не скачалась: хотя бы подпись
+        blocks[-1][3].append(Msg(text, reply, picture, "GIF" if kind == "gif" else "", found,
+                                 rounded=kind in ("gif", "photo")))
     date = getattr(messages[-1], "date", None)
     when = date.astimezone().strftime("%H:%M") if date else ""
     return await asyncio.get_running_loop().run_in_executor(None, render_sticker, blocks, when)
@@ -516,7 +680,7 @@ async def handle_q(event):
         number = event.pattern_match.group(1)
         messages = await collect(event, int(number) if number else None)
         if not messages:
-            await _say(event, "Ответь командой /q на сообщение с текстом или напиши /q3 для нескольких.")
+            await _say(event, "Ответь командой /q на сообщение с текстом, фото, стикером или GIF, или напиши /q3 для нескольких.")
             return
         webp = await _build(event, messages)
         from telethon.tl.types import DocumentAttributeSticker, InputStickerSetEmpty

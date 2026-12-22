@@ -76,6 +76,11 @@ def is_emoji(ch):
 
 def tokens(text):
     """Неделимые куски строки: [(текст, это_эмодзи)]."""
+    return list(_tokens(text or ""))                        # копия: вызывающие меняют список
+
+
+@lru_cache(maxsize=8192)
+def _tokens(text):
     text = unicodedata.normalize("NFC", text or "")
     out, i, n = [], 0, len(text)
     while i < n:
@@ -102,7 +107,7 @@ def tokens(text):
         elif unicodedata.category(ch)[0] != "C" or ch in _KEEP_FORMAT:
             out.append((ch, False))
         i = j
-    return out
+    return tuple(out)
 
 
 def clean(text):

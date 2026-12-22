@@ -58,7 +58,7 @@ async def author_tag(client, event, message, author_id):
     return (tag, role) if tag else None
 
 
-def _preview(document):
+def preview(document):
     """Самая крупная обычная миниатюра: есть и у анимированных, и у видео-эмодзи."""
     sizes = [t for t in (getattr(document, "thumbs", None) or [])
              if type(t).__name__ in ("PhotoSize", "PhotoCachedSize", "PhotoSizeProgressive")]
@@ -70,8 +70,8 @@ async def _image(client, document):
     attempts = []
     if getattr(document, "mime_type", "") == "image/webp":
         attempts.append(None)                        # статичный: берём оригинал
-    if _preview(document) is not None:
-        attempts.append(_preview(document))
+    if preview(document) is not None:
+        attempts.append(preview(document))
     for thumb in attempts:
         try:
             data = await client.download_media(document, file=bytes, thumb=thumb)
