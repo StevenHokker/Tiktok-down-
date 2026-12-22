@@ -85,6 +85,8 @@ async def bot_log_handler(event, is_owner_event):
         return
 
     client = event.client
+    # кто вызвал, тому и отправляем: свои сообщения в Избранное, второму аккаунту в личку
+    dest = "me" if getattr(event, "out", True) else event.sender_id
     args = (getattr(event, "raw_text", "") or "").strip().split()[1:]
 
     only_errors = False
@@ -112,7 +114,7 @@ async def bot_log_handler(event, is_owner_event):
         return
 
     me = await client.get_me()
-    is_saved_messages = event.chat_id == me.id
+    is_saved_messages = event.chat_id in (me.id, getattr(event, "sender_id", me.id))
 
     try:
         if as_file:
@@ -123,10 +125,10 @@ async def bot_log_handler(event, is_owner_event):
                 return
 
             for path in files:
-                await client.send_file("me", str(path), caption=f"📜 {path.name}")
+                await client.send_file(dest, str(path), caption=f"📜 {path.name}")
 
             if not is_saved_messages:
-                await reply("✅ Файлы логов отправлены в Избранное.")
+                await reply("✅ Файлы логов отправлены.")
             return
 
         source = ERROR_LOG if only_errors else MAIN_LOG
@@ -151,10 +153,10 @@ async def bot_log_handler(event, is_owner_event):
 
         for index, chunk in enumerate(chunks, 1):
             prefix = f"Часть {index}/{len(chunks)}\n" if len(chunks) > 1 else ""
-            await client.send_human_message("me", prefix + chunk, parse_mode=None)
+            await client.send_human_message(dest, prefix + chunk, parse_mode=None)
 
         if not is_saved_messages:
-            await reply(f"✅ Отправил в Избранное: {len(entries)} записей.")
+            await reply(f"✅ Отправил: {len(entries)} записей.")
 
     except Exception as error:
         log.exception("Ошибка команды /botlog")

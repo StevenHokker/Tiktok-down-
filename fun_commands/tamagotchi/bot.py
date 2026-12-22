@@ -1,4 +1,5 @@
 """Telegram-часть тамагочи: команды, сбор активности, планировщик (расчёт раз в 20 минут)."""
+import sys
 import asyncio
 import io
 import threading
@@ -160,6 +161,9 @@ async def _is_owner(client, event):
     global _owner_id
     if getattr(event, "out", False):
         return True
+    for name in ("__main__", "main"):               # участники с правами создателя
+        if event.sender_id in getattr(sys.modules.get(name), "CO_OWNER_IDS", ()):
+            return True
     if _owner_id is None:
         _owner_id = (await client.get_me()).id
     return event.sender_id == _owner_id

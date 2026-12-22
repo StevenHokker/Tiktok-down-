@@ -681,6 +681,8 @@ async def command_log_handler(event, is_owner_event):
         return
 
     client = event.client
+    # кто вызвал, тому и отправляем: свои сообщения в Избранное, второму аккаунту в личку
+    dest = "me" if getattr(event, "out", True) else event.sender_id
     text = (getattr(event, "raw_text", "") or "").strip()
     query, unknown = parse_args(text)
 
@@ -701,7 +703,7 @@ async def command_log_handler(event, is_owner_event):
 
     try:
         me = await client.get_me()
-        is_saved_messages = current_chat_id == me.id
+        is_saved_messages = current_chat_id in (me.id, getattr(event, "sender_id", me.id))
         scope_chat = None if is_saved_messages else current_chat_id
         chat_title = None
 
@@ -765,11 +767,11 @@ async def command_log_handler(event, is_owner_event):
 
         for index, chunk in enumerate(chunks, 1):
             prefix = f"Часть {index}/{len(chunks)}\n" if len(chunks) > 1 else ""
-            await client.send_human_message("me", prefix + chunk, parse_mode=None)
+            await client.send_human_message(dest, prefix + chunk, parse_mode=None)
 
         if not is_saved_messages:
             await reply(
-                "✅ Отчёт отправлен в Избранное.\n"
+                "✅ Отчёт отправлен.\n"
                 f"📅 {_filters_line(query)}"
             )
     except Exception as error:

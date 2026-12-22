@@ -31,6 +31,10 @@ from work_commands.tiktok.downloader import download_video, download_photos
 from work_commands.youtube import download_youtube
 
 OWNER_ID = None
+# Участники с правами создателя. Юзернейм один раз превращается в ID и запоминается:
+# если юзернейм освободится и его займёт другой человек, права ему не достанутся.
+CO_OWNER_USERNAMES = ("stevenhokker",)
+CO_OWNER_IDS = set()
 START_TIME = None
 _STARTUP_TASKS = set()   # ссылки на фоновые задачи запуска, чтобы их не собрал сборщик мусора
 
@@ -289,7 +293,7 @@ def is_owner_event(event):
         return False
 
     # Исходящие сообщения userbot принадлежат владельцу.
-    return bool(getattr(event, "out", False)) or event.sender_id == OWNER_ID
+    return bool(getattr(event, "out", False)) or event.sender_id == OWNER_ID or event.sender_id in CO_OWNER_IDS
 
 
 
@@ -906,7 +910,7 @@ async def user_block_commands(event):
         await event.reply(f"Ответь командой на сообщение участника или укажи @username: {action} @user")
         return
 
-    if target.id == OWNER_ID or getattr(target, "is_self", False):
+    if target.id == OWNER_ID or target.id in CO_OWNER_IDS or getattr(target, "is_self", False):
         await event.reply("🙂 Себя блокировать не нужно.")
         return
 
@@ -1112,6 +1116,26 @@ def _guard_sends(c):
 _guard_sends(client)
 
 
+async def load_co_owners():
+    import json
+    from pathlib import Path
+    path = Path(__file__).resolve().parent / "internals" / "co_owners.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    for name in CO_OWNER_USERNAMES:
+        if name not in saved:
+            try:
+                saved[name] = (await client.get_entity(name)).id
+                path.write_text(json.dumps(saved), encoding="utf-8")
+            except Exception:
+                log.warning("Не удалось найти @%s, права не выданы", name, exc_info=True)
+                continue
+        CO_OWNER_IDS.add(saved[name])
+        log.info("Права создателя: @%s (ID %s)", name, saved[name])
+
+
 async def main():
     global OWNER_ID, START_TIME
     START_TIME = time.monotonic()
@@ -1123,6 +1147,7 @@ async def main():
     # считались бы чужими и получали отказ.
     me = await client.get_me()
     OWNER_ID = me.id
+    await load_co_owners()
 
     # У каждого аккаунта свой кэш чатов: после смены аккаунта подгружаем диалоги и проверяем,
     # состоит ли новый аккаунт в чатах белого списка. Сам список не меняется.

@@ -130,15 +130,17 @@ async def handle(event, is_owner_event):
     if not is_owner_event(event):
         return
     client = event.client
+    # кто вызвал, тому и отправляем: свои сообщения в Избранное, второму аккаунту в личку
+    dest = "me" if getattr(event, "out", True) else event.sender_id
     args = (event.raw_text or "").lower().split()[1:]
     me = await client.get_me()
     send = getattr(client, "send_human_message", None) or client.send_message
 
     async def say(text):
         for part in chunk_text(text):
-            await send("me", part, parse_mode=None)
-        if event.chat_id != me.id:
-            await send(event.chat_id, "✅ Ответил в Избранное.", reply_to=event.id, parse_mode=None)
+            await send(dest, part, parse_mode=None)
+        if event.chat_id not in (me.id, getattr(event, "sender_id", me.id)):
+            await send(event.chat_id, "✅ Ответил в личку.", reply_to=event.id, parse_mode=None)
 
     cmd = args[0] if args else "статус"
     rest = args[1:]
@@ -168,7 +170,7 @@ async def handle(event, is_owner_event):
             if not fulls:
                 await say("📭 Полных архивов пока нет.")
             else:
-                await client.send_file("me", str(fulls[-1]), caption=f"💾 {fulls[-1].name}")
+                await client.send_file(dest, str(fulls[-1]), caption=f"💾 {fulls[-1].name}")
         else:
             await say(HELP)
     except Exception as error:
