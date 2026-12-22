@@ -1,23 +1,22 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Автобэкап: раз в 12 часов кладёт в auto_backups/ zip с данными и кодом бота.
+"""Автобэкап проекта.
 
-Хранится только самый свежий архив: после каждого нового бэкапа все старые удаляются.
-Старые удаляются лишь когда новый архив готов и прошёл проверку целостности.
+Два уровня: «data» (базы и json, часто) и «full» (весь проект, раз в сутки).
+Базы sqlite снимаются безопасно (backup API) и проверяются PRAGMA integrity_check;
+при находке порчи старые архивы не удаляются. Копии дублируются на /sdcard (если
+есть) и в «Избранное» Telegram (полный раз в сутки). config.py, cookies и сессия
+в архив не попадают.
 
-  python auto_backup.py          сделать один бэкап сейчас
-  python auto_backup.py --watch  работать в цикле, бэкап раз в 12 часов
-
-В боте запускается из main.py через start_auto_backup().
-Базы (в том числе файл сессии Telegram) копируются через sqlite3 backup API,
-поэтому архив получается целым, даже если бот в этот момент пишет в базу.
-Не входят: .git, логи, downloads, кэши, временные файлы.
+  python tools/auto_backup.py            полный бэкап сейчас
+  python tools/auto_backup.py --data     только данные
+  python tools/auto_backup.py --list     список архивов
+  python tools/auto_backup.py --restore latest-full|latest-data|ИМЯ [--yes]
 """
-import argparse
 import asyncio
-import logging
 import os
+import re
 import shutil
+import signal
 import sqlite3
 import sys
 import tempfile
@@ -25,175 +24,391 @@ import time
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tools import maintenance as M  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 BACKUP_DIR = ROOT / "auto_backups"
-PREFIX = "autobackup_"
-INTERVAL_H = 12          # как часто делать бэкап
-KEEP = 1                 # сколько последних архивов хранить (1 - только самый свежий)
-RETRY_S = 600            # пауза после неудачной попытки
-MAX_FILE = 50 * 1024 * 1024   # файлы крупнее этого в архив не берём
+KINDS = ("data", "full")
+INTERVAL_H = {"data": 4, "full": 24}
+KEEP = {"data": 6, "full": 7}
+MAX_FILE = 50 * 1024 * 1024
+RETRY_S = 900
+NAME_RE = re.compile(r"^autobackup_(?:(data|full)_)?(\d{8})_(\d{6})\.zip$")
+BAK_RE = re.compile(r"\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
+SKIP_DIRS = {".git", "__pycache__", "venv", ".venv", "node_modules", "auto_backups",
+             "downloads", "logs", ".trash", "tmp"}
+SKIP_DIR_PREFIXES = ("backup_patch_", ".human_", ".snap_")
+SKIP_FILE_PREFIXES = ("config.py", "cookies")
+SKIP_SUFFIXES = (".session", ".session-journal", ".pyc", ".lock", ".pid")
+DB_SUFFIXES = (".db", ".sqlite", ".sqlite3")
+_TELEGRAM_KEEP = 3
 
-SKIP_DIRS = {".git", "__pycache__", "auto_backups", "downloads", "logs",
-             "node_modules", ".cache", ".venv", "venv"}
-SKIP_SUFFIX = (".pyc", ".pyo", ".log", ".jsonl", ".part", ".ytdl", ".temp", ".tmp",
-               "-wal", "-shm", "-journal")
-SKIP_PREFIXES = ("config.py", "cookies")   # секреты и их копии (config.py.bak и т.п.)
-SQLITE_MAGIC = b"SQLite format 3\x00"
 
-try:
-    from administration.bot_logging import get_logger
-    log = get_logger("auto_backup")
-except ImportError:          # запуск отдельным скриптом
-    log = logging.getLogger("auto_backup")
+def _log():
+    try:
+        from administration.bot_logging import get_logger
+        return get_logger("backup")
+    except Exception:
+        import logging
+        return logging.getLogger("backup")
 
-_task = None
+
+def _cfg(name, default):
+    return M.config_value(ROOT, name, default)
+
+
+def _interval(kind):
+    return float(_cfg("BACKUP_DATA_HOURS" if kind == "data" else "BACKUP_FULL_HOURS", INTERVAL_H[kind]))
+
+
+def _keep(kind):
+    return int(_cfg("BACKUP_KEEP_DATA" if kind == "data" else "BACKUP_KEEP_FULL", KEEP[kind]))
+
+
+# ───────── архивы ─────────
+
+def parse_name(name):
+    m = NAME_RE.match(name)
+    if not m:
+        return None
+    kind = m.group(1) or "full"  # старые архивы без вида считаем полными
+    ts = time.mktime(time.strptime(m.group(2) + m.group(3), "%Y%m%d%H%M%S"))
+    return kind, ts
+
+
+def list_backups(kind=None):
+    out = []
+    if BACKUP_DIR.is_dir():
+        for p in BACKUP_DIR.iterdir():
+            info = parse_name(p.name)
+            if info and (kind is None or info[0] == kind):
+                out.append((info[1], info[0], p))
+    return [(k, p) for _, k, p in sorted(out, key=lambda t: (t[0], t[2].name))]
+
+
+def last_ts(kind):
+    """Время последнего бэкапа; полный закрывает и «данные»."""
+    kinds = ("data", "full") if kind == "data" else ("full",)
+    times = [parse_name(p.name)[1] for k, p in list_backups() if k in kinds]
+    return max(times) if times else 0.0
+
+
+def seconds_until_due(kind=None):
+    waits = []
+    for k in ((kind,) if kind else KINDS):
+        last = last_ts(k)
+        waits.append(0 if not last else max(0, last + _interval(k) * 3600 - time.time()))
+    return min(waits)
+
+
+def due_kind():
+    """Какой бэкап нужен сейчас (None, если никакой)."""
+    for k in ("full", "data"):
+        if seconds_until_due(k) == 0:
+            return k
+    return None
 
 
 def _is_sqlite(path):
     try:
         with open(path, "rb") as f:
-            return f.read(16) == SQLITE_MAGIC
+            return f.read(16) == b"SQLite format 3\x00"
     except OSError:
         return False
 
 
-def _snapshot(src, dst):
-    """Целостная копия sqlite-файла; если не вышло - обычная копия."""
-    try:
-        s = sqlite3.connect(str(src), timeout=10)
-        try:
-            d = sqlite3.connect(str(dst))
-            try:
-                s.backup(d)
-            finally:
-                d.close()
-        finally:
-            s.close()
-    except sqlite3.Error:
-        shutil.copyfile(src, dst)
-
-
-def _files():
-    for cur, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs
-                   if d not in SKIP_DIRS and not os.path.islink(os.path.join(cur, d))]
-        for f in files:
-            p = Path(cur) / f
-            if f.startswith(SKIP_PREFIXES) or f.endswith(".session") or ".session-" in f:
+def _files(kind):
+    for dirpath, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(SKIP_DIR_PREFIXES)]
+        for n in names:
+            low = n.lower()
+            if low.startswith(SKIP_FILE_PREFIXES) or low.endswith(SKIP_SUFFIXES) or BAK_RE.search(n):
                 continue
-            if f.endswith(SKIP_SUFFIX) or p.is_symlink():
-                continue
-            try:
-                if p.stat().st_size > MAX_FILE:
+            p = Path(dirpath) / n
+            if kind == "data":
+                rel = p.relative_to(ROOT).parts
+                if not (low.endswith(DB_SUFFIXES) or (low.endswith(".json") and "assets" not in rel)):
                     continue
-            except OSError:
-                continue
             yield p
 
 
-def list_backups():
-    if not BACKUP_DIR.is_dir():
-        return []
-    return sorted(BACKUP_DIR.glob(f"{PREFIX}*.zip"), key=lambda p: p.stat().st_mtime)
+def _snapshot(src, dst):
+    """Согласованная копия базы. None — ок, иначе описание проблемы."""
+    try:
+        with sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=10) as s, \
+                sqlite3.connect(dst) as d:
+            s.backup(d)
+        return None
+    except sqlite3.Error as e:
+        shutil.copyfile(src, dst)
+        return f"копия без backup API ({e})"
+
+
+def _check_db(path):
+    try:
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10) as c:
+            pragma = "integrity_check" if os.path.getsize(path) < 32 << 20 else "quick_check"
+            row = c.execute(f"PRAGMA {pragma}").fetchone()
+        return None if row and row[0] == "ok" else f"{row[0] if row else '?'}"
+    except sqlite3.Error as e:
+        return str(e)
 
 
 def _verify(path, expected):
-    """None, если архив цел и в нём все файлы; иначе короткое описание проблемы."""
     try:
         with zipfile.ZipFile(path) as zf:
-            if zf.testzip() is not None:
-                return "ошибка CRC"
+            bad = zf.testzip()
+            if bad:
+                return f"ошибка CRC в {bad}"
             if len(zf.namelist()) != expected:
-                return "не хватает файлов"
-    except (OSError, zipfile.BadZipFile) as error:
-        return str(error)
+                return f"файлов {len(zf.namelist())} вместо {expected}"
+    except (zipfile.BadZipFile, OSError) as e:
+        return str(e)
     return None
 
 
-def make_backup():
-    """Делает один бэкап, чистит старые. Возвращает путь к архиву."""
-    BACKUP_DIR.mkdir(exist_ok=True)
-    for stale in BACKUP_DIR.glob(".*.tmp"):      # хвосты прерванных попыток
-        stale.unlink(missing_ok=True)
+def _cleanup_stale():
+    if not BACKUP_DIR.is_dir():
+        return
+    for p in BACKUP_DIR.iterdir():
+        stale = p.name.startswith(".snap_") or (p.name.startswith("tmp") and p.is_dir()) \
+            or (p.name.startswith(".") and p.name.endswith(".tmp"))
+        if stale and time.time() - p.stat().st_mtime > 300:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
 
-    name = f"{PREFIX}{time.strftime('%Y%m%d_%H%M%S')}.zip"
-    final = BACKUP_DIR / name
-    part = BACKUP_DIR / f".{name}.tmp"
-    count = 0
+
+def _external_dir():
+    custom = _cfg("BACKUP_EXTERNAL_DIR", "")
+    if custom == "off":
+        return None
+    for base in ([Path(custom)] if custom else []) + [Path.home() / "storage" / "shared", Path("/sdcard")]:
+        if base.is_dir() and os.access(base, os.W_OK):
+            return base / "TikBot_backups"
+    return None
+
+
+def _copy_external(path, kind):
+    ext = _external_dir()
+    if ext is None:
+        return None
     try:
-        with tempfile.TemporaryDirectory(dir=BACKUP_DIR) as tmp, \
-                zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as zf:
-            for p in _files():
-                src = p
-                if _is_sqlite(p):
-                    src = Path(tmp) / f"{count}.snap"
-                    _snapshot(p, src)
-                try:
-                    zf.write(src, p.relative_to(ROOT).as_posix())
-                    count += 1
-                except OSError as error:
-                    log.warning("Бэкап: пропущен %s: %s", p.name, error)
-        os.replace(part, final)
-    finally:
-        part.unlink(missing_ok=True)
-
-    # Старые бэкапы удаляем только после проверки нового: битый архив не должен
-    # стоить нам последней рабочей копии.
-    problem = _verify(final, count)
-    if problem:
-        final.unlink(missing_ok=True)
-        raise RuntimeError(f"новый бэкап не прошёл проверку ({problem}), старые сохранены")
-    for old in list_backups()[:-KEEP]:
-        old.unlink(missing_ok=True)
-
-    log.info("Бэкап готов: %s (%d файлов, %.1f МБ)",
-             final.name, count, final.stat().st_size / 1048576)
-    return final
+        ext.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, ext / path.name)
+        mine = sorted((p for p in ext.glob("autobackup_*.zip") if (parse_name(p.name) or ("",))[0] == kind),
+                      key=lambda p: p.name)
+        for old in mine[:-(2 if kind == "data" else 3)]:
+            old.unlink(missing_ok=True)
+        return None
+    except OSError as e:
+        return str(e)
 
 
-def seconds_until_due():
-    """Сколько ждать до следующего бэкапа (0 - пора делать)."""
-    found = list_backups()
-    if not found:
-        return 0
-    return max(0, found[-1].stat().st_mtime + INTERVAL_H * 3600 - time.time())
+def _prune(kind, keep, protect):
+    items = [p for k, p in list_backups(kind)]
+    for old in items[:-keep] if keep > 0 else []:
+        if old.name not in protect:
+            old.unlink(missing_ok=True)
 
 
-async def _loop():
-    while True:
-        wait = seconds_until_due()
-        if wait > 0:
-            await asyncio.sleep(wait)
+def make_backup(kind="full"):
+    """Делает архив вида kind, проверяет его и чистит старые. Возвращает путь."""
+    if kind not in KINDS:
+        raise ValueError(kind)
+    with M.lock(ROOT, wait=180):
+        BACKUP_DIR.mkdir(exist_ok=True)
+        _cleanup_stale()
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        final = BACKUP_DIR / f"autobackup_{kind}_{stamp}.zip"
+        tmp = BACKUP_DIR / f".{final.name}.tmp"
+        problems, skipped, count = [], [], 0
+        snapdir = Path(tempfile.mkdtemp(prefix=".snap_", dir=BACKUP_DIR))
         try:
-            await asyncio.to_thread(make_backup)
-        except Exception:
-            log.exception("Автобэкап не удался, повтор через %d мин", RETRY_S // 60)
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+                for i, src in enumerate(_files(kind)):
+                    rel = src.relative_to(ROOT).as_posix()
+                    try:
+                        if _is_sqlite(src):
+                            snap = snapdir / f"{i}.db"
+                            warn = _snapshot(src, snap)
+                            if warn:
+                                problems.append(f"{rel}: {warn}")
+                            bad = _check_db(snap)
+                            if bad:
+                                problems.append(f"{rel}: база повреждена ({bad[:80]})")
+                            zf.write(snap, rel)
+                        else:
+                            size = src.stat().st_size
+                            if size > MAX_FILE:
+                                skipped.append(f"{rel} ({M.fmt_size(size)})")
+                                continue
+                            if src.suffix.lower() in DB_SUFFIXES and size:
+                                problems.append(f"{rel}: файл базы без заголовка sqlite")
+                            zf.write(src, rel)
+                        count += 1
+                    except OSError as e:
+                        skipped.append(f"{rel} ({e.__class__.__name__})")
+            err = _verify(tmp, count)
+            if err:
+                raise RuntimeError(f"архив не прошёл проверку: {err}")
+            os.replace(tmp, final)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        finally:
+            shutil.rmtree(snapdir, ignore_errors=True)
+
+        state = M.load_state(ROOT)
+        good = dict(state.get("last_good") or {})
+        protect = {v for v in good.values() if v}
+        if problems:
+            _log().warning("Бэкап %s: найдены проблемы: %s", final.name, "; ".join(problems[:5]))
+        else:
+            good[kind] = final.name
+            protect.add(final.name)
+        _prune(kind, _keep(kind) + (3 if problems else 0), protect)
+        ext_err = _copy_external(final, kind)
+        M.update_state(ROOT, "last_good", **good)
+        M.update_state(ROOT, "backup", **{kind: {
+            "name": final.name, "ts": time.time(), "size": final.stat().st_size,
+            "files": count, "problems": problems[:10], "skipped": skipped[:10]}})
+        M.update_state(ROOT, "external", dir=str(_external_dir() or ""), error=ext_err,
+                       ts=time.time())
+        return final
+
+
+# ───────── Telegram ─────────
+
+async def send_to_telegram(client, path, kind):
+    """Кладёт архив в «Избранное», хранит там последние 3. Возвращает None или текст ошибки."""
+    if client is None or not _cfg("BACKUP_TELEGRAM", True):
+        return None
+    try:
+        if path.stat().st_size > 1900 * 1024 * 1024:
+            return "архив больше лимита Telegram"
+        info = parse_name(path.name)
+        when = time.strftime("%d.%m %H:%M", time.localtime(info[1]))
+        msg = await client.send_file(
+            "me", str(path),
+            caption=f"💾 Автобэкап ({'полный' if kind == 'full' else 'данные'}) · {when} · "
+                    f"{M.fmt_size(path.stat().st_size)}")
+        ids = list((M.load_state(ROOT).get("telegram") or {}).get("ids") or []) + [msg.id]
+        if len(ids) > _TELEGRAM_KEEP:
+            try:
+                await client.delete_messages("me", ids[:-_TELEGRAM_KEEP])
+            except Exception:
+                _log().warning("Не удалось удалить старые копии в Избранном", exc_info=True)
+            ids = ids[-_TELEGRAM_KEEP:]
+        M.update_state(ROOT, "telegram", ids=ids, ts=time.time(), error=None, name=path.name)
+        return None
+    except Exception as e:
+        _log().warning("Копия в Избранное не отправлена", exc_info=True)
+        M.update_state(ROOT, "telegram", error=f"{type(e).__name__}: {e}"[:200])
+        return str(e)
+
+
+async def run_backup(kind="full", client=None, send=None):
+    """Бэкап в потоке + копия в Telegram (для полного по умолчанию). Возвращает (путь, ошибка_tg)."""
+    path = await asyncio.to_thread(make_backup, kind)
+    tg_err = None
+    if send or (send is None and kind == "full"):
+        tg_err = await send_to_telegram(client, path, kind)
+    return path, tg_err
+
+
+async def _loop(client):
+    await asyncio.sleep(60)
+    while True:
+        try:
+            kind = due_kind()
+            if kind:
+                path, _ = await run_backup(kind, client)
+                _log().info("Автобэкап (%s) готов: %s", kind, path.name)
+            await asyncio.sleep(max(60, min(seconds_until_due(), 3600)))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            _log().exception("Автобэкап не удался")
+            M.update_state(ROOT, "last_error", ts=time.time(), text=f"{type(e).__name__}: {e}"[:200])
             await asyncio.sleep(RETRY_S)
 
 
-def start_auto_backup():
-    """Запускает фоновый автобэкап (один раз). Вызывать из работающего event loop."""
-    global _task
-    if _task is not None and not _task.done():
-        return
-    _task = asyncio.get_running_loop().create_task(_loop())
-    log.info("Автобэкап включён: раз в %d ч, хранится архивов: %d", INTERVAL_H, KEEP)
-
-
-def main():
-    ap = argparse.ArgumentParser(description="Автобэкап бота")
-    ap.add_argument("--watch", action="store_true",
-                    help=f"работать в цикле, бэкап раз в {INTERVAL_H} ч")
-    args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-
-    if not args.watch:
-        make_backup()
-        return
+def _install_sigterm(loop):
+    """Перед остановкой бота (kill/pkill) — быстрый бэкап данных."""
+    def handler():
+        try:
+            if time.time() - last_ts("data") > 600:
+                make_backup("data")
+        except Exception:
+            _log().warning("Бэкап при остановке не удался", exc_info=True)
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+            os.kill(os.getpid(), signal.SIGTERM)
     try:
-        asyncio.run(_loop())
-    except KeyboardInterrupt:
+        loop.add_signal_handler(signal.SIGTERM, handler)
+    except (NotImplementedError, RuntimeError, ValueError):
         pass
+
+
+def start_auto_backup(client=None):
+    """Запускает фоновый автобэкап в цикле событий бота."""
+    loop = asyncio.get_event_loop()
+    task = loop.create_task(_loop(client))
+    _install_sigterm(loop)
+    return task
+
+
+# ───────── восстановление ─────────
+
+def restore(which, yes=False):
+    items = list_backups()
+    if which in ("latest-full", "latest-data"):
+        pool = [p for k, p in items if k == which.split("-")[1]]
+        path = pool[-1] if pool else None
+    else:
+        path = next((p for k, p in items if p.name == which or p.stem == which), None)
+    if path is None:
+        print("Архив не найден. Список: python tools/auto_backup.py --list")
+        return 1
+    err = _verify(path, len(zipfile.ZipFile(path).namelist()))
+    if err:
+        print("Архив повреждён:", err)
+        return 1
+    with zipfile.ZipFile(path) as zf:
+        names = [n for n in zf.namelist() if not n.endswith("/")]
+        if any(n.startswith("/") or ".." in Path(n).parts for n in names):
+            print("Небезопасные пути в архиве")
+            return 1
+        print(f"{path.name}: {len(names)} файлов")
+        if not yes:
+            print("Остановите бота и добавьте --yes. Заменяемые файлы уйдут в .trash/")
+            return 0
+        trash = ROOT / ".trash" / time.strftime("%Y%m%d-%H%M%S")
+        for n in names:
+            dst = ROOT / n
+            if dst.exists():
+                (trash / n).parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(dst, trash / n)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(n) as s, open(dst, "wb") as d:
+                shutil.copyfileobj(s, d)
+    print("Готово. Заменённые файлы лежат в", trash)
+    return 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--list" in argv:
+        for k, p in list_backups():
+            print(f"{k:<5} {p.name}  {M.fmt_size(p.stat().st_size)}")
+        return 0
+    if "--restore" in argv:
+        i = argv.index("--restore")
+        return restore(argv[i + 1] if i + 1 < len(argv) else "latest-full", "--yes" in argv)
+    kind = "data" if "--data" in argv else "full"
+    path = make_backup(kind)
+    print(f"Готово: {path.name} ({M.fmt_size(path.stat().st_size)})")
+    return 0
 
 
 if __name__ == "__main__":

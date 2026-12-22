@@ -116,7 +116,7 @@ class Cfg:
 
     def __init__(self, dl_h=DL_H, tmp_h=TMP_H, log_max=LOG_MAX, log_keep=LOG_KEEP,
                  bak_days=0, trash_keep_h=TRASH_KEEP_H, hard=False, log_hours=LOG_HOURS,
-                 noise=True):
+                 noise=True, bak_cover=None, patch_days=0, low_disk=False):
         self.dl_h = dl_h
         self.tmp_h = tmp_h
         self.log_max = log_max
@@ -126,6 +126,9 @@ class Cfg:
         self.bak_days = bak_days        # 0 - .bak-файлы только показывать
         self.trash_keep_h = trash_keep_h
         self.hard = hard                # True - без корзины
+        self.bak_cover = bak_cover      # не None: .bak трогаем, только если бэкап новее файла
+        self.patch_days = patch_days    # 0 - применённые zip-патчи не трогать
+        self.low_disk = low_disk
 
 
 def stamp_now():
@@ -192,7 +195,7 @@ def make_cfg(root, args):
         value = config_number(root, name)
         return default if value is None else value
 
-    return Cfg(
+    cfg = Cfg(
         dl_h=pick(getattr(args, "dl_hours", None), "TRASH_DL_HOURS", DL_H),
         tmp_h=pick(getattr(args, "tmp_hours", None), "TRASH_TMP_HOURS", TMP_H),
         log_hours=pick(getattr(args, "log_hours", None), "TRASH_LOG_HOURS", LOG_HOURS),
@@ -204,6 +207,7 @@ def make_cfg(root, args):
         hard=bool(getattr(args, "hard", False)),
         noise=not getattr(args, "keep_noise", False),
     )
+    return _finish_cfg(root, args, cfg)
 
 
 def downloads_dir(root):
@@ -259,6 +263,90 @@ def pycache_items(path, parent):
     return items
 
 
+# ── служебный режим: автозапуск из бота, .bak под защитой бэкапа, патч-архивы ──
+import threading as _threading
+import zipfile as _zipfile
+
+_tls = _threading.local()
+DB_BAK_RE = re.compile(r"\.(db|sqlite3?)\.(bak|backup|orig|old)(\d+|[._-].*)?$", re.I)
+DEFAULT_BAK_DAYS = 5
+LABELS["patch"] = "применённые патчи"
+
+
+def _p(*args, **kw):
+    """print, который в потоке автозапуска копит вывод в буфер."""
+    buf = getattr(_tls, "buf", None)
+    if buf is None:
+        print(*args, **kw)
+    else:
+        buf.append(" ".join(str(a) for a in args))
+
+
+def _covered(cfg, mtime):
+    return cfg.bak_cover is None or mtime < cfg.bak_cover
+
+
+def _backup_cover(root):
+    """Время новейшего проверенного бэкапа: .bak старше него считаются покрытыми."""
+    try:
+        from tools import maintenance as M
+        from tools.auto_backup import parse_name
+        names = (M.load_state(root).get("last_good") or {}).values()
+        times = [parse_name(n)[1] for n in names if n and parse_name(n)]
+        return max(times) if times else -1.0
+    except Exception:
+        return -1.0
+
+
+def _finish_cfg(root, args, cfg):
+    explicit = (getattr(args, "bak_days", None) is not None
+                or config_number(root, "TRASH_BAK_DAYS") is not None)
+    if not explicit:
+        cfg.bak_days = DEFAULT_BAK_DAYS
+        cfg.bak_cover = _backup_cover(root)
+    days = config_number(root, "TRASH_PATCH_DAYS")
+    cfg.patch_days = 3 if days is None else days
+    low = config_number(root, "TRASH_LOW_DISK_MB")
+    low = 1024 if low is None else low
+    try:
+        free = shutil.disk_usage(root).free
+    except OSError:
+        free = None
+    if low and free is not None and free < low * 1048576:
+        cfg.low_disk = True
+        cfg.dl_h = min(cfg.dl_h, 1)
+        cfg.tmp_h = min(cfg.tmp_h, 0.25)
+        cfg.trash_keep_h = min(cfg.trash_keep_h, 6)
+    return cfg
+
+
+def _patch_zips(root, now, cfg, soft):
+    """Zip-архивы патчей в корне проекта, уже применённые (все файлы из них есть в проекте)."""
+    out = []
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return out
+    for e in entries:
+        if not e.is_file(follow_symlinks=False) or not e.name.lower().endswith(".zip"):
+            continue
+        try:
+            st = e.stat()
+            if now - st.st_mtime < cfg.patch_days * 86400 or st.st_size > 200 << 20:
+                continue
+            with _zipfile.ZipFile(e.path) as zf:
+                names = [n for n in zf.namelist() if not n.endswith("/")]
+            if not names:
+                continue
+            if not all((root / n).is_file() or (root / Path(*Path(n).parts[1:])).is_file()
+                       for n in names):
+                continue
+        except (_zipfile.BadZipFile, OSError):
+            continue
+        out.append(Item("patch", Path(e.path), st.st_size, soft))
+    return out
+
+
 def scan(root, now, cfg=None):
     cfg = cfg or Cfg()
     soft = "rm" if cfg.hard else "mv"      # спорное уходит в корзину
@@ -275,7 +363,9 @@ def scan(root, now, cfg=None):
             if d == "__pycache__":
                 items.extend(pycache_items(p, cur))
             elif PATCH_DIR_RE.match(d):
-                old = cfg.bak_days and now - tree_mtime(p) >= cfg.bak_days * 86400
+                tm = tree_mtime(p)
+                old = (cfg.bak_days and now - tm >= cfg.bak_days * 86400
+                       and _covered(cfg, tm))
                 items.append(Item("bak", p, tree_size(p), soft if old else "keep"))
             else:
                 keep.append(d)
@@ -295,8 +385,10 @@ def scan(root, now, cfg=None):
             elif TEMP_END.search(f):
                 if now - st.st_mtime >= TEMP_H * 3600:
                     items.append(Item("temp", p, st.st_size))
-            elif BAK_RE.search(f) and not SENSITIVE_RE.search(f):
-                old = cfg.bak_days and now - st.st_mtime >= cfg.bak_days * 86400
+            elif ((BAK_RE.search(f) or (cfg.bak_cover is not None and DB_BAK_RE.search(f)))
+                  and not SENSITIVE_RE.search(f)):
+                old = (cfg.bak_days and now - st.st_mtime >= cfg.bak_days * 86400
+                       and _covered(cfg, st.st_mtime))
                 items.append(Item("bak", p, st.st_size, soft if old else "keep"))
             elif f.endswith((".log", ".jsonl")):
                 try:
@@ -312,6 +404,9 @@ def scan(root, now, cfg=None):
                     items.append(Item("legacy", p, st.st_size, soft))
             elif cur == root and f == "e" and looks_like_less_dump(p):
                 items.append(Item("stray", p, st.st_size, soft))
+
+    if cfg.patch_days:
+        items.extend(_patch_zips(root, now, cfg, soft))
 
     if dl and dl.is_dir():
         for e in os.scandir(dl):
@@ -656,15 +751,16 @@ def run(root, args, cfg=None):
 
     if not items and not need_gc and not purged_n:
         if not args.quiet:
-            print(f"🧹 {stamp_now()} Мусора нет.")
+            _p(f"🧹 {stamp_now()} Мусора нет.")
         return
 
     ctx = Ctx(root, time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), cfg, now)
     word = "найдено" if args.dry else "убрано"
-    print(f"🧹 Мусоросборник ({'проверка' if args.dry else 'очистка'}) "
+    _p(f"🧹 Мусоросборник ({'проверка' if args.dry else 'очистка'}) "
           f"{stamp_now()}: {root}")
 
     total, failed, moved = 0, 0, 0
+    cats = {}
     for cat, label in LABELS.items():
         group = groups.get(cat)
         if not group:
@@ -683,38 +779,41 @@ def run(root, args, cfg=None):
             if args.verbose:
                 shown = _shown(it.path, root)
                 mark = "·" if args.dry else ("✓" if ok else "✗")
-                print(f"   {mark} {shown} ({fmt(it.size)})")
+                _p(f"   {mark} {shown} ({fmt(it.size)})")
         if work:
             total += size
-            print(f" {label:<18} {done:>4} шт  {fmt(size):>9}")
+            cats[cat] = (done, size)
+            _p(f" {label:<18} {done:>4} шт  {fmt(size):>9}")
         if kept:
             if args.verbose:
                 for it in sorted(kept, key=lambda x: str(x.path)):
-                    print(f"   ○ {_shown(it.path, root)} ({fmt(it.size)})")
-            print(f" {label:<18} {len(kept):>4} шт  {fmt(sum(i.size for i in kept)):>9}"
+                    _p(f"   ○ {_shown(it.path, root)} ({fmt(it.size)})")
+            _p(f" {label:<18} {len(kept):>4} шт  {fmt(sum(i.size for i in kept)):>9}"
                   "  не трогаю (--bak-days N - убирать старые)")
 
-    print(f" {'-' * 34}")
-    print(f" {word.capitalize()} всего: {fmt(total)}")
+    _p(f" {'-' * 34}")
+    _p(f" {word.capitalize()} всего: {fmt(total)}")
+    _tls.summary = dict(dry=bool(args.dry), total=total, cats=cats, moved=moved,
+                        failed=failed, purged=purged_n, purged_size=purged_size)
     if moved:
-        print(f" В корзине {TRASH_DIR}/ (хранится {cfg.trash_keep_h:g} ч): {moved} шт")
+        _p(f" В корзине {TRASH_DIR}/ (хранится {cfg.trash_keep_h:g} ч): {moved} шт")
     if purged_n:
-        print(f" Корзина: {'будет очищено' if args.dry else 'очищено'} партий: "
+        _p(f" Корзина: {'будет очищено' if args.dry else 'очищено'} партий: "
               f"{purged_n} ({fmt(purged_size)})")
     if failed:
-        print(f" Пропущено (занято/защищено): {failed}")
+        _p(f" Пропущено (занято/защищено): {failed}")
 
     if need_gc:
         if args.dry:
-            print(f" git: {loose} рассыпанных объектов, .git = {fmt(tree_size(root / '.git'))}"
+            _p(f" git: {loose} рассыпанных объектов, .git = {fmt(tree_size(root / '.git'))}"
                   " - запусти без --dry, сожму")
         else:
-            print(" git: упаковка и чистка объектов, подожди...", flush=True)
+            _p(" git: упаковка и чистка объектов, подожди...", flush=True)
             if git_gc(root):
                 after = tree_size(root / ".git")
-                print(f" git: .git {fmt(git_before)} -> {fmt(after)}")
+                _p(f" git: .git {fmt(git_before)} -> {fmt(after)}")
             else:
-                print(" git: пропущено (репозиторий занят или gc не удался)")
+                _p(" git: пропущено (репозиторий занят или gc не удался)")
 
 
 def _shown(path, root):

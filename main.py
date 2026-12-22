@@ -148,13 +148,13 @@ def is_public_subcommand(command, parts):
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
-UNLOGGED_COMMANDS = {"/cmdlog", "/botlog"}
+UNLOGGED_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
 
 # Внутренние команды, отчёт которых идёт в «Избранное»: перед ними своя пауза.
-INTERNAL_PAUSE_COMMANDS = {"/cmdlog", "/botlog"}
+INTERNAL_PAUSE_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
 
 # Обработчики, которым белый список не нужен (работают в любом чате).
 WHITELIST_BYPASS_HANDLERS = ("handle_message", "handle_youtube_download")
@@ -178,6 +178,7 @@ KNOWN_COMMANDS = {
     "/fakenews",
     "/cmdlog",
     "/botlog",
+    "/сервис",
     "/warcrime",
 }
 
@@ -987,7 +988,7 @@ _original_add_event_handler(
         incoming=True,
         pattern=(
             r"^/(?:addchat|chats|removechat|cmdrights|cmdallow|cmddeny|"
-            r"cmdreset|cmdblock|cmdunblock|cmdblocked|antispam|cmdlog|botlog|темасписок|тема)"
+            r"cmdreset|cmdblock|cmdunblock|cmdblocked|antispam|cmdlog|botlog|сервис|service|темасписок|тема)"
             r"(?:@\w+)?(?:\s+.*)?$"
         ),
     ),
@@ -1043,6 +1044,10 @@ from administration.log_viewer import register_log_viewer
 
 register_command_logging(client, _original_add_event_handler, is_owner_event)
 register_log_viewer(client, _original_add_event_handler, is_owner_event)
+
+# Состояние автобэкапа и мусоросборника: /сервис. Только владелец.
+from administration.service_status import register_service
+register_service(client, _original_add_event_handler, is_owner_event)
 
 # Оформление древа: /тема и /темасписок. Только владелец.
 from administration.themes import register_themes
@@ -1130,7 +1135,9 @@ async def main():
         log.exception("Не удалось возобновить суд после перезапуска")
 
     from tools.auto_backup import start_auto_backup
-    start_auto_backup()
+    start_auto_backup(client)
+    from tools.trash_service import start_trash_collector
+    start_trash_collector(client)
     from internals.keep_online import start_keep_online
     start_keep_online(client)
     from publishing.site_sync import start_site_sync
@@ -1180,7 +1187,7 @@ async def main():
     print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
     print(f"👤 Аккаунт: {me.first_name}")
     print("🔎 Ожидаю ссылки TikTok...")
-    print("📋 Журналы: /cmdlog · /botlog")
+    print("📋 Журналы: /cmdlog · /botlog · /сервис")
     print(f"📁 Файлы логов: {LOG_DIR.name}/")
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     print()
