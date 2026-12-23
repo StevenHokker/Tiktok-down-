@@ -26,9 +26,12 @@ fi
 say "Ставлю библиотеки"
 $PIP install -r requirements.txt
 
-say "Ускорители (необязательно: если не соберутся, бот работает и без них)"
-$PIP install cryptg || echo "cryptg не установился: отправка файлов будет медленнее."
-$PIP install curl_cffi || echo "curl_cffi не установился: часть ссылок TikTok может не открываться."
+if [ "$PIP" = "pip" ]; then
+    say "cryptg для Termux (необязательно: без него бот тоже работает)"
+    { pkg install -y rust binutils && pip install setuptools-rust &&
+      ANDROID_API_LEVEL="$(getprop ro.build.version.sdk)" pip install --no-build-isolation cryptg; } ||
+        echo "cryptg не установился: отправка файлов будет медленнее."
+fi
 
 say "Готовлю папки и настройки"
 mkdir -p logs downloads auto_backups
