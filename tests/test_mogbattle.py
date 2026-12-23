@@ -38,6 +38,14 @@ class MogbattleTest(unittest.TestCase):
             m.transfer(1, (1, "a"), (2, "b"), 250)
         self.assertEqual((m.get_aura(1, 1), m.get_aura(1, 2)), (2000, 0))
 
+    def test_bonuses(self):
+        for _ in range(2):
+            self.assertEqual(m.add_streak(1, (1, "a"), (2, "b"))[1], 0)
+        self.assertEqual(m.add_streak(1, (1, "a"), (2, "b")), (3, 30))
+        gain, aura = m.looksmax(1, (2, "b"), "2026-12-23")
+        self.assertEqual(aura, 1000 + gain)
+        self.assertIsNone(m.looksmax(1, (2, "b"), "2026-12-23")[0])
+
     def test_text(self):
         text = m.battle_text(1, (1, "<a>", "111"), (2, "b", "222"))
         self.assertIn("&lt;a&gt;", text)
