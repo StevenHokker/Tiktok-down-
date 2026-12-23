@@ -161,7 +161,7 @@ def is_public_subcommand(command, parts):
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet", "/фразы", "/human")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
@@ -1103,6 +1103,10 @@ register_service(client, _original_add_event_handler, is_owner_event)
 # Оформление древа: /тема и /темасписок. Только владелец.
 from administration.themes import register_themes
 register_themes(client, _original_add_event_handler, is_owner_event)
+
+# /фразы и /human: идут через общий диспетчер, чужим отказ по OWNER_ONLY_COMMANDS.
+from administration.bot_controls import register_bot_controls
+register_bot_controls(client)
 
 # Смена аккаунта бота: /сменаакк. Только владелец, только «Избранное».
 from administration.account_switch import register_account_switch

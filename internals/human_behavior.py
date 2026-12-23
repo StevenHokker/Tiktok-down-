@@ -5,6 +5,7 @@ import random
 import time
 
 from administration.bot_logging import get_logger
+from internals import bot_settings
 
 log = get_logger("human")
 
@@ -74,7 +75,10 @@ def action_kind(file):
 
 
 def speed_factor():
-    """Множитель пауз из config.py (HUMAN_PROFILE или число HUMAN_SPEED); по умолчанию 1."""
+    """Множитель пауз: из команды /human, иначе из config.py; по умолчанию 1. 0: паузы выключены."""
+    chosen = bot_settings.load().get("human_speed")
+    if isinstance(chosen, (int, float)) and 0 <= chosen <= 5:
+        return float(chosen)
     try:
         import config
     except Exception:
@@ -83,6 +87,10 @@ def speed_factor():
     if isinstance(value, (int, float)) and 0.2 <= value <= 5:
         return float(value)
     return PROFILES.get(str(getattr(config, "HUMAN_PROFILE", "обычный")).lower(), 1.0)
+
+
+def read_before_reply():
+    return bool(bot_settings.load().get("human_read", READ_BEFORE_REPLY))
 
 
 def _lognorm(median, sigma, limits, rng=random):
@@ -203,7 +211,7 @@ def install_human_behavior(client):
 
     async def maybe_read(entity, key, kwargs):
         reply_to = kwargs.get("reply_to")
-        if not READ_BEFORE_REPLY or not isinstance(reply_to, int):
+        if not read_before_reply() or not isinstance(reply_to, int):
             return
         mark = (key, reply_to)
         if mark in read_done:
@@ -220,6 +228,8 @@ def install_human_behavior(client):
     async def type_text(entity, text):
         """Индикатор «печатает» на время, пропорциональное тексту. Длинный текст: два захода."""
         total = typing_duration(text)
+        if total <= 0:
+            return
         parts = [total] if len(text) <= LONG_TEXT else [total * 0.6, total * 0.4]
         for i, duration in enumerate(parts):
             try:

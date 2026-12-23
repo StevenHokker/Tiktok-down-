@@ -59,6 +59,7 @@
 
 - `/addchat`, `/removechat`, `/chats`
 - `/cmdrights`, `/cmdallow /команда`, `/cmddeny /команда`, `/cmdreset /команда` (или название группы без «/»: `/cmddeny семья`)
+- `/фразы вкл|выкл`, `/human быстрый|обычный|осторожный|выкл`, `/human читать вкл|выкл`, `/human сброс` (только создатель)
 - `/cmdblock @user`, `/cmdunblock @user`, `/cmdblocked`
 - `/antispam list`, `/antispam chat 20 30`, `/antispam chat off`
 

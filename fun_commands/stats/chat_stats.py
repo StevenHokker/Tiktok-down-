@@ -1265,9 +1265,10 @@ async def _send_png(event, png, name="top.png"):
     bio = io.BytesIO(png)
     bio.name = name
     from internals.phrases import random_phrase
+    from internals.bot_settings import phrases_on
     try:
         await event.client.send_file(
-            event.chat_id, bio, reply_to=event.id, caption=random_phrase())
+            event.chat_id, bio, reply_to=event.id, caption=random_phrase() if phrases_on(event.chat_id) else "")
     except Exception as error:
         if type(error).__name__ != "ChatWriteForbiddenError":
             raise
