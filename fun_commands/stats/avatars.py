@@ -27,7 +27,8 @@ log = get_logger("avatars")
 DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "avatars.sqlite3"
 
 SIZE = 384                     # сторона квадрата в кэше: портрет на карточке статистики 330×372
-PAGE_SIZE = 256                # в страницу древа кладём копию поменьше, чтобы она не тяжелела
+PAGE_SIZE = 128                # в страницу древа кладём копию поменьше: кружок там 42 px
+PAGE_QUALITY = 75
 QUALITY = 82                   # качество JPEG
 CACHE_VERSION = 3              # поднять при смене размера/качества: все фото перекачаются
 FOUND_TTL = 24 * 3600          # у кого фото есть — перепроверяем раз в сутки
@@ -39,6 +40,7 @@ MAX_PER_PASS = 40              # не больше стольких скачив
 MAX_BYTES = 64 * 1024          # страховка: фото больше этого не кладём в кэш
 
 _task = None
+_thumbs = {}                   # (отпечаток фото, размер) -> уменьшенная копия: считаем один раз
 
 
 # ───────────────────────── кэш ─────────────────────────
@@ -69,17 +71,27 @@ def _uri(blob):
 
 
 def _shrink(blob, size):
-    """Уменьшенная копия JPEG. Не вышло или фото и так не больше — отдаём как есть."""
+    """Уменьшенная копия JPEG. Не вышло или фото и так не больше — отдаём как есть.
+
+    Сайт читает одни и те же фото для каждой страницы, поэтому результат запоминается."""
+    key = (hashlib.sha1(blob).digest(), size)
+    hit = _thumbs.get(key)
+    if hit is not None:
+        return hit
     try:
         from PIL import Image
         im = Image.open(io.BytesIO(blob))
         if im.width <= size:
             return blob
+        im.draft("RGB", (size, size))
         buf = io.BytesIO()
-        im.resize((size, size), Image.LANCZOS).save(buf, "JPEG", quality=QUALITY, optimize=True)
-        return buf.getvalue()
+        im.convert("RGB").resize((size, size), Image.LANCZOS).save(buf, "JPEG", quality=PAGE_QUALITY, optimize=True)
     except Exception:
         return blob
+    if len(_thumbs) >= 4000:
+        _thumbs.clear()
+    _thumbs[key] = buf.getvalue()
+    return _thumbs[key]
 
 
 def load(user_ids, size=None):
