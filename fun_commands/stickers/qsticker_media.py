@@ -119,11 +119,24 @@ async def reply_of(client, chat_id, message):
         original = await message.get_reply_message()
         if original is None or blocked_users.is_blocked(chat_id, original.sender_id):
             return None
-        sender = await original.get_sender()
+        # пересланное: автор цитаты тот, от кого переслано, а не тот, кто переслал
+        fwd = getattr(original, "forward", None)
+        if fwd is not None:
+            sender = await fwd.get_sender() or await fwd.get_chat()
+        else:
+            sender = await original.get_sender()
     except Exception:
         log.debug("Реплай не получен", exc_info=True)
         return None
     name = " ".join(x for x in (getattr(sender, "first_name", None), getattr(sender, "last_name", None)) if x)
-    name = name or getattr(sender, "title", None) or getattr(original, "post_author", None) or "Аноним"
+    name = name or getattr(sender, "title", None)
+    if fwd is not None:
+        name = name or getattr(fwd, "from_name", None) or "Аноним"
+        author_id = fwd.sender_id or fwd.chat_id
+        if author_id is None:                       # скрытый автор: цвет по имени, как в пузыре
+            author_id = -sum((i + 1) * ord(c) for i, c in enumerate(name))
+    else:
+        name = name or getattr(original, "post_author", None) or "Аноним"
+        author_id = original.sender_id or 0
     text = quote or (original.raw_text or "").strip() or describe(original)
-    return original.sender_id or 0, name, " ".join(text.split())[:120], original
+    return author_id, name, " ".join(text.split())[:120], original

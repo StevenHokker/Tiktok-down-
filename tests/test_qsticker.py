@@ -120,6 +120,17 @@ class Thread(Base):
             item.get_reply_message.assert_not_called()
 
 
+class ForwardedReply(Base):
+    def test_quote_shows_original_author(self):
+        leila = SimpleNamespace(first_name="лейла")
+        fwd = SimpleNamespace(sender_id=42, chat_id=None, from_name=None,
+                              get_sender=mock.AsyncMock(return_value=leila))
+        original = SimpleNamespace(raw_text="откуда у тебя паспорт", sender_id=1, forward=fwd)
+        message = SimpleNamespace(reply_to=SimpleNamespace(reply_to_msg_id=1),
+                                  get_reply_message=mock.AsyncMock(return_value=original))
+        self.assertEqual(run(q.media.reply_of(None, -1, message))[:2], (42, "лейла"))
+
+
 class Photos(Base):
     def test_photo_is_quoted_but_link_preview_is_not(self):
         from PIL import Image
