@@ -30,8 +30,7 @@ class MogbattleTest(unittest.TestCase):
         self.assertIsNone(m.fight("123", "123", 50, 50)[1])
         self.assertEqual([m.stake(60, 50), m.stake(70, 50), m.stake(99, 1), m.stake(1, 99)],
                          [50, 120, 250, 120])
-        self.assertIsNone(m.parse_moves("12"))
-        self.assertEqual(len(m.parse_moves("")), 3)
+        self.assertEqual(len(m.random_moves()), 3)
 
     def test_aura_floor(self):
         for _ in range(6):

@@ -27,21 +27,16 @@ BEATS = {("1", "2"), ("2", "3"), ("3", "1")}
 RANKS = ((3000, "тру адам"), (2200, "гигачад"), (1700, "чад"), (1300, "чадлайт"),
          (1000, "HTN"), (700, "MTN"), (400, "LTN"), (0, "саб5"))
 
-HELP = ("1 = 👁 взгляд (бьёт 2)\n2 = 🤫 мьюинг (бьёт 3)\n3 = 🦴 фрейм (бьёт 1)\n\n"
-        "Например: <b>/go 123</b> значит взгляд, мьюинг, фрейм.\n"
-        "Лень думать? Пиши просто <b>/go</b>, ходы выпадут случайно.")
+HELP = ("Приёмы выпадают сами: 👁 взгляд бьёт 🤫 мьюинг, 🤫 мьюинг бьёт 🦴 фрейм, "
+        "🦴 фрейм бьёт 👁 взгляд.")
 
 PENDING = {}       # chat_id -> вызов
 LAST = {}          # (chat_id, user_id) -> время последнего боя
 _TASKS = set()
 
 
-def parse_moves(arg):
-    """'123' -> '123', пусто -> случайные, мусор -> None."""
-    if not arg:
-        return "".join(random.choice("123") for _ in range(3))
-    arg = arg.replace(" ", "")
-    return arg if len(arg) == 3 and set(arg) <= set("123") else None
+def random_moves():
+    return "".join(random.choice("123") for _ in range(3))
 
 
 def roll():
@@ -189,6 +184,7 @@ def register_mogbattle(client):
         await asyncio.sleep(WAIT)
         if PENDING.get(chat_id) is challenge:
             del PENDING[chat_id]
+            await say(chat_id, f"⌛ Могбатл отменён: {challenge['foe']} не ответил за {WAIT} секунд.")
 
     async def say(chat_id, text, reply_to=None):
         await client.send_message(chat_id, text, reply_to=reply_to, parse_mode="html")
@@ -233,16 +229,6 @@ def register_mogbattle(client):
             await say(chat_id, "⚔️ Ответь на сообщение: <b>/mog</b>\n\n" + HELP)
             return
 
-        moves = parse_moves(arg)
-        if moves is None:
-            await say(chat_id, "Нужны три цифры от 1 до 3.\n\n" + HELP, reply_to=event.id)
-            return
-        if command == "/go" and arg:
-            # ходы убираем из чата сразу; остальные сообщения боя не трогаем
-            try:
-                await client.delete_messages(chat_id, [event.id])
-            except Exception:
-                log.warning("Могбатл: нет права удалить /go в чате %s", chat_id, exc_info=True)
         left = cooldown_left(chat_id, sender.id)
 
         if command == "/mog":
@@ -256,11 +242,12 @@ def register_mogbattle(client):
                 await say(chat_id, "⏳ Арена занята или кто-то из вас ещё на перерыве.")
                 return
             foe = (target.first_name or target.username or "Участник")[:32]
-            challenge = {"from": (sender.id, name, moves), "to": target.id}
+            challenge = {"from": (sender.id, name, random_moves()), "to": target.id,
+                         "foe": html.escape(foe)}
             PENDING[chat_id] = challenge
             text = (f"⚔️ <b>{html.escape(name)}</b> хочет вызвать "
                     f'<a href="tg://user?id={target.id}">{html.escape(foe)}</a> на могбатл!\n\n'
-                    f"Напиши <b>/go</b> и три цифры, свой приём на каждый раунд.\n\n{HELP}")
+                    f"Напиши <b>/go</b>, чтобы принять. Есть {WAIT} секунд.\n\n{HELP}")
             try:
                 await say(chat_id, text)
             except Exception:
@@ -277,7 +264,7 @@ def register_mogbattle(client):
         del PENDING[chat_id]
         first = challenge["from"]
         LAST[(chat_id, first[0])] = LAST[(chat_id, sender.id)] = time.monotonic()
-        text = battle_text(chat_id, first, (sender.id, name, moves))
+        text = battle_text(chat_id, first, (sender.id, name, random_moves()))
         await say(chat_id, text)
 
     log.info("Модуль могбатла загружен")
