@@ -60,6 +60,17 @@ def show(cards):
     return ", ".join(MOVES[c] for c in cards)
 
 
+def pick_prompt(foe, hand):
+    example = " ".join({"1": "взгляд", "2": "мью", "3": "фрейм"}[c] for c in hand)
+    return (f"⚔️ <b>Могбатл против {html.escape(foe)}</b>\n\n"
+            f"Твои карты: {show(hand)}\n\n"
+            "<b>Что сделать:</b> ответь здесь тремя словами, в каком порядке сыграть карты. "
+            "Первое слово идёт в 1-й раунд, второе во 2-й, третье в 3-й.\n\n"
+            f"Например: <code>{example}</code>\n\n"
+            "👁 взгляд бьёт 🤫 мьюинг\n🤫 мьюинг бьёт 🦴 фрейм\n🦴 фрейм бьёт 👁 взгляд\n\n"
+            f"Есть {PICK_WAIT} секунд. Соперник твой порядок не увидит.")
+
+
 def roll():
     """(выпавший лукс, итоговый с учётом ascension)."""
     base = random.randint(1, 100)
@@ -229,6 +240,20 @@ def register_mogbattle(client, add_raw_handler):
             del PENDING[chat_id]
             await say(chat_id, "⌛ Могбатл отменён: никто не прислал карты.")
 
+    async def send_prompts(chat_id, game, users):
+        first, second = game["players"]
+        for user, mine, foe in ((users[0], first, second), (users[1], second, first)):
+            if PENDING.get(chat_id) is not game or mine[0] in game["picks"]:
+                continue
+            try:
+                await client.send_message(user, pick_prompt(foe[1], mine[2]), parse_mode="html")
+            except Exception:
+                log.warning("Могбатл: не удалось написать в личку %s", mine[0], exc_info=True)
+
+    async def run_picks(chat_id, game, users):
+        await send_prompts(chat_id, game, users)
+        await pick_timeout(chat_id, game)
+
     async def pick_handler(event):
         # личка: входящие сообщения участников и «Избранное» владельца
         if not event.is_private or event.chat_id != event.sender_id:
@@ -306,7 +331,7 @@ def register_mogbattle(client, add_raw_handler):
                 await say(chat_id, "⏳ Арена занята или кто-то из вас ещё на перерыве.")
                 return
             foe = (target.first_name or target.username or "Участник")[:32]
-            challenge = {"from": (sender.id, name), "to": target.id,
+            challenge = {"from": (sender.id, name), "user": sender, "to": target.id,
                          "foe": html.escape(foe)}
             PENDING[chat_id] = challenge
             text = (f"⚔️ <b>{html.escape(name)}</b> хочет вызвать "
@@ -335,8 +360,8 @@ def register_mogbattle(client, add_raw_handler):
         for (_, player, hand), (_, lux) in zip(game["players"], game["rolls"]):
             lines.append(f"{html.escape(player)} (лукс <b>{lux}</b>): {show(hand)}")
         lines.append(f'\nНапишите <a href="tg://user?id={me.id}">мне в личку</a> порядок своих карт, '
-                     f"например: мью взгляд фрейм. Есть {PICK_WAIT} секунд.")
+                     f"например: мью взгляд фрейм. Инструкцию я пришлю туда же.")
         await say(chat_id, "\n".join(lines))
-        _spawn(pick_timeout(chat_id, game))
+        _spawn(run_picks(chat_id, game, (challenge["user"], sender)))
 
     log.info("Модуль могбатла загружен")
