@@ -1,3 +1,4 @@
+import sys
 import asyncio
 import random
 import sqlite3
@@ -970,6 +971,15 @@ async def say(event, text, auto_delete=False):
     return message
 
 
+def is_owner(event):
+    """Создатель: аккаунт бота или участник с правами создателя. Та же проверка, что в main.py."""
+    for name in ("__main__", "main"):
+        check = getattr(sys.modules.get(name), "is_owner_event", None)
+        if check:
+            return bool(check(event))
+    return bool(getattr(event, "out", False))
+
+
 def register_reputation(client):
     init_db()
 
@@ -1314,12 +1324,7 @@ def register_reputation(client):
         if not event.is_group:
             return
 
-        me = await my_user(event.client)
-        my_id = getattr(me, "id", None)
-        is_owner = bool(getattr(event, "out", False)) or (
-            my_id is not None and event.sender_id == my_id
-        )
-        if not is_owner:
+        if not is_owner(event):
             return
 
         reply = await event.get_reply_message()
@@ -1366,7 +1371,7 @@ def register_reputation(client):
         pattern=r"^/форсреп(?:@\w+)?\s+([+-]?\d{1,12}(?:[.,]\d+)?)(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def force_reputation(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         amount = float(event.pattern_match.group(1).replace(",", "."))
         if amount == 0:

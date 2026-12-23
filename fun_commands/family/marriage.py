@@ -28,6 +28,7 @@
 (чем она ниже, тем шанс выше).
 """
 
+import sys
 import asyncio
 import html
 import io
@@ -97,6 +98,15 @@ def session():
             yield db
     finally:
         db.close()
+
+
+def is_owner(event):
+    """Создатель: аккаунт бота или участник с правами создателя. Та же проверка, что в main.py."""
+    for name in ("__main__", "main"):
+        check = getattr(sys.modules.get(name), "is_owner_event", None)
+        if check:
+            return bool(check(event))
+    return bool(getattr(event, "out", False))
 
 
 def init_db():
@@ -2841,7 +2851,7 @@ def register_marriage(client):
         pattern=r"^/форсбрак(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def force_marry(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         users = await pick_users(event, event.pattern_match.groups())
         if users is None:
@@ -2894,7 +2904,7 @@ def register_marriage(client):
         pattern=r"^/форсразвод(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def force_divorce(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         users = await pick_users(event, event.pattern_match.groups())
         if users is None:
@@ -2933,7 +2943,7 @@ def register_marriage(client):
         pattern=r"^/разусыновить(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def force_unadopt(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         users = await pick_users(event, event.pattern_match.groups())
         if users is None:
@@ -2975,7 +2985,7 @@ def register_marriage(client):
         pattern=r"^/стереть(?:@\w+)?(?:\s+(?:@([A-Za-z0-9_]+)|(\d{5,})))?\s*$"
     ))
     async def force_erase(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         chat = event.chat_id
         digits = event.pattern_match.group(2)
@@ -3027,7 +3037,7 @@ def register_marriage(client):
         pattern=r"^/форсусыновить(?:@\w+)?(?:\s+@([A-Za-z0-9_]+))?(?:\s+@([A-Za-z0-9_]+))?\s*$"
     ))
     async def force_adopt(event):
-        if not event.is_group or not getattr(event, "out", False):
+        if not event.is_group or not is_owner(event):
             return
         users = await pick_users(event, event.pattern_match.groups())
         if users is None:
