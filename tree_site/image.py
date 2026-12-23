@@ -1785,7 +1785,7 @@ def _render(graph, max_side, fmt, sound_base=None):
     if html:
         try:
             from fun_commands.stats import avatars
-            photos = avatars.load(list(all_box))
+            photos = avatars.load(list(all_box), size=avatars.PAGE_SIZE)
         except Exception:
             photos = {}
 

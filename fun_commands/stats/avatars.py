@@ -26,15 +26,17 @@ log = get_logger("avatars")
 
 DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "avatars.sqlite3"
 
-SIZE = 88                      # сторона квадрата в пикселях (кружок на странице 42 px, с запасом под Retina)
-QUALITY = 72                   # качество JPEG: фото ~2–4 КБ
+SIZE = 384                     # сторона квадрата в кэше: портрет на карточке статистики 330×372
+PAGE_SIZE = 256                # в страницу древа кладём копию поменьше, чтобы она не тяжелела
+QUALITY = 82                   # качество JPEG
+CACHE_VERSION = 3              # поднять при смене размера/качества: все фото перекачаются
 FOUND_TTL = 24 * 3600          # у кого фото есть — перепроверяем раз в сутки
 MISSING_TTL = 6 * 3600         # у кого фото нет или скрыто — раз в 6 часов
 ERROR_TTL = 30 * 60            # сбой скачивания — повтор через полчаса
 CHECK_INTERVAL = 5 * 60        # как часто фон просматривает список людей
 PAUSE = 1.5                    # пауза между скачиваниями, чтобы не ловить FloodWait
 MAX_PER_PASS = 40              # не больше стольких скачиваний за один проход
-MAX_BYTES = 12 * 1024          # страховка: фото больше этого не кладём в страницу
+MAX_BYTES = 64 * 1024          # страховка: фото больше этого не кладём в кэш
 
 _task = None
 
@@ -54,6 +56,11 @@ def _connect():
             status TEXT NOT NULL DEFAULT 'none'
         )
     """)
+    if conn.execute("PRAGMA user_version").fetchone()[0] < CACHE_VERSION:
+        # старые фото остаются на экране, пока фон не заменит их на чёткие
+        conn.execute("UPDATE avatars SET checked_at=0")
+        conn.execute("PRAGMA user_version=%d" % CACHE_VERSION)
+        conn.commit()
     return conn
 
 
@@ -61,7 +68,21 @@ def _uri(blob):
     return "data:image/jpeg;base64," + base64.b64encode(bytes(blob)).decode("ascii")
 
 
-def load(user_ids):
+def _shrink(blob, size):
+    """Уменьшенная копия JPEG. Не вышло или фото и так не больше — отдаём как есть."""
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(blob))
+        if im.width <= size:
+            return blob
+        buf = io.BytesIO()
+        im.resize((size, size), Image.LANCZOS).save(buf, "JPEG", quality=QUALITY, optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return blob
+
+
+def load(user_ids, size=None):
     """{user_id: data-ссылка} для тех, у кого есть фото. Ошибки кэша → пустой словарь."""
     ids = sorted({int(u) for u in user_ids if str(u).lstrip("-").isdigit()})
     if not ids:
@@ -77,7 +98,7 @@ def load(user_ids):
                         "SELECT user_id, photo FROM avatars WHERE photo IS NOT NULL AND user_id IN (%s)" % marks,
                         chunk):
                     if blob:
-                        out[uid] = _uri(blob)
+                        out[uid] = _uri(_shrink(blob, size) if size else blob)
         finally:
             conn.close()
     except Exception:
@@ -149,7 +170,7 @@ def process(raw):
         im = Image.open(io.BytesIO(raw))
         im = ImageOps.exif_transpose(im).convert("RGB")
         im = ImageOps.fit(im, (SIZE, SIZE), method=Image.LANCZOS, centering=(0.5, 0.4))
-        for q in (QUALITY, 60, 50, 40):
+        for q in (QUALITY, 70, 60, 50):
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=q, optimize=True, progressive=False)
             if buf.tell() <= MAX_BYTES:
@@ -185,7 +206,7 @@ async def refresh_users(client, user_ids, limit=MAX_PER_PASS):
         todo = (await loop.run_in_executor(None, _stale, conn, user_ids))[:limit]
         for uid in todo:
             try:
-                raw = await client.download_profile_photo(uid, file=bytes, download_big=False)
+                raw = await client.download_profile_photo(uid, file=bytes, download_big=True)
             except Exception as e:
                 name = type(e).__name__
                 if name == "FloodWaitError":

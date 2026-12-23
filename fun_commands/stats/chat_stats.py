@@ -1202,13 +1202,11 @@ def _avatars_in_background(client, ids):
 
 
 async def _with_avatars(client, ids):
-    """Аватарки только из кеша: ответ не ждёт скачивания. Чего нет, докачается в фоне."""
+    """Аватарки только из кеша: ответ не ждёт скачивания. Чего нет или что устарело, докачается в фоне."""
     ids = list(dict.fromkeys(ids))
     loop = asyncio.get_running_loop()
     photos = await loop.run_in_executor(None, _photos, ids)
-    missing = [u for u in ids if u not in photos]
-    if missing:
-        _avatars_in_background(client, missing)
+    _avatars_in_background(client, ids)        # что свежее, refresh_users пропустит сам
     return photos
 
 
