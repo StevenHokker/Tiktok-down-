@@ -6,7 +6,7 @@
 
 ## Установка
 
-Нужны Python 3.9+ и Termux из F-Droid (или обычный Linux/macOS).
+Нужны Python 3.11+ и Termux из F-Droid (или обычный Linux/macOS).
 
 ```bash
 git clone https://github.com/StevenHokker/Tiktok-down-.git
@@ -30,7 +30,7 @@ pkill -f main.py    # остановить
 ## Если не работает
 
 - Ошибки: `tail -n 50 logs/errors.log`
-- YouTube не качается: `pip install -U yt-dlp`, проверь `ffmpeg` и `nodejs`. Иногда нужен `cookies.txt` в корне.
+- YouTube не качается: `pip install -U "yt-dlp[default]" gallery-dl`, проверь `ffmpeg` и `nodejs`. Иногда нужен `cookies.txt` в корне.
 - `No module named 'config'`: `cp config.example.py config.py`
 
 ## Безопасность

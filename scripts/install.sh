@@ -9,10 +9,10 @@ say() { printf '\n==> %s\n' "$*"; }
 if [ -n "$TERMUX_VERSION" ] || [ -d /data/data/com.termux ]; then
     say "Termux: ставлю программы"
     pkg update -y
-    pkg install -y python git nodejs ffmpeg nano python-pillow python-numpy libcairo
+    pkg install -y python git nodejs ffmpeg aria2 nano python-pillow python-numpy libcairo
     PIP="pip"
 else
-    command -v python3 >/dev/null || { echo "Нужен Python 3.9+ (python3)."; exit 1; }
+    command -v python3 >/dev/null || { echo "Нужен Python 3.11+ (python3)."; exit 1; }
     for tool in ffmpeg node; do
         command -v "$tool" >/dev/null || echo "Внимание: не найден $tool (нужен для YouTube), поставь его отдельно."
     done
@@ -25,6 +25,10 @@ fi
 
 say "Ставлю библиотеки"
 $PIP install -r requirements.txt
+
+say "Ускорители (необязательно: если не соберутся, бот работает и без них)"
+$PIP install cryptg || echo "cryptg не установился: отправка файлов будет медленнее."
+$PIP install curl_cffi || echo "curl_cffi не установился: часть ссылок TikTok может не открываться."
 
 say "Готовлю папки и настройки"
 mkdir -p logs downloads auto_backups

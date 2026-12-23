@@ -40,3 +40,13 @@ def set_phrases(chat_id, on):
     off = set(load().get("phrases_off", []))
     off.discard(chat_id) if on else off.add(chat_id)
     save("phrases_off", sorted(off))
+
+
+def tiktok_on(chat_id):
+    return chat_id not in load().get("tiktok_off", [])
+
+
+def set_tiktok(chat_id, on):
+    off = set(load().get("tiktok_off", []))
+    off.discard(chat_id) if on else off.add(chat_id)
+    save("tiktok_off", sorted(off))

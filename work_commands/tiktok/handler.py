@@ -8,14 +8,11 @@ import urllib.parse
 import urllib.error
 
 from administration.bot_logging import get_logger
-from internals import chat_limits
+from internals import bot_settings, chat_limits, fast_upload
+from work_commands.tiktok.downloader import NotAVideo
+from work_commands.tiktok.links import TIKTOK_REGEX, is_post, is_short, normalize
 
 log = get_logger("tiktok")
-
-TIKTOK_REGEX = re.compile(
-    r'https?://(?:[\w-]+\.)*tiktok\.com/[^\s<>"\']*[^\s<>"\'.,;:!?)\]}»…]',
-    re.IGNORECASE
-)
 
 processing = set()
 
@@ -35,6 +32,7 @@ def safe_error(error):
     обработчик (бесконечный цикл), поэтому ссылки вырезаются.
     """
     text = URL_RE.sub("[ссылка]", str(error) or type(error).__name__)
+    text = TIKTOK_REGEX.sub("[ссылка]", text)
     return text[:500]
 
 
@@ -97,16 +95,32 @@ def resolve_url(url):
     return url
 
 
+def tiktok_command(chat_id, arg):
+    arg = (arg or "").lower()
+    if arg in ("выкл", "off"):
+        bot_settings.set_tiktok(chat_id, False)
+    elif arg in ("вкл", "on"):
+        bot_settings.set_tiktok(chat_id, True)
+    state = "включён" if bot_settings.tiktok_on(chat_id) else "выключен"
+    return f"📥 Загрузчик TikTok в этом чате {state}.\n/tiktok вкл · /tiktok выкл"
+
+
 def install_tiktok_handler(client, download_video, download_photos):
     """Регистрирует обработчик ссылок TikTok."""
     from telethon import events
 
+    @client.on(events.NewMessage(
+        pattern=r"(?i)^/(?:tiktok|тикток)(?:@\w+)?(?:\s+(\S+))?\s*$"
+    ))
+    async def handle_tiktok_toggle(event):
+        await event.reply(tiktok_command(event.chat_id, event.pattern_match.group(1)))
+
     @client.on(events.NewMessage(outgoing=True))
     async def handle_message(event):
         text = event.raw_text or ""
-        urls = list(dict.fromkeys(TIKTOK_REGEX.findall(text)))
+        urls = [u for u in dict.fromkeys(TIKTOK_REGEX.findall(text)) if is_post(u)]
 
-        if not urls:
+        if not urls or not bot_settings.tiktok_on(event.chat_id):
             return
 
         # Ссылки, которые уже качаются, пропускаем, но сообщение не удаляем.
@@ -143,54 +157,59 @@ def install_tiktok_handler(client, download_video, download_photos):
                             pass
                         queue_status = None
 
-                    resolved_url = await asyncio.to_thread(resolve_url, url)
+                    resolved_url = normalize(url)
+                    if is_short(resolved_url):
+                        resolved_url = normalize(
+                            await asyncio.to_thread(resolve_url, resolved_url))
 
                     is_photo = "/photo/" in resolved_url.lower()
+                    status = await event.respond(
+                        "⏬ Скачиваю фотографии из TikTok..." if is_photo
+                        else "⏬ Скачиваю видео из TikTok..."
+                    )
+
+                    # Тип по ссылке бывает неверным: не вышло одно, пробуем другое.
+                    if not is_photo:
+                        try:
+                            filepath = await asyncio.to_thread(
+                                download_video, resolved_url)
+                        except Exception as error:
+                            try:
+                                temp_dir, files = await asyncio.to_thread(
+                                    download_photos, resolved_url)
+                            except Exception:
+                                raise error
+                            is_photo = True
+                    else:
+                        try:
+                            temp_dir, files = await asyncio.to_thread(
+                                download_photos, resolved_url)
+                        except Exception as error:
+                            try:
+                                filepath = await asyncio.to_thread(
+                                    download_video,
+                                    resolved_url.replace("/photo/", "/video/"))
+                            except NotAVideo:
+                                raise error
+                            is_photo = False
 
                     if is_photo:
-                        status = await event.respond(
-                            "⏬ Скачиваю фотографии из TikTok..."
-                        )
-
-                        temp_dir, files = await asyncio.to_thread(
-                            download_photos, resolved_url
-                        )
-
                         for index in range(0, len(files), 10):
-                            album = files[index:index + 10]
-
                             await client.send_file(
                                 event.chat_id,
-                                album,
+                                files[index:index + 10],
                                 caption="📥 Фото скачаны!" if index == 0 else None
                             )
-
-                        log.info(
-                            "Фото отправлены: %d шт., %.1f с",
-                            len(files), time.monotonic() - started,
-                        )
-
+                        log.info("Фото отправлены: %d шт., %.1f с",
+                                 len(files), time.monotonic() - started)
                     else:
-                        status = await event.respond(
-                            "⏬ Скачиваю видео из TikTok..."
-                        )
-
-                        filepath = await asyncio.to_thread(
-                            download_video, resolved_url
-                        )
-
-                        await client.send_file(
-                            event.chat_id,
-                            filepath,
+                        await fast_upload.send_media(
+                            client, event.chat_id, filepath,
                             caption="📥 Видео скачано!",
-                            supports_streaming=True
                         )
-
-                        log.info(
-                            "Видео отправлено: %.1f МБ, %.1f с",
-                            os.path.getsize(filepath) / 1048576,
-                            time.monotonic() - started,
-                        )
+                        log.info("Видео отправлено: %.1f МБ, %.1f с",
+                                 os.path.getsize(filepath) / 1048576,
+                                 time.monotonic() - started)
 
             except Exception as error:
                 all_ok = False

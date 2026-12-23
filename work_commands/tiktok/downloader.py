@@ -1,5 +1,9 @@
 import os
+import sys
 import glob
+import time
+import importlib.util
+from pathlib import Path
 import subprocess
 import tempfile
 import shutil
@@ -31,10 +35,21 @@ def _validate_tiktok_url(url):
 
 
 
+ATTEMPTS = 3
+PERMANENT_ERRORS = ("private", "removed", "not available", "status code 10204",
+                    "unsupported url", "log in")
+COOKIES = Path(__file__).resolve().parents[2] / "cookies.txt"
+
+
+class NotAVideo(Exception):
+    """По ссылке не видео, а слайд-шоу из фото."""
+
+
 def download_video(url):
     url = _validate_tiktok_url(url)
     base_options = {
-        "format": "best[vcodec^=avc1][ext=mp4]/best[ext=mp4]/best",
+        "format": ("best[vcodec^=h264][ext=mp4]/best[vcodec^=avc][ext=mp4]/"
+                   "best[ext=mp4]/best"),
         "outtmpl": os.path.join(DOWNLOAD_DIR, OUTTMPL_NAME),
         "noplaylist": True,
         "quiet": True,
@@ -42,34 +57,41 @@ def download_video(url):
         "max_filesize": MAX_FILE_SIZE,
         "merge_output_format": "mp4",
         "concurrent_fragment_downloads": 8,
+        "retries": 10,
+        "fragment_retries": 10,
+        "extractor_retries": 3,
+        "socket_timeout": 20,
     }
 
-    options = dict(base_options)
     use_aria = shutil.which("aria2c") is not None
-
-    if use_aria:
-        options.update({
-            "external_downloader": "aria2c",
-            "external_downloader_args": {
-                "aria2c": ["-x", "8", "-s", "8", "-k", "1M"]
-            },
-        })
 
     import yt_dlp   # тяжёлый импорт: только при первом скачивании
 
-    try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info(url, download=True)
-    except Exception as error:
-        # Повторяем без aria2c только если сбой связан именно с ним.
-        # Приватное/удалённое видео второй раз качать бессмысленно.
-        if not (use_aria and "aria2c" in str(error).lower()):
-            raise
+    for attempt in range(1, ATTEMPTS + 1):
+        options = dict(base_options)
+        # aria2c только в первой попытке: если дело в нём, дальше без него.
+        if use_aria and attempt == 1:
+            options.update({
+                "external_downloader": "aria2c",
+                "external_downloader_args": {
+                    "aria2c": ["-x", "8", "-s", "8", "-k", "1M"]
+                },
+            })
+        # cookies нужны редко (вход, возраст): пробуем их в конце.
+        if attempt == ATTEMPTS and COOKIES.is_file():
+            options["cookiefile"] = str(COOKIES)
 
-        log.warning("aria2c не справился, качаю встроенным загрузчиком: %s", error)
-
-        with yt_dlp.YoutubeDL(base_options) as ydl:
-            info = ydl.extract_info(url, download=True)
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(url, download=True)
+            break
+        except Exception as error:
+            low = str(error).lower()
+            hopeless = any(k in low for k in PERMANENT_ERRORS) and not COOKIES.is_file()
+            if attempt == ATTEMPTS or hopeless:
+                raise
+            log.warning("Попытка %d не удалась: %s", attempt, error)
+            time.sleep(attempt * 2)
 
     if not info:
         raise Exception("TikTok не вернул данные о видео")
@@ -96,6 +118,10 @@ def download_video(url):
 
     filepath = max(files, key=os.path.getmtime)
 
+    if info.get("vcodec") == "none":
+        os.remove(filepath)
+        raise NotAVideo("Это слайд-шоу, а не видео")
+
     if os.path.getsize(filepath) > MAX_FILE_SIZE:
         os.remove(filepath)
         raise Exception("Видео слишком большое для отправки")
@@ -108,9 +134,16 @@ def download_photos(url):
     temp_dir = tempfile.mkdtemp(prefix=TIKTOK_PHOTOS_TMP_PREFIX, dir=DOWNLOAD_DIR)
 
     try:
+        # Через тот же Python: так gallery-dl находится и в .venv без активации.
+        if importlib.util.find_spec("gallery_dl"):
+            program = [sys.executable, "-m", "gallery_dl"]
+        else:
+            program = ["gallery-dl"]
+
         try:
             result = subprocess.run(
-                ["gallery-dl", "-D", temp_dir, url],
+                program + ["--retries", "5", "--http-timeout", "20",
+                           "-D", temp_dir, url],
                 capture_output=True,
                 text=True,
                 timeout=600,

@@ -161,7 +161,7 @@ def is_public_subcommand(command, parts):
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet", "/фразы", "/human")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet", "/фразы", "/human", "/tiktok", "/тикток")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
@@ -170,7 +170,7 @@ UNLOGGED_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
 INTERNAL_PAUSE_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
 
 # Обработчики, которым белый список не нужен (работают в любом чате).
-WHITELIST_BYPASS_HANDLERS = ("handle_message", "handle_youtube_download")
+WHITELIST_BYPASS_HANDLERS = ("handle_message", "handle_youtube_download", "handle_tiktok_toggle")
 
 COMMAND_RIGHTS_DB = Path(__file__).with_name("command_rights.db")
 

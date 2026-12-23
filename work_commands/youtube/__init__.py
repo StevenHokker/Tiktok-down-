@@ -1,4 +1,4 @@
-"""YouTube: команда /download <качество> <ссылка>.
+"""YouTube: команда /download [видео|аудио|mp3] [качество] <ссылка>.
 
 Структура файла:
   1. Разбор вывода yt-dlp (parse_ytdlp_line)
@@ -25,12 +25,25 @@ from telethon import events, errors
 from config import DOWNLOAD_DIR, MAX_FILE_SIZE
 from administration.bot_logging import get_logger
 from internals.download_naming import YOUTUBE_TMP_PREFIX
-from internals import chat_limits
+from internals import chat_limits, fast_upload
 
 log = get_logger("youtube")
 
 ALLOWED_QUALITIES = ("360", "480", "720", "1080", "1440", "2160")
-DOWNLOAD_TIMEOUT = 900  # секунд на скачивание
+DEFAULT_QUALITY = "720"
+DOWNLOAD_TIMEOUT = 1800  # секунд на скачивание, вместе со всеми повторами
+
+VIDEO_WORDS = {"видео", "video", "v", "в"}
+AUDIO_WORDS = {"аудио": "m4a", "audio": "m4a", "a": "m4a", "а": "m4a",
+               "звук": "m4a", "музыка": "m4a", "m4a": "m4a", "mp3": "mp3", "мп3": "mp3"}
+USAGE = (
+    "📥 Использование:\n"
+    "/download ссылка — видео 720p\n"
+    "/download видео 1080 ссылка\n"
+    "/download аудио ссылка — звук без перекодирования (m4a)\n"
+    "/download mp3 ссылка\n\n"
+    "Качество: " + ", ".join(ALLOWED_QUALITIES)
+)
 
 
 # ══════════════════════════════════════════════
@@ -196,8 +209,10 @@ class ProgressUI:
     текст (render). Поэтому легко проверяется отдельно.
     """
 
-    def __init__(self, quality):
+    def __init__(self, quality, audio=None):
         self.quality = quality
+        self.audio = audio
+        self.attempt = 1
         self.started = time.monotonic()
         self.tick = 0
         self.queued = False
@@ -226,7 +241,16 @@ class ProgressUI:
     def feed(self, event):
         kind = event.get("kind")
 
-        if kind == "download":
+        if kind == "attempt":
+            self.attempt = event["number"]
+            self.quality = event["quality"]
+            for key in self.rows:
+                self.rows[key] = "pending"
+                self.data[key] = {}
+            self.rows["info"] = "active"
+            self.dirty = True
+
+        elif kind == "download":
             stream = event.get("stream", "video")
             self._set("info", "done")
             if self.rows[stream] != "done":
@@ -293,11 +317,16 @@ class ProgressUI:
 
     # ── вид сообщения ────────────────────────
 
+    def label(self):
+        return self.audio.upper() if self.audio else f"{self.quality}p"
+
     def render(self):
         self.tick += 1
         spin = SPINNER[self.tick % len(SPINNER)]
         elapsed = fmt_time(time.monotonic() - self.started)
-        lines = [f"📥 YouTube · {self.quality}p", ""]
+        lines = [f"📥 YouTube · {self.label()}", ""]
+        if self.attempt > 1:
+            lines[1:1] = [f"🔁 Пробую другой способ (№{self.attempt})"]
 
         if self.queued:
             lines += [f"⏳ В очереди, жду свободный слот {spin}", "",
@@ -305,6 +334,8 @@ class ProgressUI:
             return "\n".join(lines)
 
         for key, icon, name in ROWS:
+            if key == "video" and self.audio:
+                continue
             state = self.rows[key]
             if state != "active":
                 lines.append(f"{STATE_ICONS[state]} {name}")
@@ -433,6 +464,9 @@ ERROR_HINTS = (
     ("confirm your age", "Видео с возрастным ограничением: нужны cookies."),
     ("requested format is not available",
      "Нет подходящего формата. Попробуй другое качество."),
+    ("members-only", "Видео только для спонсоров канала."),
+    ("join this channel", "Видео только для спонсоров канала."),
+    ("not available in your country", "Видео заблокировано в твоей стране."),
     ("превысило лимит", "Скачивание заняло слишком много времени."),
 )
 
@@ -460,26 +494,123 @@ def _validate(url, height):
         host == "youtube.com"
         or host.endswith(".youtube.com")
         or host == "youtu.be"
+        or host in ("youtube-nocookie.com", "www.youtube-nocookie.com")
     ):
         raise ValueError("Разрешены только ссылки YouTube.")
 
+    if parsed.path.rstrip("/") == "/playlist":
+        raise ValueError("Это плейлист. Пришли ссылку на одно видео.")
 
-def download_youtube(url, height, progress_queue, cancel_event=None):
-    """Скачивает видео. В progress_queue кладёт события для ProgressUI.
 
-    Возвращает (папка, путь_к_файлу). cancel_event (threading.Event)
-    позволяет прервать загрузку снаружи.
+_LINK_RE = re.compile(
+    r"^(?:https?://)?(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/",
+    re.IGNORECASE,
+)
+
+
+def normalize_url(url):
+    """<ссылка>, http:// и ссылка без схемы -> https://."""
+    url = url.strip().strip("<>()[]«»\"'")
+    if not _LINK_RE.match(url):
+        return url
+    return "https://" + re.sub(r"(?i)^https?://", "", url)
+
+
+def parse_command(text):
+    """'/download аудио ссылка' -> (качество, mp3|m4a|None, ссылка). Порядок слов любой."""
+    quality, audio, url = None, None, None
+    for token in text.split()[1:]:
+        low = token.lower()
+        number = low[:-1] if low.endswith(("p", "р")) else low
+        if number in ALLOWED_QUALITIES:
+            quality = number
+        elif low in AUDIO_WORDS:
+            audio = AUDIO_WORDS[low]
+        elif low in VIDEO_WORDS:
+            continue
+        elif url is None and _LINK_RE.match(token.strip("<>()[]«»\"'")):
+            url = normalize_url(token)
+        else:
+            raise ValueError(f"Не понял «{token[:30]}».")
+    if url is None:
+        raise ValueError("Не вижу ссылки YouTube.")
+    return quality or DEFAULT_QUALITY, audio, url
+
+
+# Повторять бессмысленно: другой клиент или качество не помогут.
+PERMANENT_ERRORS = (
+    "private video", "has been removed", "members-only", "join this channel",
+    "copyright", "premieres in", "live event will begin", "account associated",
+    "unsupported url", "incomplete youtube id",
+)
+
+WIDE_CLIENTS = "default,web_safari,web_embedded,mweb"
+
+
+class _TooBig(RuntimeError):
+    pass
+
+
+def _strategies(has_cookies):
+    """(брать ли cookies, player_client). Протухшие cookies часто ломают загрузку."""
+    if has_cookies:
+        return [(True, None), (False, None), (True, WIDE_CLIENTS), (False, "tv")]
+    return [(False, None), (False, WIDE_CLIENTS), (False, "tv")]
+
+
+def download_youtube(url, height, progress_queue, cancel_event=None, audio=None):
+    """Скачивает видео или звук. В progress_queue кладёт события для ProgressUI.
+
+    Если способ не сработал, пробует следующий; если файл больше лимита,
+    берёт качество ниже. Возвращает (папка, путь_к_файлу).
     """
     _validate(url, height)
 
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     directory = tempfile.mkdtemp(prefix=YOUTUBE_TMP_PREFIX, dir=DOWNLOAD_DIR)
 
-    # res считается по меньшей стороне: Shorts и ролики без точного
-    # разрешения находятся. H.264/AAC в приоритете: играют везде.
-    fmt = "bv*+ba/b"
-    sort = f"res:{height},vcodec:h264,acodec:aac"
+    # cookies.txt лежит в корне проекта, независимо от папки запуска.
+    cookies_path = Path(__file__).resolve().parents[2] / "cookies.txt"
+    strategies = _strategies(cookies_path.is_file())
+    heights = [str(height)] if audio else [
+        q for q in reversed(ALLOWED_QUALITIES) if int(q) <= int(height)
+    ]
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
+    step = number = 0
 
+    try:
+        while True:
+            use_cookies, clients = strategies[step]
+            number += 1
+            if number > 1:
+                for leftover in glob.glob(os.path.join(directory, "*")):
+                    os.remove(leftover)
+                progress_queue.put({"kind": "attempt", "number": number,
+                                    "quality": heights[0]})
+            command = _build_command(
+                url, heights[0], audio, directory,
+                cookies_path if use_cookies else None, clients,
+            )
+            try:
+                return directory, _run_ytdlp(
+                    command, directory, progress_queue, cancel_event, deadline)
+            except _TooBig:
+                if len(heights) == 1:
+                    raise
+                heights.pop(0)
+            except RuntimeError as error:
+                low = str(error).lower()
+                step += 1
+                if step >= len(strategies) or any(k in low for k in PERMANENT_ERRORS):
+                    raise
+                log.warning("Способ %d не сработал, пробую следующий: %s",
+                            number, friendly_error(error).replace("\n", " "))
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+
+
+def _build_command(url, height, audio, directory, cookies_path, clients):
     command = [
         sys.executable, "-m", "yt_dlp",
         "--no-playlist",
@@ -489,29 +620,45 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
         "--progress-template", DL_TEMPLATE,
         "--progress-template", PP_TEMPLATE,
         "--concurrent-fragments", "12",
-        "--retries", "3",
-        "--fragment-retries", "3",
+        "--retries", "10",
+        "--fragment-retries", "10",
+        "--extractor-retries", "3",
         "--file-access-retries", "3",
-        "--format", fmt,
-        "--format-sort", sort,
-        "--merge-output-format", "mp4",
+        "--retry-sleep", "exp=1:10",
+        "--socket-timeout", "20",
+        "--abort-on-unavailable-fragments",
+        "--match-filters", "!is_live",
         "--max-filesize", str(MAX_FILE_SIZE),
-        "--output", os.path.join(directory, "%(id)s.%(ext)s"),
-        url,
     ]
 
-    # cookies.txt лежит в корне проекта, независимо от папки запуска.
-    cookies_path = Path(__file__).resolve().parents[2] / "cookies.txt"
-    if cookies_path.is_file():
-        command[3:3] = ["--cookies", str(cookies_path)]
+    if audio:
+        # m4a у YouTube уже есть: берём как есть, без долгого перекодирования.
+        command += ["--format", "ba[ext=m4a]/ba/b", "--extract-audio",
+                    "--audio-format", audio, "--audio-quality", "0",
+                    "--output", os.path.join(directory, "%(title).80B.%(ext)s")]
     else:
-        command[3:3] = ["--extractor-args", "youtube:player_client=web_embedded"]
+        # res считается по меньшей стороне: Shorts и ролики без точного
+        # разрешения находятся. H.264/AAC в приоритете: играют везде.
+        command += ["--format", "bv*+ba/b",
+                    "--format-sort", f"res:{height},vcodec:h264,acodec:aac",
+                    "--merge-output-format", "mp4",
+                    "--output", os.path.join(directory, "%(id)s.%(ext)s")]
 
+    if cookies_path:
+        command += ["--cookies", str(cookies_path)]
+    if clients:
+        command += ["--extractor-args", f"youtube:player_client={clients}"]
     if shutil.which("node"):
-        command[3:3] = ["--js-runtimes", "node"]
+        command += ["--js-runtimes", "node"]
 
+    return command + ["--", url]
+
+
+def _run_ytdlp(command, directory, progress_queue, cancel_event, deadline):
+    """Один запуск yt-dlp. Возвращает путь к готовому файлу."""
     errors_log = []
     too_big = False
+    is_live = False
     process = None
     lines = queue.Queue()
     reader = None
@@ -536,8 +683,6 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
 
         reader = threading.Thread(target=read_output, daemon=True)
         reader.start()
-
-        deadline = time.monotonic() + DOWNLOAD_TIMEOUT
 
         while True:
             if cancel_event is not None and cancel_event.is_set():
@@ -565,6 +710,8 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
 
             if "larger than max-filesize" in line:
                 too_big = True
+            if "does not pass filter" in line:
+                is_live = True
 
             event = parse_ytdlp_line(line)
             if event is not None:
@@ -583,6 +730,17 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
                 f"Скачивание YouTube превысило лимит {DOWNLOAD_TIMEOUT} секунд."
             )
 
+        if is_live:
+            # не RuntimeError: повторять незачем
+            raise ValueError("Идёт прямая трансляция: скачаю, когда она закончится.")
+
+        limit_text = (
+            "Файл превышает лимит "
+            + f"{MAX_FILE_SIZE / 1024 ** 3:.1f}".replace(".", ",") + " ГБ."
+        )
+        if too_big:
+            raise _TooBig(limit_text)
+
         if return_code != 0:
             details = "\n".join(errors_log[-5:])
             raise RuntimeError(
@@ -596,26 +754,19 @@ def download_youtube(url, height, progress_queue, cancel_event=None):
             if os.path.isfile(p) and not p.endswith((".part", ".ytdl"))
         ]
 
-        limit_text = (
-            f"Видео превышает лимит "
-            f"{MAX_FILE_SIZE / 1024 ** 3:.1f}".replace(".", ",") + " ГБ."
-        )
-
         if not files:
-            raise RuntimeError(limit_text if too_big
-                               else "Готовый видеофайл не найден.")
+            raise RuntimeError("Готовый файл не найден.")
 
         filepath = max(files, key=os.path.getsize)
         if os.path.getsize(filepath) > MAX_FILE_SIZE:
-            raise RuntimeError(limit_text)
+            raise _TooBig(limit_text)
 
-        return directory, filepath
+        return filepath
 
     except BaseException:
         if process is not None and process.poll() is None:
             process.kill()
             process.wait()
-        shutil.rmtree(directory, ignore_errors=True)
         raise
 
     finally:
@@ -649,28 +800,20 @@ def install_youtube_handler(client, download_youtube=download_youtube):
         pattern=r"(?i)^/download(?:@\w+)?(?:\s|$)"
     ))
     async def handle_youtube_download(event):
-        parts = (event.raw_text or "").strip().split(maxsplit=2)
-
-        if len(parts) != 3:
-            await event.reply(
-                "📥 Использование:\n/download 720 ссылка\n\n"
-                "Доступно: " + ", ".join(ALLOWED_QUALITIES)
-            )
-            return
-
-        quality, url = parts[1], parts[2].strip()
-
-        if quality not in ALLOWED_QUALITIES:
-            await event.reply("❌ Неподдерживаемое разрешение.")
+        try:
+            quality, audio, url = parse_command((event.raw_text or "").strip())
+        except ValueError as error:
+            text = URL_RE.sub("[ссылка]", str(error))
+            await event.reply(f"❌ {text}\n\n{USAGE}")
             return
 
         started = time.monotonic()
         log.info(
-            "Скачиваю %sp: %s (чат %s)",
-            quality, url[:120], event.chat_id,
+            "Скачиваю %s: %s (чат %s)",
+            audio or f"{quality}p", url[:120], event.chat_id,
         )
 
-        ui = ProgressUI(quality)
+        ui = ProgressUI(quality, audio)
         progress_queue = queue.Queue()
         cancel_event = threading.Event()
         stop_ui = asyncio.Event()
@@ -697,7 +840,7 @@ def install_youtube_handler(client, download_youtube=download_youtube):
                     ui.started = time.monotonic()
                     return await asyncio.to_thread(
                         download_youtube, url, quality,
-                        progress_queue, cancel_event
+                        progress_queue, cancel_event, audio
                     )
 
             directory, filepath = await run_download()
@@ -705,22 +848,22 @@ def install_youtube_handler(client, download_youtube=download_youtube):
             ui.drain(progress_queue)
             file_size = Path(filepath).stat().st_size
             log.info(
-                "Скачано %sp: %.1f МБ за %.1f с, отправляю",
-                quality, file_size / 1048576, time.monotonic() - started,
+                "Скачано %s: %.1f МБ за %.1f с, отправляю",
+                ui.label(), file_size / 1048576, time.monotonic() - started,
             )
             ui.begin_upload(file_size)
 
-            await client.send_file(
+            await fast_upload.send_media(
+                client,
                 event.chat_id,
                 filepath,
-                caption=f"📥 YouTube · {quality}p",
-                supports_streaming=True,
+                caption=f"📥 YouTube · {ui.label()}",
                 progress_callback=ui.upload_progress,
             )
 
             log.info(
-                "Отправлено %sp, всего %.1f с",
-                quality, time.monotonic() - started,
+                "Отправлено %s, всего %.1f с",
+                ui.label(), time.monotonic() - started,
             )
 
         except asyncio.CancelledError:
