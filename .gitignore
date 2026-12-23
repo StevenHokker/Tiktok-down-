@@ -115,3 +115,5 @@ tests/.timings.json
 
 emoji_png/
 emoji.zip
+
+internals/word_ban.json

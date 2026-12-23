@@ -27,7 +27,7 @@ from telethon import events
 from administration.bot_logging import get_logger
 from fun_commands.stats import activity, avatars
 from fun_commands.sud.court_data import ALIASES as COURT_COMMANDS
-from internals import blocked_users
+from internals import blocked_users, word_ban
 
 log = get_logger("chat_stats")
 
@@ -451,7 +451,7 @@ async def _read_history(client, chat_id, min_ts, max_id=0, older=None, checkpoin
         msgs[(chat_id, uid, h)] += 1
         if (chat_id, uid) not in names and sender is not None:
             names[(chat_id, uid)] = _display_name(sender)
-        for w in tokenize(m.raw_text):
+        for w in tokenize(word_ban.clean(chat_id, uid, m.raw_text)):
             words[(chat_id, uid, h, w)] += 1
     return msgs, words, names
 
@@ -1390,11 +1390,11 @@ def register_chat_stats(client):
 
         h = _hour(time.time())
         _buf_msgs[(chat_id, uid, h)] += 1
-        for w in tokenize(event.raw_text):
+        for w in tokenize(word_ban.clean(chat_id, uid, event.raw_text)):
             _buf_words[(chat_id, uid, h, w)] += 1
         if chat_id not in _month_done:
             _live_msgs[(chat_id, uid, h)] += 1
-            for w in tokenize(event.raw_text):
+            for w in tokenize(word_ban.clean(chat_id, uid, event.raw_text)):
                 _live_words[(chat_id, uid, h, w)] += 1
 
     async def _prepare(event):

@@ -1067,6 +1067,8 @@ register_treat(client)
 register_marriage(client)
 register_fake_news(client)
 register_chat_stats(client)
+from internals.word_ban import register_word_ban, start_word_ban
+register_word_ban(client, _original_add_event_handler, is_owner_event)
 from fun_commands.games.amelius import register_amelius
 register_amelius(client)
 from fun_commands.stats.chat_cards import register_chat_cards
@@ -1231,6 +1233,7 @@ async def main():
 
     # Статистика чата: сбор за месяц и дочитывание простоя.
     from fun_commands.stats.chat_stats import start_chat_stats
+    await start_word_ban(client)
     start_chat_stats(client)
 
     # TAMAGOTCHI: часовой расчёт здоровья питомцев
