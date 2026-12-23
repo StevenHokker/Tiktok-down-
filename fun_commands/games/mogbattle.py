@@ -23,19 +23,17 @@ PICK_WAIT = 90     # сколько ждём карты в личке
 COOLDOWN = 300     # перерыв игрока между боями
 STREAK_FROM = 3    # с какой победы подряд даётся бонус
 STREAK_BONUS = 30
+TURNS = 5          # раундов в бою
 
 MOVES = {"1": "👁 взгляд", "2": "🤫 мьюинг", "3": "🦴 фрейм"}
 BEATS = {("1", "2"), ("2", "3"), ("3", "1")}
 RANKS = ((3000, "тру адам"), (2200, "гигачад"), (1700, "чад"), (1300, "чадлайт"),
          (1000, "HTN"), (700, "MTN"), (400, "LTN"), (0, "саб5"))
 
-HELP = ("После /go каждому выпадут 3 карты. Напиши мне в личку, в каком порядке их сыграть, "
-        "например: <b>мью взгляд фрейм</b> или <b>213</b> (1 взгляд, 2 мью, 3 фрейм).\n\n"
-        "👁 взгляд бьёт 🤫 мьюинг, 🤫 мьюинг бьёт 🦴 фрейм, 🦴 фрейм бьёт 👁 взгляд. "
+HELP = ("После /go каждому выпадут 5 карт. Напиши мне в личку пять цифр: в каком порядке их сыграть, "
+        "например <b>21331</b>.\n\n"
+        "1 = 👁 взгляд (бьёт 2)\n2 = 🤫 мьюинг (бьёт 3)\n3 = 🦴 фрейм (бьёт 1)\n"
         "Одинаковые карты: раунд берёт тот, у кого лукс выше.")
-
-WORDS = {"взгляд": "1", "стер": "1", "👁": "1", "мью": "2", "мьюинг": "2", "🤫": "2",
-         "фрейм": "3", "🦴": "3"}
 
 PENDING = {}       # chat_id -> вызов
 LAST = {}          # (chat_id, user_id) -> время последнего боя
@@ -43,37 +41,27 @@ _TASKS = set()
 
 
 def random_moves():
-    return "".join(random.choice("123") for _ in range(3))
+    return "".join(random.choice("123") for _ in range(TURNS))
 
 
 def parse_cards(text):
-    """'мью взгляд фрейм' -> '213'. Обычный разговор (есть посторонние слова) -> None."""
-    text = (text or "").lower().replace("\ufe0f", "")
-    digits = re.sub(r"[\s,.;/-]", "", text)
-    if re.fullmatch(r"[123]{3}", digits):
-        return digits
-    tokens = re.findall(r"[а-яё]+|[👁🤫🦴]", text)
-    rest = re.sub(r"[а-яё]+|[👁🤫🦴]|[\s,.;>/-]", "", text)
-    if rest or not tokens or any(t not in WORDS for t in tokens):
-        return None
-    return "".join(WORDS[t] for t in tokens)
+    """'2 1 3 3 1' -> '21331'. Всё, кроме пяти цифр 1-3 (слова, обычный разговор) -> None."""
+    digits = re.sub(r"[\s,.;/-]", "", text or "")
+    return digits if re.fullmatch(r"[123]{%d}" % TURNS, digits) else None
 
 
 def show(cards):
-    return ", ".join(MOVES[c] for c in cards)
+    return ", ".join(f"{c} {MOVES[c]}" for c in cards)
 
 
 def pick_prompt(foe, hand):
-    # пример в другом порядке, чем розданы карты: видно, что переставлять можно
-    turned = hand[1:] + hand[:1]
-    example = " ".join({"1": "взгляд", "2": "мью", "3": "фрейм"}[c] for c in turned)
+    turned = hand[1:] + hand[:1]      # пример не в порядке раздачи: видно, что переставлять можно
     return (f"⚔️ <b>Могбатл против {html.escape(foe)}</b>\n\n"
             f"Твои карты: {show(hand)}\n\n"
-            "<b>Что сделать:</b> ответь здесь тремя словами или цифрами, в каком порядке сыграть карты. "
-            "Первое идёт в 1-й раунд, второе во 2-й, третье в 3-й.\n\n"
-            f"Например: <code>{example}</code>\n"
-            f"Или цифрами: <code>{turned}</code> (1 = взгляд, 2 = мью, 3 = фрейм)\n\n"
-            "👁 взгляд бьёт 🤫 мьюинг\n🤫 мьюинг бьёт 🦴 фрейм\n🦴 фрейм бьёт 👁 взгляд\n\n"
+            "<b>Что сделать:</b> ответь здесь пятью цифрами, в каком порядке сыграть карты: "
+            "по одной на каждый раунд.\n\n"
+            f"Например: <code>{turned}</code>\n\n"
+            "1 = 👁 взгляд (бьёт 2)\n2 = 🤫 мьюинг (бьёт 3)\n3 = 🦴 фрейм (бьёт 1)\n\n"
             f"Есть {PICK_WAIT} секунд. Соперник твой порядок не увидит.")
 
 
@@ -232,7 +220,7 @@ def register_mogbattle(client, add_raw_handler):
         del PENDING[chat_id]
         players = []
         for player_id, name, hand in game["players"]:
-            moves = game["picks"].get(player_id) or "".join(random.sample(hand, 3))
+            moves = game["picks"].get(player_id) or "".join(random.sample(hand, TURNS))
             players.append((player_id, name, moves))
         await say(chat_id, battle_text(chat_id, *players, rolls=game["rolls"]))
 
@@ -272,7 +260,7 @@ def register_mogbattle(client, add_raw_handler):
             if hand is None:
                 continue
             if sorted(moves) != sorted(hand):
-                await instant(event.chat_id, f"Нужны все три твои карты в любом порядке: {show(hand)}")
+                await instant(event.chat_id, f"Нужны все пять твоих карт в любом порядке: {show(hand)}")
                 return
             changed = event.sender_id in game["picks"]
             game["picks"][event.sender_id] = moves
@@ -370,7 +358,7 @@ def register_mogbattle(client, add_raw_handler):
         for (_, player, hand), (_, lux) in zip(game["players"], game["rolls"]):
             lines.append(f"{html.escape(player)} (лукс <b>{lux}</b>): {show(hand)}")
         lines.append(f'\nНапишите <a href="tg://user?id={me.id}">мне в личку</a> порядок своих карт, '
-                     f"например: мью взгляд фрейм. Инструкцию я прислал туда же.")
+                     f"пятью цифрами. Инструкцию я прислал туда же.")
         await say(chat_id, "\n".join(lines))
 
     log.info("Модуль могбатла загружен")

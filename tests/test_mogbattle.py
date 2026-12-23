@@ -30,7 +30,7 @@ class MogbattleTest(unittest.TestCase):
         self.assertIsNone(m.fight("123", "123", 50, 50)[1])
         self.assertEqual([m.stake(60, 50), m.stake(70, 50), m.stake(99, 1), m.stake(1, 99)],
                          [50, 120, 250, 120])
-        self.assertEqual(len(m.random_moves()), 3)
+        self.assertEqual(len(m.random_moves()), 5)
 
     def test_aura_floor(self):
         for _ in range(6):
@@ -46,11 +46,9 @@ class MogbattleTest(unittest.TestCase):
         self.assertIsNone(m.looksmax(1, (2, "b"), "2026-12-23")[0])
 
     def test_cards(self):
-        self.assertEqual(m.parse_cards("Мью, взгляд фрейм"), "213")
-        self.assertEqual(m.parse_cards("👁️🤫🦴"), "123")
-        self.assertIsNone(m.parse_cards("привет, как мью?"))
-        self.assertEqual(m.parse_cards("2 1 3"), "213")
-        self.assertIsNone(m.parse_cards("12"))
+        self.assertEqual(m.parse_cards("2 1 3 3 1"), "21331")
+        self.assertIsNone(m.parse_cards("213"))
+        self.assertIsNone(m.parse_cards("мью взгляд фрейм мью мью"))
 
     def test_text(self):
         text = m.battle_text(1, (1, "<a>", "111"), (2, "b", "222"))
