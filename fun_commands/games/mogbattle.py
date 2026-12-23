@@ -237,6 +237,12 @@ def register_mogbattle(client):
         if moves is None:
             await say(chat_id, "Нужны три цифры от 1 до 3.\n\n" + HELP, reply_to=event.id)
             return
+        if command == "/go" and arg:
+            # ходы убираем из чата сразу; остальные сообщения боя не трогаем
+            try:
+                await client.delete_messages(chat_id, [event.id])
+            except Exception:
+                log.warning("Могбатл: нет права удалить /go в чате %s", chat_id, exc_info=True)
         left = cooldown_left(chat_id, sender.id)
 
         if command == "/mog":
