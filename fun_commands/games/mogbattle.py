@@ -30,7 +30,7 @@ RANKS = ((3000, "тру адам"), (2200, "гигачад"), (1700, "чад"), 
          (1000, "HTN"), (700, "MTN"), (400, "LTN"), (0, "саб5"))
 
 HELP = ("После /go каждому выпадут 3 карты. Напиши мне в личку, в каком порядке их сыграть, "
-        "например: <b>мью взгляд фрейм</b>.\n\n"
+        "например: <b>мью взгляд фрейм</b> или <b>213</b> (1 взгляд, 2 мью, 3 фрейм).\n\n"
         "👁 взгляд бьёт 🤫 мьюинг, 🤫 мьюинг бьёт 🦴 фрейм, 🦴 фрейм бьёт 👁 взгляд. "
         "Одинаковые карты: раунд берёт тот, у кого лукс выше.")
 
@@ -49,6 +49,9 @@ def random_moves():
 def parse_cards(text):
     """'мью взгляд фрейм' -> '213'. Обычный разговор (есть посторонние слова) -> None."""
     text = (text or "").lower().replace("\ufe0f", "")
+    digits = re.sub(r"[\s,.;/-]", "", text)
+    if re.fullmatch(r"[123]{3}", digits):
+        return digits
     tokens = re.findall(r"[а-яё]+|[👁🤫🦴]", text)
     rest = re.sub(r"[а-яё]+|[👁🤫🦴]|[\s,.;>/-]", "", text)
     if rest or not tokens or any(t not in WORDS for t in tokens):
@@ -61,12 +64,14 @@ def show(cards):
 
 
 def pick_prompt(foe, hand):
-    example = " ".join({"1": "взгляд", "2": "мью", "3": "фрейм"}[c] for c in hand)
+    # пример в другом порядке, чем розданы карты: видно, что переставлять можно
+    example = " ".join({"1": "взгляд", "2": "мью", "3": "фрейм"}[c] for c in hand[1:] + hand[:1])
     return (f"⚔️ <b>Могбатл против {html.escape(foe)}</b>\n\n"
             f"Твои карты: {show(hand)}\n\n"
-            "<b>Что сделать:</b> ответь здесь тремя словами, в каком порядке сыграть карты. "
+            "<b>Что сделать:</b> ответь здесь тремя словами или цифрами, в каком порядке сыграть карты. "
             "Первое слово идёт в 1-й раунд, второе во 2-й, третье в 3-й.\n\n"
-            f"Например: <code>{example}</code>\n\n"
+            f"Например: <code>{example}</code>\n"
+            f"Или цифрами: <code>{''.join(hand[1:] + hand[:1])}</code> (1 = взгляд, 2 = мью, 3 = фрейм)\n\n"
             "👁 взгляд бьёт 🤫 мьюинг\n🤫 мьюинг бьёт 🦴 фрейм\n🦴 фрейм бьёт 👁 взгляд\n\n"
             f"Есть {PICK_WAIT} секунд. Соперник твой порядок не увидит.")
 
@@ -264,16 +269,18 @@ def register_mogbattle(client, add_raw_handler):
         for chat_id, game in list(PENDING.items()):
             hands = {p[0]: p[2] for p in game.get("players", ())}
             hand = hands.get(event.sender_id)
-            if hand is None or event.sender_id in game["picks"]:
+            if hand is None:
                 continue
             if sorted(moves) != sorted(hand):
                 await event.reply(f"Нужны все три твои карты в любом порядке: {show(hand)}")
                 return
+            changed = event.sender_id in game["picks"]
             game["picks"][event.sender_id] = moves
             done = len(game["picks"]) == 2
             if done:
                 await finish(chat_id, game)
-            await event.reply("✅ Принято, смотри чат." if done else "✅ Принято, ждём соперника.")
+            status = "смотри чат." if done else "ждём соперника, порядок ещё можно поменять."
+            await event.reply(f"{'🔁 Заменил' if changed else '✅ Принято'}: {show(moves)}. Дальше: {status}")
             return
 
     add_raw_handler(pick_handler, events.NewMessage())

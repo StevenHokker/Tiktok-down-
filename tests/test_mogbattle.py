@@ -49,7 +49,8 @@ class MogbattleTest(unittest.TestCase):
         self.assertEqual(m.parse_cards("Мью, взгляд фрейм"), "213")
         self.assertEqual(m.parse_cards("👁️🤫🦴"), "123")
         self.assertIsNone(m.parse_cards("привет, как мью?"))
-        self.assertIsNone(m.parse_cards("123"))
+        self.assertEqual(m.parse_cards("2 1 3"), "213")
+        self.assertIsNone(m.parse_cards("12"))
 
     def test_text(self):
         text = m.battle_text(1, (1, "<a>", "111"), (2, "b", "222"))
