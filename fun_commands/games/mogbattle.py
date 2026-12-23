@@ -1,0 +1,250 @@
+"""Могбатл: /mog ответом на сообщение, /go принимает вызов. Аура хранится в mogbattle.db."""
+import asyncio
+import html
+import random
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+
+from telethon import events
+from telethon.tl.types import User
+
+from administration.bot_logging import get_logger
+
+log = get_logger("mogbattle")
+
+DB = Path(__file__).with_name("mogbattle.db")
+START_AURA = 1000
+WAIT = 60          # сколько ждём /go
+COOLDOWN = 300     # перерыв игрока между боями
+SHOW = 30          # через сколько убирать /aura и топ
+
+MOVES = {"1": "👁", "2": "🤫", "3": "🦴"}
+BEATS = {("1", "2"), ("2", "3"), ("3", "1")}
+RANKS = ((3000, "тру адам"), (2200, "гигачад"), (1700, "чад"), (1300, "чадлайт"),
+         (1000, "HTN"), (700, "MTN"), (400, "LTN"), (0, "саб5"))
+
+HELP = ("1 = 👁 взгляд (бьёт 2)\n2 = 🤫 мьюинг (бьёт 3)\n3 = 🦴 фрейм (бьёт 1)\n\n"
+        "Например: <b>/go 123</b> значит взгляд, мьюинг, фрейм.\n"
+        "Лень думать? Пиши просто <b>/go</b>, ходы выпадут случайно.")
+
+PENDING = {}       # chat_id -> вызов
+LAST = {}          # (chat_id, user_id) -> время последнего боя
+_TASKS = set()
+
+
+def parse_moves(arg):
+    """'123' -> '123', пусто -> случайные, мусор -> None."""
+    if not arg:
+        return "".join(random.choice("123") for _ in range(3))
+    arg = arg.replace(" ", "")
+    return arg if len(arg) == 3 and set(arg) <= set("123") else None
+
+
+def roll():
+    """(выпавший лукс, итоговый с учётом ascension)."""
+    base = random.randint(1, 100)
+    return base, base + 20 if base < 35 else base
+
+
+def fight(a_moves, b_moves, a_lux, b_lux):
+    """Возвращает (раунды [0/1/None], победитель 0/1/None)."""
+    by_lux = 0 if a_lux > b_lux else 1 if b_lux > a_lux else None
+    rounds = []
+    for a, b in zip(a_moves, b_moves):
+        rounds.append(by_lux if a == b else 0 if (a, b) in BEATS else 1)
+    a, b = rounds.count(0), rounds.count(1)
+    return rounds, 0 if a > b else 1 if b > a else by_lux
+
+
+def stake(winner_lux, loser_lux):
+    diff = winner_lux - loser_lux
+    if diff < 0:
+        return 120          # камбэк
+    return 50 if diff <= 15 else 120 if diff <= 40 else 250
+
+
+def rank(aura):
+    return next(name for low, name in RANKS if aura >= low)
+
+
+def _db():
+    db = sqlite3.connect(DB, timeout=10)
+    db.execute("CREATE TABLE IF NOT EXISTS aura (chat_id INTEGER, user_id INTEGER, "
+               "name TEXT, aura INTEGER, PRIMARY KEY (chat_id, user_id))")
+    return db
+
+
+def get_aura(chat_id, user_id):
+    with closing(_db()) as db:
+        row = db.execute("SELECT aura FROM aura WHERE chat_id=? AND user_id=?",
+                         (chat_id, user_id)).fetchone()
+    return row[0] if row else START_AURA
+
+
+def transfer(chat_id, winner, loser, amount):
+    """winner и loser: (id, имя). Возвращает (переведено, аура победителя, аура проигравшего)."""
+    won, lost = get_aura(chat_id, winner[0]), get_aura(chat_id, loser[0])
+    amount = min(amount, lost)
+    with closing(_db()) as db, db:
+        db.executemany("INSERT OR REPLACE INTO aura VALUES (?,?,?,?)", (
+            (chat_id, winner[0], winner[1], won + amount),
+            (chat_id, loser[0], loser[1], lost - amount)))
+    return amount, won + amount, lost - amount
+
+
+def top(chat_id):
+    with closing(_db()) as db:
+        return db.execute("SELECT name, aura FROM aura WHERE chat_id=? "
+                          "ORDER BY aura DESC LIMIT 10", (chat_id,)).fetchall()
+
+
+def battle_text(chat_id, first, second):
+    """first и second: (id, имя, ходы). Считает бой, меняет ауру, возвращает HTML."""
+    players = (first, second)
+    rolls = (roll(), roll())
+    rounds, win = fight(first[2], second[2], rolls[0][1], rolls[1][1])
+    names = [html.escape(p[1]) for p in players]
+    lines = ["⚔️ <b>МОГБАТЛ</b>"]
+    for name, (base, lux) in zip(names, rolls):
+        boost = f" (было {base}, 🚀 ascension)" if lux != base else ""
+        lines.append(f"{name}: <b>{lux}</b>{boost}")
+    lines.append("")
+    for i, result in enumerate(rounds):
+        verdict = "ничья" if result is None else f"раунд за {names[result]}"
+        lines.append(f"{i + 1}️⃣ {MOVES[first[2][i]]} vs {MOVES[second[2][i]]}: {verdict}")
+    lines.append("")
+    if win is None:
+        lines.append("🤝 Взаимный фрод, оба норми. Аура не меняется.")
+        return "\n".join(lines)
+    lose = 1 - win
+    w_lux, l_lux = rolls[win][1], rolls[lose][1]
+    amount, w_aura, l_aura = transfer(
+        chat_id, players[win][:2], players[lose][:2], stake(w_lux, l_lux))
+    title = {50: "ЛЕГОНЬКО МОГНУЛ", 120: "ЖЁСТКО ЗАЛУКМАКСИЛ", 250: "ПЕРЕМОГАЛ В ДНО"}[stake(w_lux, l_lux)]
+    score = f"{rounds.count(win)}:{rounds.count(lose)}"
+    lines.append(f"💪 <b>{names[win]} {title}</b> соперника ({score})")
+    if w_lux < l_lux:
+        lines.append("🔥 Камбэк, мы так вернулись!")
+    lines.append(f"{names[win]}: {w_aura} ауры 📈 +{amount}")
+    lines.append(f"{names[lose]}: {l_aura} ауры 📉 −{amount}")
+    return "\n".join(lines)
+
+
+def _spawn(coro):
+    task = asyncio.ensure_future(coro)
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    return task
+
+
+def register_mogbattle(client):
+
+    async def delete(chat_id, ids):
+        try:
+            await client.delete_messages(chat_id, [i for i in ids if i])
+        except Exception:
+            log.warning("Могбатл: не удалось удалить сообщение в чате %s", chat_id, exc_info=True)
+
+    async def later(chat_id, ids, seconds):
+        await asyncio.sleep(seconds)
+        await delete(chat_id, ids)
+
+    async def expire(chat_id, challenge):
+        await asyncio.sleep(WAIT)
+        if PENDING.get(chat_id) is challenge:
+            del PENDING[chat_id]
+            await delete(chat_id, [challenge["message"]])
+
+    async def say(chat_id, text, reply_to=None, keep=SHOW):
+        message = await client.send_message(chat_id, text, reply_to=reply_to, parse_mode="html")
+        if keep:
+            _spawn(later(chat_id, [message.id], keep))
+        return message
+
+    def cooldown_left(chat_id, user_id):
+        passed = time.monotonic() - LAST.get((chat_id, user_id), -COOLDOWN)
+        return max(0, int(COOLDOWN - passed))
+
+    @client.on(events.NewMessage(
+        pattern=r"(?i)^/(?:mog|go|aura|auratop)(?:@\w+)?(?:\s+.*)?$"
+    ))
+    async def mogbattle_handler(event):
+        if not event.is_group:
+            return
+        parts = event.raw_text.split(maxsplit=1)
+        command = parts[0].split("@")[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        chat_id = event.chat_id
+        sender = await event.get_sender()
+        if not isinstance(sender, User) or sender.bot:
+            return
+        name = (sender.first_name or sender.username or "Участник")[:32]
+
+        if command == "/aura":
+            aura = get_aura(chat_id, sender.id)
+            await say(chat_id, f"🌀 {html.escape(name)}: <b>{aura}</b> ауры, {rank(aura)}")
+            await delete(chat_id, [event.id])
+            return
+        if command == "/auratop":
+            rows = top(chat_id)
+            body = "\n".join(f"{i}. {html.escape(n)}: {a}, {rank(a)}"
+                             for i, (n, a) in enumerate(rows, 1)) or "Боёв ещё не было."
+            await say(chat_id, "🏆 <b>Топ ауры</b>\n" + body)
+            await delete(chat_id, [event.id])
+            return
+
+        if command == "/mog" and arg.lower() == "help":
+            await say(chat_id, "⚔️ Ответь на сообщение: <b>/mog</b>\n\n" + HELP)
+            await delete(chat_id, [event.id])
+            return
+
+        moves = parse_moves(arg)
+        if moves is None:
+            await say(chat_id, "Нужны три цифры от 1 до 3.\n\n" + HELP, reply_to=event.id)
+            return
+        left = cooldown_left(chat_id, sender.id)
+
+        if command == "/mog":
+            reply = await event.get_reply_message()
+            target = await reply.get_sender() if reply else None
+            if not isinstance(target, User) or target.bot or target.id == sender.id:
+                await say(chat_id, "Ответь командой /mog на сообщение соперника.", reply_to=event.id)
+                return
+            # от проверки до записи вызова нет await: два боя разом не начнутся
+            if chat_id in PENDING or left or cooldown_left(chat_id, target.id):
+                await delete(chat_id, [event.id])
+                await say(chat_id, "⏳ Арена занята или кто-то из вас ещё на перерыве.", keep=10)
+                return
+            foe = (target.first_name or target.username or "Участник")[:32]
+            challenge = {"from": (sender.id, name, moves), "to": target.id, "message": None}
+            PENDING[chat_id] = challenge
+            await delete(chat_id, [event.id])
+            text = (f"⚔️ <b>{html.escape(name)}</b> хочет вызвать "
+                    f'<a href="tg://user?id={target.id}">{html.escape(foe)}</a> на могбатл!\n\n'
+                    f"Напиши <b>/go</b> и три цифры, свой приём на каждый раунд.\n\n{HELP}")
+            try:
+                message = await say(chat_id, text, keep=0)
+            except Exception:
+                if PENDING.get(chat_id) is challenge:
+                    del PENDING[chat_id]
+                raise
+            challenge["message"] = message.id
+            if PENDING.get(chat_id) is challenge:
+                _spawn(expire(chat_id, challenge))
+            else:
+                await delete(chat_id, [message.id])
+            return
+
+        challenge = PENDING.get(chat_id)
+        if not challenge or challenge["to"] != sender.id:
+            return
+        del PENDING[chat_id]
+        first = challenge["from"]
+        LAST[(chat_id, first[0])] = LAST[(chat_id, sender.id)] = time.monotonic()
+        text = battle_text(chat_id, first, (sender.id, name, moves))
+        await delete(chat_id, [event.id, challenge["message"]])
+        await say(chat_id, text, keep=0)
+
+    log.info("Модуль могбатла загружен")

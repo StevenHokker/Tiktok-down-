@@ -1077,6 +1077,8 @@ from fun_commands.weather_art.command import register_weather
 register_weather(client)
 from fun_commands.stickers.qsticker import register_qsticker
 register_qsticker(client)
+from fun_commands.games.mogbattle import register_mogbattle
+register_mogbattle(client)
 
 # TAMAGOTCHI: общий питомец чата
 try:
