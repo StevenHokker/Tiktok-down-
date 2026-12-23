@@ -45,6 +45,12 @@ class MogbattleTest(unittest.TestCase):
         self.assertEqual(aura, 1000 + gain)
         self.assertIsNone(m.looksmax(1, (2, "b"), "2026-12-23")[0])
 
+    def test_cards(self):
+        self.assertEqual(m.parse_cards("Мью, взгляд фрейм"), "213")
+        self.assertEqual(m.parse_cards("👁️🤫🦴"), "123")
+        self.assertIsNone(m.parse_cards("привет, как мью?"))
+        self.assertIsNone(m.parse_cards("123"))
+
     def test_text(self):
         text = m.battle_text(1, (1, "<a>", "111"), (2, "b", "222"))
         self.assertIn("&lt;a&gt;", text)

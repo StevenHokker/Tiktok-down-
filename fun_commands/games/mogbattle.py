@@ -2,6 +2,7 @@
 import asyncio
 import html
 import random
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -18,6 +19,7 @@ log = get_logger("mogbattle")
 DB = Path(__file__).with_name("mogbattle.db")
 START_AURA = 1000
 WAIT = 60          # сколько ждём /go
+PICK_WAIT = 90     # сколько ждём карты в личке
 COOLDOWN = 300     # перерыв игрока между боями
 STREAK_FROM = 3    # с какой победы подряд даётся бонус
 STREAK_BONUS = 30
@@ -27,8 +29,13 @@ BEATS = {("1", "2"), ("2", "3"), ("3", "1")}
 RANKS = ((3000, "тру адам"), (2200, "гигачад"), (1700, "чад"), (1300, "чадлайт"),
          (1000, "HTN"), (700, "MTN"), (400, "LTN"), (0, "саб5"))
 
-HELP = ("Приёмы выпадают сами: 👁 взгляд бьёт 🤫 мьюинг, 🤫 мьюинг бьёт 🦴 фрейм, "
-        "🦴 фрейм бьёт 👁 взгляд.")
+HELP = ("После /go каждому выпадут 3 карты. Напиши мне в личку, в каком порядке их сыграть, "
+        "например: <b>мью взгляд фрейм</b>.\n\n"
+        "👁 взгляд бьёт 🤫 мьюинг, 🤫 мьюинг бьёт 🦴 фрейм, 🦴 фрейм бьёт 👁 взгляд. "
+        "Одинаковые карты: раунд берёт тот, у кого лукс выше.")
+
+WORDS = {"взгляд": "1", "стер": "1", "👁": "1", "мью": "2", "мьюинг": "2", "🤫": "2",
+         "фрейм": "3", "🦴": "3"}
 
 PENDING = {}       # chat_id -> вызов
 LAST = {}          # (chat_id, user_id) -> время последнего боя
@@ -37,6 +44,20 @@ _TASKS = set()
 
 def random_moves():
     return "".join(random.choice("123") for _ in range(3))
+
+
+def parse_cards(text):
+    """'мью взгляд фрейм' -> '213'. Обычный разговор (есть посторонние слова) -> None."""
+    text = (text or "").lower().replace("\ufe0f", "")
+    tokens = re.findall(r"[а-яё]+|[👁🤫🦴]", text)
+    rest = re.sub(r"[а-яё]+|[👁🤫🦴]|[\s,.;>/-]", "", text)
+    if rest or not tokens or any(t not in WORDS for t in tokens):
+        return None
+    return "".join(WORDS[t] for t in tokens)
+
+
+def show(cards):
+    return ", ".join(MOVES[c] for c in cards)
 
 
 def roll():
@@ -136,10 +157,10 @@ def top(chat_id):
                           "ORDER BY aura DESC LIMIT 10", (chat_id,)).fetchall()
 
 
-def battle_text(chat_id, first, second):
+def battle_text(chat_id, first, second, rolls=None):
     """first и second: (id, имя, ходы). Считает бой, меняет ауру, возвращает HTML."""
     players = (first, second)
-    rolls = (roll(), roll())
+    rolls = rolls or (roll(), roll())
     rounds, win = fight(first[2], second[2], rolls[0][1], rolls[1][1])
     names = [html.escape(p[1]) for p in players]
     lines = ["⚔️ <b>МОГБАТЛ</b>"]
@@ -178,7 +199,7 @@ def _spawn(coro):
     return task
 
 
-def register_mogbattle(client):
+def register_mogbattle(client, add_raw_handler):
 
     async def expire(chat_id, challenge):
         await asyncio.sleep(WAIT)
@@ -188,6 +209,49 @@ def register_mogbattle(client):
 
     async def say(chat_id, text, reply_to=None):
         await client.send_message(chat_id, text, reply_to=reply_to, parse_mode="html")
+
+    async def finish(chat_id, game):
+        """Вскрывает карты. Кто не прислал порядок, играет случайным."""
+        del PENDING[chat_id]
+        players = []
+        for player_id, name, hand in game["players"]:
+            moves = game["picks"].get(player_id) or "".join(random.sample(hand, 3))
+            players.append((player_id, name, moves))
+        await say(chat_id, battle_text(chat_id, *players, rolls=game["rolls"]))
+
+    async def pick_timeout(chat_id, game):
+        await asyncio.sleep(PICK_WAIT)
+        if PENDING.get(chat_id) is not game:
+            return
+        if game["picks"]:
+            await finish(chat_id, game)
+        else:
+            del PENDING[chat_id]
+            await say(chat_id, "⌛ Могбатл отменён: никто не прислал карты.")
+
+    async def pick_handler(event):
+        # личка: входящие сообщения участников и «Избранное» владельца
+        if not event.is_private or event.chat_id != event.sender_id:
+            return
+        moves = parse_cards(event.raw_text)
+        if moves is None:
+            return
+        for chat_id, game in list(PENDING.items()):
+            hands = {p[0]: p[2] for p in game.get("players", ())}
+            hand = hands.get(event.sender_id)
+            if hand is None or event.sender_id in game["picks"]:
+                continue
+            if sorted(moves) != sorted(hand):
+                await event.reply(f"Нужны все три твои карты в любом порядке: {show(hand)}")
+                return
+            game["picks"][event.sender_id] = moves
+            done = len(game["picks"]) == 2
+            if done:
+                await finish(chat_id, game)
+            await event.reply("✅ Принято, смотри чат." if done else "✅ Принято, ждём соперника.")
+            return
+
+    add_raw_handler(pick_handler, events.NewMessage())
 
     def cooldown_left(chat_id, user_id):
         passed = time.monotonic() - LAST.get((chat_id, user_id), -COOLDOWN)
@@ -242,7 +306,7 @@ def register_mogbattle(client):
                 await say(chat_id, "⏳ Арена занята или кто-то из вас ещё на перерыве.")
                 return
             foe = (target.first_name or target.username or "Участник")[:32]
-            challenge = {"from": (sender.id, name, random_moves()), "to": target.id,
+            challenge = {"from": (sender.id, name), "to": target.id,
                          "foe": html.escape(foe)}
             PENDING[chat_id] = challenge
             text = (f"⚔️ <b>{html.escape(name)}</b> хочет вызвать "
@@ -259,12 +323,20 @@ def register_mogbattle(client):
             return
 
         challenge = PENDING.get(chat_id)
-        if not challenge or challenge["to"] != sender.id:
+        if not challenge or challenge.get("to") != sender.id:
             return
-        del PENDING[chat_id]
         first = challenge["from"]
         LAST[(chat_id, first[0])] = LAST[(chat_id, sender.id)] = time.monotonic()
-        text = battle_text(chat_id, first, (sender.id, name, random_moves()))
-        await say(chat_id, text)
+        game = {"players": [(first[0], first[1], random_moves()), (sender.id, name, random_moves())],
+                "rolls": (roll(), roll()), "picks": {}}
+        PENDING[chat_id] = game
+        me = await client.get_me()
+        lines = ["🃏 <b>Карты розданы</b>"]
+        for (_, player, hand), (_, lux) in zip(game["players"], game["rolls"]):
+            lines.append(f"{html.escape(player)} (лукс <b>{lux}</b>): {show(hand)}")
+        lines.append(f'\nНапишите <a href="tg://user?id={me.id}">мне в личку</a> порядок своих карт, '
+                     f"например: мью взгляд фрейм. Есть {PICK_WAIT} секунд.")
+        await say(chat_id, "\n".join(lines))
+        _spawn(pick_timeout(chat_id, game))
 
     log.info("Модуль могбатла загружен")
