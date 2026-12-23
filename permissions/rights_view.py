@@ -14,6 +14,7 @@ GROUPS = (
     ("⭐ Репутация", ("/rep", "/repvote", "/reptop", "/repcase")),
     ("📊 Статистика", ("/стата", "/слова", "/часы", "/я")),
     ("⚖️ Суд", ("/суд",)),
+    ("🐾 Питомец", ("/питомец", "/покормить", "/погладить", "/поиграть", "/кладбище", "/graveyard")),
     ("🌐 Сервис", ("/погода", "/download")),
 )
 COURT_TITLE = "⚖️ Суд"
@@ -27,7 +28,8 @@ CREATOR_BY_CODE = ("/тема", "/темасписок", "/ресурсы", "/с
 HELP_RIGHTS = (
     "/cmdallow /команда: открыть всем\n"
     "/cmddeny /команда: только создателю\n"
-    "/cmdreset /команда: вернуть стандартные права"
+    "/cmdreset /команда: вернуть стандартные права\n"
+    "Вся группа сразу: вместо /команда напиши её название без «/», например /cmddeny семья"
 )
 HELP_BLOCK = (
     "/cmdblock (ответом или @user)\n"
@@ -67,11 +69,13 @@ class _Doc:
         self.add(text)
         self.spans.append((kind, start, self.pos - start))
 
-    def block(self, head, lines):
+    def block(self, head, lines, hint=""):
         """Жирный заголовок и под ним свёрнутая цитата со списком."""
         self.add("\n")
         self.styled("bold", head)
         self.add("\n")
+        if hint:
+            self.add(hint + "\n")
         self.styled("quote", "\n".join(lines))
         self.add("\n")
 
@@ -108,6 +112,24 @@ def split_commands(known, owner_only, court_words=()):
     return sections, court, creator
 
 
+def group_key(title):
+    """«💍 Семья» -> «семья»: этим словом группу называют в /cmdallow и /cmddeny."""
+    return title.split(" ", 1)[1].lower()
+
+
+def group_targets(name, known, owner_only, court_words=()):
+    """(заголовок, команды) группы по названию или None. Только настраиваемые команды."""
+    sections, court, creator = split_commands(known, owner_only, court_words)
+    locked = set(creator) | set(MANAGE)
+    for title, items in sections:
+        if group_key(title) != name.lower():
+            continue
+        commands = items + (court if title == COURT_TITLE else [])
+        commands = [c for c in commands if c not in locked]
+        return (title, commands) if commands else None
+    return None
+
+
 def render_rights(known, denied, owner_only, court_words=()):
     """known: все команды; denied: закрытые в этом чате; owner_only: команды только для создателя;
     court_words: игровые слова суда (с «/», доступны участникам, пока суд открыт).
@@ -136,7 +158,7 @@ def render_rights(known, denied, owner_only, court_words=()):
                             (CLOSED, [w for w in words if w in denied])):
             if group:
                 lines.append("%s слова игры: %s" % (mark, ", ".join(w.lstrip("/") for w in group)))
-        doc.block(head, lines)
+        doc.block(head, lines, "группа: %s" % group_key(title))
 
     doc.block("👑 Управление ботом · не настраивается", ["%s %s" % (CLOSED, c) for c in MANAGE])
     doc.block("📋 Служебные · только создатель", ["%s %s" % (CLOSED, c) for c in creator])

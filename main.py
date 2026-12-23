@@ -801,8 +801,38 @@ async def command_rights_commands(event):
 
     if len(parts) < 2:
         await event.reply(
-            "Укажи команду. Например: /cmdallow /суд"
+            "Укажи команду или группу. Например: /cmdallow /суд или /cmddeny семья"
         )
+        return
+
+    # Название группы без «/» (семья, питомец, суд…): правим все её команды разом.
+    group = None
+    word = parts[1].strip().lower()
+    if not word.startswith("/"):
+        refresh_known_commands()
+        group = rights_view.group_targets(
+            word, KNOWN_COMMANDS, OWNER_ONLY_COMMANDS,
+            {"/" + w for w in COURT_PUBLIC_COMMANDS},
+        )
+    if group:
+        title, targets = group
+        with _open_db(COMMAND_RIGHTS_DB) as db:
+            if action == "/cmdreset":
+                db.executemany(
+                    "DELETE FROM command_rights WHERE chat_id=? AND command=?",
+                    [(event.chat_id, c) for c in targets]
+                )
+                done = "♻️ стандартные права восстановлены"
+            else:
+                mode = "allow" if action == "/cmdallow" else "deny"
+                db.executemany(
+                    "INSERT INTO command_rights (chat_id, command, mode) VALUES (?, ?, ?) "
+                    "ON CONFLICT(chat_id, command) DO UPDATE SET mode=excluded.mode",
+                    [(event.chat_id, c, mode) for c in targets]
+                )
+                done = ("🟢 теперь доступна всем участникам" if mode == "allow"
+                        else "🔒 теперь доступна только создателю")
+        await event.reply(f"{title}: группа {done} (команд: {len(targets)}).")
         return
 
     target = normalize_command(parts[1])
