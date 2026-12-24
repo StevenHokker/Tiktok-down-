@@ -82,15 +82,18 @@ def act(word, now):
 
 
 def card(now, action=None):
-    """Карточка в том же стиле, что и у питомца чата."""
-    from fun_commands.tamagotchi import engine, render
+    """Комната Годжо с его сытостью, настроением и привязанностью."""
+    from fun_commands.tamagotchi import engine
+    from .panel import draw
     s = load(now)
     born = json.loads(STATE.read_text(encoding="utf-8")).get("born", now)
-    hp = max(15, int((s["food"] + s["mood"]) / 2))   # ниже 15 карточка выглядела бы мёртвой
+    hp = max(15, int((s["food"] + s["mood"]) / 2))
     view = {"id": 1, "chat_id": CHAT, "name": "Годжо", "look": "gojo", "hp": hp, "xp": s["bond"],
             "level": engine.level_for_xp(s["bond"]), "stage": "adult", "state": engine.state_for_hp(hp),
             "born_at": born, "age": max(0, now - born), "died_at": None}
-    bio = io.BytesIO(render.render_card(view, action))
+    rank = [name for need, name in RANKS if s["bond"] >= need][-1]
+    next_need = next((need for need, _ in RANKS if need > s["bond"]), max(1, s["bond"]))
+    bio = io.BytesIO(draw(view, s["food"], s["mood"], s["bond"], rank, next_need, action))
     bio.name = "gojo.png"
     return bio
 
