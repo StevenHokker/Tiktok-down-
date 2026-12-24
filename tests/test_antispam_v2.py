@@ -90,7 +90,7 @@ class CleanupAndInfo(_TmpDb):
         a.check(1, 5, 1, now=0)
         a._strikes[(1, 5)] = (1, 0)
         a._names[(1, 5)] = "Вася"
-        a.cleanup(now=a.FORGIVE_AFTER + 10)
+        a.cleanup(now=3700)
         self.assertEqual(a._hits, {})
         self.assertEqual(a._strikes, {})
         self.assertEqual(a._names, {})

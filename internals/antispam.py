@@ -24,7 +24,9 @@ BLOCK_STEPS = (60, 300, 900)
 # Ровный спам (команда раз в 2-3 сек) не превышает короткий лимит, поэтому
 # есть второй: не больше LONG_FACTOR коротких лимитов за LONG_WINDOW секунд.
 LONG_WINDOW = 60
-LONG_FACTOR = 2
+# Длинные окна: (секунд, во сколько раз больше короткого лимита).
+# При стандартных 5 командах это 10 за минуту, 30 за 10 минут, 60 за час.
+TIERS = ((LONG_WINDOW, 2), (600, 6), (3600, 12))
 FORGIVE_AFTER = 1800
 CHAT_MAX = 20          # команд на весь чат
 CHAT_WINDOW = 30       # за столько секунд (0 команд = лимит выключен)
@@ -34,6 +36,7 @@ OK, WARN, BLOCKED, BUSY = "ok", "warn", "blocked", "busy"
 
 _cfg = {}
 _hits = {}
+_since = {}           # (участник, окно) -> с какого момента это окно считает заново
 _blocked = {}
 _strikes = {}
 _verdicts = OrderedDict()
@@ -109,12 +112,12 @@ def init():
 
     # Паузы и нарушения восстанавливаются: часы базы (время суток)
     # пересчитываются в monotonic-часы текущего запуска.
-    for d in (_hits, _blocked, _strikes, _chat_hits, _busy_until, _names):
+    for d in (_hits, _since, _blocked, _strikes, _chat_hits, _busy_until, _names):
         d.clear()
     wall, mono = time.time(), time.monotonic()
     for chat_id, user_id, until, count, last, name in blocks:
         key = (chat_id, user_id)
-        if until <= wall and wall - last > FORGIVE_AFTER:
+        if until <= wall and wall - last > FORGIVE_AFTER * count:
             continue  # устарело, почистится при ближайшей очистке
         if until > wall:
             _blocked[key] = mono + (until - wall)
@@ -204,6 +207,14 @@ def check(chat_id, user_id, msg_id=None, now=None):
     return verdict
 
 
+def windows(chat_id):
+    """Все личные лимиты чата: [(команд, секунд)], от короткого к длинному."""
+    cfg = get(chat_id)
+    return [(cfg["max"], cfg["window"])] + [
+        (cfg["max"] * factor, window) for window, factor in TIERS
+        if window > cfg["window"]]
+
+
 def _evaluate(chat_id, key, now):
     cfg = get(chat_id)
     until = _blocked.get(key)
@@ -211,23 +222,30 @@ def _evaluate(chat_id, key, now):
         if now < until:
             return BLOCKED
         _blocked.pop(key, None)
-        _hits.pop(key, None)
     hits = _hits.setdefault(key, deque())
-    window = cfg["window"]
-    while hits and now - hits[0] > max(window, LONG_WINDOW):
+    limits = windows(chat_id)
+    longest = max(window for _, window in limits)
+    while hits and now - hits[0] >= longest:
         hits.popleft()
     hits.append(now)
-    burst = sum(1 for t in hits if now - t <= window)
-    steady = sum(1 for t in hits if now - t <= LONG_WINDOW)
-    if burst <= cfg["max"] and (
-            window >= LONG_WINDOW or steady <= cfg["max"] * LONG_FACTOR):
+    broken = [window for limit, window in limits
+              if sum(1 for t in hits
+                     if now - t < window
+                     and t > _since.get((key, window), float("-inf"))) > limit]
+    if not broken:
         return OK
+    # Сработавшее окно и более короткие начинают заново. Более длинные помнят
+    # и команды до паузы.
+    for _, window in limits:
+        if window <= max(broken):
+            _since[(key, window)] = now
     count, last = _strikes.get(key, (0, now))
-    count = 1 if now - last > FORGIVE_AFTER else count + 1
-    _strikes[key] = (count, now)
+    # Каждые полчаса спокойствия после паузы снимают одно нарушение.
+    count = max(0, count - int(max(0, now - last) // FORGIVE_AFTER)) + 1
     steps = cfg["steps"]
-    _blocked[key] = now + steps[min(count, len(steps)) - 1]
-    hits.clear()
+    pause = steps[min(count, len(steps)) - 1]
+    _strikes[key] = (count, now + pause)
+    _blocked[key] = now + pause
     _store(key, now)
     return WARN
 
@@ -290,6 +308,8 @@ def free(chat_id, user_id):
     had = key in _blocked
     for d in (_blocked, _hits, _strikes):
         d.pop(key, None)
+    for mark in [m for m in _since if m[0] == key]:
+        del _since[mark]
     _forget_db(key)
     return had
 
@@ -337,17 +357,20 @@ def cleanup(now=None):
         if until <= now:
             _blocked.pop(key, None)
 
-    for key, (_, last) in list(_strikes.items()):
-        if key not in _blocked and now - last > FORGIVE_AFTER:
+    for key, (count, last) in list(_strikes.items()):
+        if key not in _blocked and now - last > FORGIVE_AFTER * count:
             _strikes.pop(key, None)
             _names.pop(key, None)
 
     for key, hits in list(_hits.items()):
-        window = max(get(key[0])["window"], LONG_WINDOW)
-        while hits and now - hits[0] > window:
+        window = max(w for _, w in windows(key[0]))
+        while hits and now - hits[0] >= window:
             hits.popleft()
         if not hits and key not in _blocked:
             _hits.pop(key, None)
+
+    for mark in [m for m in _since if m[0] not in _hits]:
+        del _since[mark]
 
     for chat_id, hits in list(_chat_hits.items()):
         window = get(chat_id)["chat_window"]
@@ -366,8 +389,8 @@ def cleanup(now=None):
             with _db() as db:
                 db.execute(
                     "DELETE FROM antispam_blocks "
-                    "WHERE until <= ? AND last_strike < ?",
-                    (wall, wall - FORGIVE_AFTER),
+                    "WHERE until <= ? AND last_strike + ? * strikes < ?",
+                    (wall, FORGIVE_AFTER, wall),
                 )
         except sqlite3.Error:
             pass
@@ -408,10 +431,9 @@ def status(chat_id):
         f"Общий лимит чата: {c['chat_max']} команд за {c['chat_window']} сек"
         if c["chat_max"] else "Общий лимит чата: выключен"
     )
-    long_line = (
-        f"И не больше {c['max'] * LONG_FACTOR} команд за {LONG_WINDOW} сек\n"
-        if c["window"] < LONG_WINDOW else ""
-    )
+    long_line = "".join(
+        f"И не больше {limit} команд за {format_duration(window)}\n"
+        for limit, window in windows(chat_id)[1:])
     return (
         f"🛡 Антиспам в этом чате: {'включён' if c['enabled'] else 'выключен'}\n"
         f"Лимит: {c['max']} команд за {c['window']} сек\n"
@@ -482,7 +504,7 @@ def configure(chat_id, args):
 def reset():
     """Очистка памяти (для тестов). База и режим сохранения не затрагиваются."""
     global _last_cleanup
-    for d in (_cfg, _hits, _blocked, _strikes, _verdicts,
+    for d in (_cfg, _hits, _since, _blocked, _strikes, _verdicts,
               _chat_hits, _busy_until, _names):
         d.clear()
     _last_cleanup = None
