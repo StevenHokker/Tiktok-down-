@@ -117,3 +117,7 @@ emoji_png/
 emoji.zip
 
 internals/word_ban.json
+
+fun_commands/gojo/state.json
+
+fun_commands/tamagotchi/assets/gojo/

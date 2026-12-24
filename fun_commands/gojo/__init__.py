@@ -1,4 +1,6 @@
 """Личный питомец Годжо для @ktaya18 в чате «Дурак онлайн»."""
+import asyncio
+import io
 import json
 import random
 import time
@@ -6,10 +8,14 @@ from pathlib import Path
 
 from telethon import events
 
+from administration.bot_logging import get_logger
+
+log = get_logger("gojo")
+
 CHAT = -1002081650924
 HOST = "ktaya18"
 DIR = Path(__file__).parent
-STATE, PHOTO = DIR / "state.json", DIR / "pet.jpg"
+STATE = DIR / "state.json"
 HOUR = 3600
 
 # действие: (пауза в секундах, сытость, настроение, привязанность, фразы)
@@ -68,10 +74,25 @@ def act(word, now):
             text = "Про меня забыли. Дуюсь."
         else:
             text = "Йо! Сильнейший на месте."
+    s.setdefault("born", now)
     STATE.write_text(json.dumps(s), encoding="utf-8")
     rank = [name for need, name in RANKS if s["bond"] >= need][-1]
     return (f"🕶 Годжо: {text}\n\n🍡 Сытость: {int(s['food'])}/100\n"
             f"✨ Настроение: {int(s['mood'])}/100\n🤝 {rank} ({s['bond']})")
+
+
+def card(now, action=None):
+    """Карточка в том же стиле, что и у питомца чата."""
+    from fun_commands.tamagotchi import engine, render
+    s = load(now)
+    born = json.loads(STATE.read_text(encoding="utf-8")).get("born", now)
+    hp = max(15, int((s["food"] + s["mood"]) / 2))   # ниже 15 карточка выглядела бы мёртвой
+    view = {"id": 1, "chat_id": CHAT, "name": "Годжо", "look": "gojo", "hp": hp, "xp": s["bond"],
+            "level": engine.level_for_xp(s["bond"]), "stage": "adult", "state": engine.state_for_hp(hp),
+            "born_at": born, "age": max(0, now - born), "died_at": None}
+    bio = io.BytesIO(render.render_card(view, action))
+    bio.name = "gojo.png"
+    return bio
 
 
 def register_gojo(client):
@@ -86,8 +107,15 @@ def register_gojo(client):
                 await event.reply("🕶 Годжо: Не-а. Я признаю только @ktaya18.")
             return
         word = (event.pattern_match.group(1) or "").lower()
+        before = load(now)["last"].get(word) if word in ACTIONS else None
         text = act(word, now)
-        if not word and PHOTO.exists():
-            await client.send_file(event.chat_id, str(PHOTO), caption=text, reply_to=event.id)
-        else:
-            await event.reply(text)
+        done = word in ACTIONS and load(now)["last"].get(word) != before
+        if not word or done:
+            action = {"покормить": "feed", "погладить": "pet", "поиграть": "play"}.get(word)
+            try:
+                picture = await asyncio.get_running_loop().run_in_executor(None, card, now, action)
+                await client.send_file(event.chat_id, picture, caption=text, reply_to=event.id)
+                return
+            except Exception:
+                log.warning("Карточка Годжо не отправлена", exc_info=True)
+        await event.reply(text)
