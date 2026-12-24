@@ -1126,10 +1126,16 @@ try:
 except Exception:
     log.warning("Тамагочи чата не подключён", exc_info=True)
 
-from fun_commands.gojo import register_gojo
-register_gojo(client)
-from fun_commands.girkin import register_girkin
-register_girkin(client)
+try:
+    from fun_commands.gojo import register_gojo
+    register_gojo(client)
+except ImportError:
+    log.warning("Годжо не подключён", exc_info=True)
+try:
+    from fun_commands.girkin import register_girkin
+    register_girkin(client)
+except ImportError:
+    log.warning("Гиркин не подключён", exc_info=True)
 
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
