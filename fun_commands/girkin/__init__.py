@@ -17,6 +17,7 @@ HOST = "yriy_pribitko"
 DIR = Path(__file__).parent
 STATE = DIR / "state.json"
 HOUR = 3600
+REPORT_PAUSE = 25 * 60
 
 # действие: (пауза в секундах, паёк, боевой дух, авторитет, реплики рассказчика)
 ACTIONS = {
@@ -34,7 +35,7 @@ RANKS = ((0, "Случайный подписчик"), (30, "Репостер с
          (100, "Диванный начштаба"), (250, "Летописец всепропальщины"))
 RULES = (
     "📜 Устав штаба образца 2015 года (пародия)\n\n"
-    "1. Командует только @Yriy_Pribitko. Остальные пишут рапорт в пустоту.\n"
+    "1. Командует только @Yriy_Pribitko. Остальным доступен «/гиркин рапорт».\n"
     "2. «/гиркин» — доложить обстановку.\n"
     "3. «/гиркин паёк» — раз в 2 часа. Тушёнка обсуждению не подлежит.\n"
     "4. «/гиркин интервью» — раз в час. Короче двух часов не бывает.\n"
@@ -43,7 +44,15 @@ RULES = (
     "7. Любой прогноз начинается словами «всё плохо».\n"
     "8. Виноваты генералы, чиновники и Wi-Fi. Штаб не виноват никогда."
 )
+REPORTS = (
+    "Рапорт принят и подшит под ножку стола. Стол больше не шатается.",
+    "Рапорт рассмотрен. Виновным назначен автор рапорта.",
+    "Штаб поставил резолюцию: «Всё плохо». Ваш рапорт ни при чём.",
+    "Рапорт потерян при передаче из кухни на диван.",
+    "Рапорт засекречен. Даже от того, кто его писал.",
+)
 _refused = 0.0
+_reported = 0.0
 
 
 def load(now):
@@ -90,6 +99,18 @@ def act(word, now):
             f"📢 Боевой дух: {int(s['mood'])}/100\n🗺 {rank} ({s['bond']})")
 
 
+def report(now):
+    """Рапорт участника: +1 к авторитету, раз в 25 минут на чат."""
+    s = load(now)
+    left = s["last"].get("рапорт", 0) + REPORT_PAUSE - now
+    if left > 0:
+        return f"🎖 Штаб (пародия): приём рапортов закрыт ещё на {int(left // 60) + 1} мин."
+    s["last"]["рапорт"] = now
+    s["bond"] += 1
+    STATE.write_text(json.dumps(s), encoding="utf-8")
+    return f"🎖 Штаб (пародия): {random.choice(REPORTS)}\n\n🗺 Авторитет +1 ({s['bond']})"
+
+
 def card(now, action=None):
     """Карточка штаба: паёк, боевой дух и авторитет."""
     from .panel import draw
@@ -102,17 +123,23 @@ def card(now, action=None):
 
 
 def register_girkin(client):
-    @client.on(events.NewMessage(chats=CHAT, pattern=r"(?i)^/гиркин(?:@\w+)?(?:\s+(паёк|паек|интервью|реконструкция|правила))?\s*$"))
+    @client.on(events.NewMessage(chats=CHAT, pattern=r"(?i)^/гиркин(?:@\w+)?(?:\s+(паёк|паек|интервью|реконструкция|правила|рапорт))?\s*$"))
     async def girkin(event):
-        global _refused
+        global _refused, _reported
         sender = await event.get_sender()
         now = time.time()
+        word = (event.pattern_match.group(1) or "").lower().replace("паек", "паёк")
+        if word == "рапорт":
+            # Для всех участников; отвечаем не чаще раза в минуту, чтобы не засорять чат.
+            if now - _reported >= 60:
+                _reported = now
+                await event.reply(report(now))
+            return
         if (getattr(sender, "username", None) or "").lower() != HOST:
             if now - _refused > 600:
                 _refused = now
                 await event.reply("🎖 Штаб: посторонним сводки не выдаются. Только @Yriy_Pribitko.")
             return
-        word = (event.pattern_match.group(1) or "").lower().replace("паек", "паёк")
         before = load(now)["last"].get(word) if word in ACTIONS else None
         text = act(word, now)
         done = word in ACTIONS and load(now)["last"].get(word) != before
