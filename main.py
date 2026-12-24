@@ -551,6 +551,7 @@ async def _whitelist_dispatch(callback, event):
     restricted = (
         (command.startswith("/") or is_reputation_vote)
         and not is_public_subcommand(command, parts)
+        and command != "/годжо"
         and command_is_denied(event.chat_id, command)
     )
 
@@ -1086,6 +1087,9 @@ try:
     register_tamagotchi(client)
 except Exception:
     log.warning("Тамагочи чата не подключён", exc_info=True)
+
+from fun_commands.gojo import register_gojo
+register_gojo(client)
 
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
