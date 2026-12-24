@@ -22,6 +22,7 @@ from telethon import events
 from administration.bot_logging import get_logger
 from fun_commands.stickers import qsticker_extras as extras
 from fun_commands.stickers import qsticker_media as media
+from fun_commands.stickers import qsticker_soft as soft
 from fun_commands.stickers.qsticker_media import Msg
 from internals import blocked_users, glyphs
 from internals.glyphs import tokens
@@ -30,8 +31,10 @@ log = get_logger("qsticker")
 
 DB_FILE = Path(__file__).resolve().parent.parent.parent / "internals" / "qsticker.sqlite3"
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
-PALETTE = ((255, 92, 122), (255, 159, 67), (254, 211, 48), (46, 213, 115), (0, 210, 211),
-           (72, 156, 255), (146, 112, 255), (232, 98, 255), (163, 230, 53), (255, 121, 198))
+# палитра «Ночной город»
+PALETTE = ((232, 112, 138), (232, 146, 104), (208, 170, 112), (140, 188, 110), (98, 190, 182),
+           (112, 150, 232), (160, 136, 230), (188, 128, 222), (164, 190, 104), (224, 122, 188))
+FILL = (32, 35, 52)      # общий тёмно-синий фон пузырей
 MAX_CHARS = 700
 MAX_MESSAGES = 10
 INDENT = 36              # сдвиг ответа в цепочке
@@ -39,7 +42,7 @@ MAX_DEPTH = 3            # дальше не сдвигаем, чтобы пуз
 REPLY_H = 36             # высота строки реплая
 STICKER_EMOJI = "💬"
 # цвета префиксов по роли, как в Telegram
-TAG_COLORS = {"owner": (178, 140, 255), "admin": (84, 214, 110), "member": (168, 176, 188)}
+TAG_COLORS = {"owner": (160, 136, 230), "admin": (140, 188, 110), "member": (150, 158, 180)}
 
 
 # ───────────────────────── база: цвета и наборы ─────────────────────────
@@ -57,6 +60,7 @@ def _connect():
 def remember_sticker(chat_id, msg_id):
     with closing(_connect()) as conn, conn:
         conn.execute("INSERT OR IGNORE INTO made VALUES (?, ?)", (chat_id, msg_id))
+    soft.mark(msg_id, chat_id)
 
 
 def is_q_sticker(chat_id, msg_id):
@@ -69,8 +73,13 @@ def color_by_index(i):
     if i < len(PALETTE):
         return PALETTE[i]
     hue = (i * 0.61803398875) % 1.0
-    value = 1.0 - 0.12 * ((i // 25) % 3)
-    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.6, value))
+    value = 0.88 - 0.08 * ((i // 25) % 3)
+    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.48, value))
+
+
+def pill_color(paint):
+    """Подложка префикса: чуть подкрашенный фон пузыря."""
+    return tuple(round(f * 0.82 + c * 0.18) for f, c in zip(FILL, paint))
 
 
 def user_color(user_id):
@@ -202,7 +211,7 @@ def _draw_header(draw, x, y, ava, header, color, status, s):
         tall = int(tag_font.size * 1.3)
         y += 4 * s
         box = (x, y, x + _line_width(text, tag_font) + 20 * s, y + tall)
-        draw.rounded_rectangle(box, tall // 2, fill=tuple(int(c * 0.22) for c in paint) + (255,))
+        draw.rounded_rectangle(box, tall // 2, fill=pill_color(paint) + (255,))
         _draw_line(draw, (x + 10 * s, y + (tall - tag_font.size) // 2 - 2 * s), text, tag_font, paint + (255,))
 
 
@@ -376,7 +385,7 @@ def render_sticker(blocks, when=""):
         bh = heads[k] + sum(e[0] for e in extra[k]) + sum(len(m) for m in messages) * step + (len(messages) - 1) * (step // 3) \
             + (last_foot if last else foot)
         box = (x0 + edge + indents[k], top, x0 + bw - edge, top + bh)
-        _bubble(img, box, (40 if single else 28) * s, tuple(int(c * 0.28) for c in color) + (255,),
+        _bubble(img, box, (40 if single else 28) * s, FILL + (255,),
                 color + (255,), (6 if single else 4) * s)
         x, y = box[0] + pad, top + top_pad
         if depths[k]:                               # уголок от пузыря, на который ответили
@@ -462,16 +471,18 @@ class TelegramStickers:
     async def create(self, short_name, title, document):
         from telethon.tl.functions.stickers import CreateStickerSetRequest
         from telethon.tl.types import InputStickerSetItem, InputUserSelf
-        await self.client(CreateStickerSetRequest(
+        made = await self.client(CreateStickerSetRequest(
             user_id=InputUserSelf(), title=title, short_name=short_name,
             stickers=[InputStickerSetItem(document=document, emoji=STICKER_EMOJI)]))
+        soft.mark(made.documents[-1].id)
 
     async def add(self, short_name, document):
         from telethon.tl.functions.stickers import AddStickerToSetRequest
         from telethon.tl.types import InputStickerSetItem, InputStickerSetShortName
-        await self.client(AddStickerToSetRequest(
+        made = await self.client(AddStickerToSetRequest(
             stickerset=InputStickerSetShortName(short_name),
             sticker=InputStickerSetItem(document=document, emoji=STICKER_EMOJI)))
+        soft.mark(made.documents[-1].id)
 
 
 def _is_error(exc, *codes):
@@ -709,6 +720,8 @@ async def handle_qq(event):
         chat_id = event.chat_id
         async with _locks.setdefault(chat_id, asyncio.Lock()):
             webp = await event.client.download_media(reply, file=bytes)
+            if not soft.is_new(reply.id, chat_id):      # стикер в старых цветах
+                webp = soft.recolor_webp(webp, soft.old_state(reply.id, chat_id))
             title = _display(await event.get_chat()) or "Чат"
             me = await event.client.get_me()
             short_name, created = await add_to_pack(

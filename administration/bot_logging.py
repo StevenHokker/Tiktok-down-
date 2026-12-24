@@ -20,10 +20,14 @@ import asyncio
 import logging
 import os
 import re
+import shutil
 import sys
+import textwrap
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+from internals import banner
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 LOG_DIR = PROJECT_ROOT / "logs"
@@ -45,13 +49,6 @@ _SHORT_LEVELS = {
     "CRITICAL": "CRIT",
 }
 _LEVEL_RANK = {"DEBUG": 10, "INFO": 20, "WARN": 30, "ERROR": 40, "CRIT": 50}
-_COLORS = {
-    "DEBUG": "\033[90m",
-    "INFO": "\033[32m",
-    "WARNING": "\033[33m",
-    "ERROR": "\033[31m",
-    "CRITICAL": "\033[1;31m",
-}
 _RESET = "\033[0m"
 
 # Начало записи в файле: "2026-12-03 12:34:56 | INFO  | имя | ..."
@@ -61,6 +58,28 @@ _ENTRY_RE = re.compile(
 )
 
 _configured = False
+
+# Секреты не должны попадать ни в файлы логов, ни в консоль, ни в уведомления.
+_SECRET_PATTERNS = (
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}"),
+    re.compile(r"(?<![\w+])\+\d{11,15}(?!\d)"),
+    re.compile(r"(?i)(?<=/сменаакк )(?:код|пароль)\s+\S+"),
+)
+_SECRET_SETTINGS = ("API_HASH", "GITHUB_TOKEN", "PAGES_SECRET")
+
+
+def redact(text):
+    """Заменяет токены, номера телефонов и секреты из config.py на ***."""
+    config = sys.modules.get("config")
+    for key in _SECRET_SETTINGS:
+        value = str(getattr(config, key, "") or "")
+        if len(value) >= 8:
+            text = text.replace(value, "***")
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub("***", text)
+    return text
 
 
 # ══════════════════════════════════════════════
@@ -86,27 +105,57 @@ class _FileFormatter(logging.Formatter):
     def format(self, record):
         record.short_name = _short_name(record)
         record.short_level = _SHORT_LEVELS.get(record.levelname, record.levelname)
-        return super().format(record)
+        return redact(super().format(record))
 
 
 class _ConsoleFormatter(logging.Formatter):
-    """12:34:56 INFO  модуль   │ сообщение."""
+    """12:34:56 ✔ модуль     сообщение (с переносом под узкий экран)."""
+
+    _ICONS = {"DEBUG": "·", "INFO": "✔", "WARNING": "▲", "ERROR": "✖", "CRITICAL": "✖"}
+    _LEVEL_COLORS = {"DEBUG": 244, "INFO": 48, "WARNING": 214, "ERROR": 196, "CRITICAL": 196}
+    _NAME_COLORS = (75, 114, 141, 175, 180, 209, 81)
+    _INDENT = 22  # время + значок + имя модуля
 
     def __init__(self, color):
-        super().__init__(
-            fmt="%(asctime)s %(level_text)s %(short_name)-8s │ %(message)s",
-            datefmt="%H:%M:%S",
-        )
+        super().__init__(datefmt="%H:%M:%S")
         self.color = color
 
+    def _paint(self, text, number):
+        if not self.color:
+            return text
+        return f"\033[38;5;{number}m{text}{_RESET}"
+
     def format(self, record):
-        record.short_name = _short_name(record)
-        level = _SHORT_LEVELS.get(record.levelname, record.levelname)
-        padded = f"{level:<5}"
+        name = _short_name(record)
+        icon = self._ICONS.get(record.levelname, "•")
+        level_color = self._LEVEL_COLORS.get(record.levelname, 250)
+
+        message = record.getMessage()
+        if record.exc_info:
+            message += "\n" + self.formatException(record.exc_info)
+        if record.stack_info:
+            message += "\n" + self.formatStack(record.stack_info)
+        lines = redact(message).split("\n")
+
         if self.color:
-            padded = _COLORS.get(record.levelname, "") + padded + _RESET
-        record.level_text = padded
-        return super().format(record)
+            room = shutil.get_terminal_size((100, 24)).columns - self._INDENT
+            if room >= 20:
+                lines = [
+                    part
+                    for line in lines
+                    for part in (textwrap.wrap(line, room) if len(line) > room else [line])
+                ]
+
+        if record.levelno >= logging.WARNING:
+            lines[0] = self._paint(lines[0], level_color)
+
+        name_color = self._NAME_COLORS[sum(map(ord, name)) % len(self._NAME_COLORS)]
+        head = " ".join((
+            self._paint(self.formatTime(record, self.datefmt), 240),
+            self._paint(icon, level_color),
+            self._paint(f"{name[:10]:<10}", name_color),
+        ))
+        return f"{head} " + ("\n" + " " * self._INDENT).join(lines)
 
 
 def _supports_color(stream):
@@ -149,6 +198,19 @@ def _resolve_level(level=None):
     return logging.INFO
 
 
+def _quiet_boot(record):
+    """Во время запуска прячет из консоли обычные INFO (в файлы они пишутся)."""
+    if record.levelno >= logging.WARNING:
+        if banner.booting:
+            banner.problems += 1
+        return True
+    if banner.booting:
+        key = _short_name(record)
+        banner.seen[key] = banner.seen.get(key, "") + " " + record.getMessage()
+    # при LOG_LEVEL = "DEBUG" показываем всё
+    return not banner.booting or get_logger("log").isEnabledFor(logging.DEBUG)
+
+
 def setup_logging(level=None):
     """Настраивает логи один раз. Повторные вызовы ничего не меняют."""
     global _configured
@@ -170,6 +232,7 @@ def setup_logging(level=None):
     console = logging.StreamHandler(sys.stdout)
     console.setLevel(level)
     console.setFormatter(_ConsoleFormatter(_supports_color(sys.stdout)))
+    console.addFilter(_quiet_boot)
     root.addHandler(console)
 
     file_error = None

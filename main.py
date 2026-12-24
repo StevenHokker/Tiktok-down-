@@ -15,6 +15,9 @@ from administration.bot_logging import (
     setup_logging,
 )
 
+from internals import banner
+
+banner.intro()
 setup_logging()
 log = get_logger("main")
 
@@ -22,6 +25,7 @@ from telethon import TelegramClient, events
 from internals import glyphs
 from config import API_ID, API_HASH, SESSION_NAME
 from administration.command_logging import finish_command, log_command
+from administration.error_alerts import start_error_alerts
 from internals import antispam
 from internals import repeat_guard
 from internals.randomizer import choice as randomizer_choice
@@ -162,7 +166,7 @@ def is_public_subcommand(command, parts):
 NO_REPLY_COMMANDS = {"/pidor", "/download"}
 
 # Только владельцу, права не настраиваются (журналы, /repforgive, /форсбрак, /форсразвод, /разусыновить).
-OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet", "/фразы", "/human", "/tiktok", "/тикток")
+OWNER_ONLY_COMMANDS = ("/cmdlog", "/botlog", "/сервис", "/service", "/repforgive", "/форсбрак", "/форсразвод", "/разусыновить", "/стереть", "/форсусыновить", "/форсреп", "/antispam", "/killpet", "/фразы", "/human", "/tiktok", "/тикток", "/тема", "/темасписок", "/ресурсы", "/сменаакк")
 
 # Эти команды в журнал команд не пишутся, чтобы он не засорял сам себя.
 UNLOGGED_COMMANDS = {"/cmdlog", "/botlog", "/сервис", "/service"}
@@ -599,7 +603,9 @@ async def _whitelist_dispatch(callback, event, is_command=False):
                 await log_command(event, text, command, status="denied")
             return
 
-    row_id = await log_command(event, text, command) if loggable else None
+    # Итог команды пишет только её обработчик. Сборщики статистики видят то же
+    # сообщение и раньше могли первыми записать «ok», скрыв ошибку самой команды.
+    row_id = await log_command(event, text, command) if loggable and is_command else None
     started = time.monotonic()
 
     # Любая команда отвечает на сообщение вызвавшего её участника.
@@ -695,6 +701,7 @@ async def whitelist_commands(event):
                 VALUES (?, strftime('%s','now'))
             """, (event.chat_id,))
         ALLOWED_CHATS.add(event.chat_id)
+        log.info("Доступ: чат %s добавлен в белый список", event.chat_id)
 
         await event.reply(
             f"✅ Чат добавлен в белый список.\n"
@@ -717,6 +724,7 @@ async def whitelist_commands(event):
             )
 
         ALLOWED_CHATS.discard(target_id)
+        log.info("Доступ: чат %s убран из белого списка", target_id)
 
         # Базы статистики удалённого чата стираются.
         if cursor.rowcount:
@@ -862,6 +870,7 @@ async def command_rights_commands(event):
                 )
                 done = ("🟢 теперь доступна всем участникам" if mode == "allow"
                         else "🔒 теперь доступна только создателю")
+        log.info("Доступ: %s группы %s, чат %s, кто %s", action, word, event.chat_id, event.sender_id)
         await event.reply(f"{title}: группа {done} (команд: {len(targets)}).")
         return
 
@@ -877,12 +886,15 @@ async def command_rights_commands(event):
         )
         return
 
-    if target in {"/addchat", "/removechat", "/chats"}:
+    if target in {"/addchat", "/removechat", "/chats", "/cmdrights", "/cmdallow",
+                  "/cmddeny", "/cmdreset", "/cmdblock", "/cmdunblock", "/cmdblocked"}:
         await event.reply(
-            "🔒 Команды управления белым списком "
+            "🔒 Команды управления доступом "
             "нельзя изменять через эту систему."
         )
         return
+
+    log.info("Доступ: %s %s, чат %s, кто %s", action, target, event.chat_id, event.sender_id)
 
     if action == "/cmdreset":
         with _open_db(COMMAND_RIGHTS_DB) as db:
@@ -986,9 +998,11 @@ async def user_block_commands(event):
             await event.reply(f"ℹ️ {name} уже заблокирован.")
             return
         block_user(event.chat_id, target.id, name)
+        log.info("Доступ: заблокирован %s в чате %s", target.id, event.chat_id)
         await event.reply(f"🚫 {name} заблокирован: бот больше не воспринимает его в этом чате.")
     else:
         if unblock_user(event.chat_id, target.id):
+            log.info("Доступ: разблокирован %s в чате %s", target.id, event.chat_id)
             await event.reply(f"✅ {name} разблокирован: бот снова его воспринимает.")
         else:
             await event.reply(f"ℹ️ {name} не был заблокирован.")
@@ -1066,6 +1080,10 @@ async def owner_guard(event):
     command = (event.raw_text or "").split()[0].split("@")[0].lower()
     if await _antispam_stops(event, event.raw_text.strip(), command, False):
         return
+    if command not in UNLOGGED_COMMANDS:
+        await log_command(event, event.raw_text.strip(), command, status="denied")
+    else:
+        log.warning("Отказ: %s от %s в чате %s", command, event.sender_id, event.chat_id)
     try:
         await send_denial(event, randomizer_choice, client=client)
     except Exception:
@@ -1230,6 +1248,7 @@ async def main():
     install_asyncio_hook()
     log.info("Запуск: подключаюсь к Telegram")
     await client.start()
+    start_error_alerts(client)
 
     # PATCH_OWNER_FIRST: пока OWNER_ID пуст, свои команды владельца
     # считались бы чужими и получали отказ.
@@ -1287,6 +1306,8 @@ async def main():
     from fun_commands.stats.chat_stats import start_chat_stats
     await start_word_ban(client)
     start_chat_stats(client)
+    from fun_commands.stickers.qsticker_soft import start_repaint
+    start_repaint(client)
 
     # TAMAGOTCHI: часовой расчёт здоровья питомцев
     try:
@@ -1312,16 +1333,8 @@ async def main():
         len(KNOWN_COMMANDS), len(ALLOWED_CHATS),
     )
 
-    print()
-    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-    print("🎉 ДОБРО ПОЖАЛОВАТЬ!")
-    print("📥 TIKTOK DOWNLOADER ЗАПУЩЕН")
-    print(f"👤 Аккаунт: {me.first_name}")
-    print("🔎 Ожидаю ссылки TikTok...")
-    print("📋 Журналы: /cmdlog · /botlog · /сервис")
-    print(f"📁 Файлы логов: {LOG_DIR.name}/")
-    print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-    print()
+    banner.ready(me.first_name, me.id, len(KNOWN_COMMANDS), len(ALLOWED_CHATS),
+                 CO_OWNER_USERNAMES, LOG_DIR.name)
 
     from internals.resources import register as register_resources
     register_resources(client)
