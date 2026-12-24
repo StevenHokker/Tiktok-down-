@@ -567,7 +567,7 @@ async def _whitelist_dispatch(callback, event, is_command=False):
     restricted = (
         (command.startswith("/") or is_reputation_vote)
         and not is_public_subcommand(command, parts)
-        and command != "/годжо"
+        and command not in ("/годжо", "/гиркин")
         and command_is_denied(event.chat_id, command)
     )
 
@@ -1128,6 +1128,8 @@ except Exception:
 
 from fun_commands.gojo import register_gojo
 register_gojo(client)
+from fun_commands.girkin import register_girkin
+register_girkin(client)
 
 from work_commands.tiktok.handler import install_tiktok_handler
 from work_commands.youtube import install_youtube_handler
