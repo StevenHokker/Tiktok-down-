@@ -48,7 +48,7 @@ tree_site/       страница семейного древа
 publishing/      GitHub Pages для древа
 administration/  логи, журнал, темы, смена аккаунта
 permissions/     права и отказы
-internals/       антиспам, кэши, служебное
+internals/       антиспам, лимит повторов, кэши, служебное
 tools/           бэкап, уборка, проверки
 tests/           тесты: python tools/check_project.py
 docs/            документация

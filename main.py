@@ -23,6 +23,7 @@ from internals import glyphs
 from config import API_ID, API_HASH, SESSION_NAME
 from administration.command_logging import finish_command, log_command
 from internals import antispam
+from internals import repeat_guard
 from internals.randomizer import choice as randomizer_choice
 from internals.human_behavior import DEFAULT_REPLY, internal_pause
 from permissions import rights_view
@@ -344,6 +345,7 @@ list_blocked = _blocked.list_blocked
 
 _blocked.init()
 antispam.init()
+repeat_guard.init()
 
 # END COMMAND_RIGHTS_SYSTEM_V1
 
@@ -473,7 +475,21 @@ async def _antispam_stops(event, text, command, loggable):
     return False
 
 
-async def _whitelist_dispatch(callback, event):
+async def _repeat_stops(event, text):
+    """True: участник уже получал этот ответ недавно, команду выполнять не надо."""
+    left, notify = repeat_guard.acquire(
+        event.chat_id, getattr(event, "sender_id", None), text)
+    if notify:
+        try:
+            await client.send_message(
+                event.chat_id, repeat_guard.wait_text(left),
+                reply_to=event.id, parse_mode=None)
+        except Exception:
+            log.warning("Не удалось предупредить о повторе", exc_info=True)
+    return bool(left)
+
+
+async def _whitelist_dispatch(callback, event, is_command=False):
     callback_name = getattr(callback, "__name__", "")
 
     text = (getattr(event, "raw_text", "") or "").strip()
@@ -575,6 +591,14 @@ async def _whitelist_dispatch(callback, event):
             await log_command(event, text, command, status="ignored")
         return
 
+    # ПОВТОРЫ: только для обработчиков команд. Сборщики статистики тоже видят
+    # эти сообщения, но они должны получать их всегда.
+    if is_command and not owner and event.is_group and command.startswith("/"):
+        if await _repeat_stops(event, text):
+            if loggable:
+                await log_command(event, text, command, status="denied")
+            return
+
     row_id = await log_command(event, text, command) if loggable else None
     started = time.monotonic()
 
@@ -604,10 +628,12 @@ async def _whitelist_dispatch(callback, event):
         raise
 
     except asyncio.CancelledError:
+        repeat_guard.refund()
         finish_command(row_id, "interrupted", _elapsed_ms(started), "отменено")
         raise
 
     except Exception as exc:
+        repeat_guard.refund()
         # Ошибку обработчика пишем в лог с трейсбеком и в журнал команд.
         # Бот при этом продолжает работать, как и раньше.
         log.exception(
@@ -623,6 +649,7 @@ async def _whitelist_dispatch(callback, event):
         finish_command(row_id, "ok", _elapsed_ms(started))
 
     finally:
+        repeat_guard.done()
         if reply_token is not None:
             DEFAULT_REPLY.reset(reply_token)
 
@@ -633,8 +660,10 @@ def _protected_add_event_handler(self, callback, event=None):
     if event is not None:
         update_known_commands(event)
 
+    is_command = event is not None and bool(discover_event_commands(event))
+
     async def protected(event_obj):
-        await _whitelist_dispatch(callback, event_obj)
+        await _whitelist_dispatch(callback, event_obj, is_command)
 
     protected.__name__ = getattr(
         callback, "__name__", "protected_handler"
@@ -990,13 +1019,22 @@ async def antispam_commands(event):
             target = int(args[1])
         if target is None:
             await event.reply("Ответь командой на сообщение участника или укажи ID: /antispam free 123")
-        elif antispam.free(event.chat_id, target):
-            await event.reply("✅ Пауза снята.")
+        elif any([antispam.free(event.chat_id, target),
+                  repeat_guard.free(event.chat_id, target)]):
+            await event.reply("✅ Ограничения сняты.")
         else:
-            await event.reply("ℹ️ У участника нет паузы.")
+            await event.reply("ℹ️ У участника нет ограничений.")
         return
 
-    await event.reply(antispam.configure(event.chat_id, args))
+    if args and args[0].lower() == "repeat":
+        await event.reply(repeat_guard.configure(event.chat_id, args[1:]))
+        return
+    if args and args[0].lower() == "reset":
+        repeat_guard.reset_settings(event.chat_id)
+    text = antispam.configure(event.chat_id, args)
+    if not args or args[0].lower() in ("status", "статус"):
+        text += "\n" + repeat_guard.USAGE
+    await event.reply(text)
 
 
 _original_add_event_handler(

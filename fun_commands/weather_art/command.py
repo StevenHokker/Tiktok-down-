@@ -19,6 +19,7 @@ from administration.bot_logging import get_logger
 from fun_commands.stats import chat_stats as cs
 from fun_commands.weather_art import compose_weather_card
 from fun_commands.weather_art.flags import FLAGS, flag_sprite as _flag_sprite  # noqa: F401  (FLAGS/_flag_sprite нужны тестам)
+from internals import repeat_guard
 
 log = get_logger("weather")
 
@@ -334,10 +335,12 @@ def register_weather(client):
         city = event.pattern_match.group(1)
         send = event.client.send_human_message
         if not city:
+            repeat_guard.refund()
             await send(event.chat_id, "Напиши город: /погода Москва", reply_to=event.id)
             return
         left = cooldown_left(event.chat_id)
         if left > 0:
+            repeat_guard.refund()
             await cs._warn(event, f"Погоду в этом чате можно запрашивать раз в {int(WEATHER_COOLDOWN)} секунд: "
                                   f"подожди ещё {int(left) + 1} сек.")
             return
@@ -360,3 +363,4 @@ def register_weather(client):
         finally:
             if not ok:
                 reset_cooldown(event.chat_id)
+                repeat_guard.refund()

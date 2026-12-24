@@ -49,6 +49,7 @@ EXTRA_MONTH_CHATS = (-1002081650924,)   # разово дочитать ещё �
 CHECKPOINT_EVERY = 2000         # как часто разовое дочитывание сохраняет место, где остановилось
 
 from internals import glyphs
+from internals import repeat_guard
 
 _WORD_RE = re.compile(r"[а-яёa-z]+(?:-[а-яёa-z]+)*", re.IGNORECASE)
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+|@\w+|/\w+", re.IGNORECASE)
@@ -1238,14 +1239,17 @@ def one_at_a_time(handler):
         key = (chat_id, getattr(event, "sender_id", None),
                " ".join(re.sub(r"@\w+", "", event.raw_text.lower()).split()))
         if _busy.get(chat_id, 0) >= STATS_PER_CHAT:
+            repeat_guard.refund()
             await _warn(event, "Подожди, в этом чате ещё готовится предыдущая команда.")
             return
         left = COMMAND_COOLDOWN - (time.time() - _last_run.get(key, 0))
         if left > 0:
+            repeat_guard.refund()
             await _warn(event, f"Не так быстро: эту команду можно повторить через {int(left) + 1} сек.")
             return
         lock = _backfill_locks.get(chat_id)
         if chat_id not in _month_done and lock is not None and lock.locked():
+            repeat_guard.refund()
             await _warn(event, "Бот ещё собирает статистику за месяц, подожди немного.")
             return
         _busy[chat_id] = _busy.get(chat_id, 0) + 1
@@ -1419,6 +1423,7 @@ def register_chat_stats(client):
             loop = asyncio.get_running_loop()
             rows, total = await loop.run_in_executor(None, _top_messages_sync, event.chat_id, hidden)
             if not rows:
+                repeat_guard.refund()
                 await event.client.send_human_message(
                     event.chat_id, "Пока нет сообщений за последние 24 часа.", reply_to=event.id)
                 return
@@ -1429,9 +1434,11 @@ def register_chat_stats(client):
                 [(_num(total), "сообщений за 24 часа")])
             await _send_png(event, png)
         except ImportError:
+            repeat_guard.refund()
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
+            repeat_guard.refund()
             log.warning("Ошибка /стата", exc_info=True)
 
     @client.on(events.NewMessage(pattern=r"^/(стата|слова)(?:@\w+)?\s+(неделя|месяц|вся)\s*$"))
@@ -1448,6 +1455,7 @@ def register_chat_stats(client):
                 None, _top_all_sync, event.chat_id, hidden, PERIOD_HOURS.get(period), kind == "words")
             rows = data and data["words" if kind == "words" else "people"]
             if not rows:
+                repeat_guard.refund()
                 await event.client.send_human_message(
                     event.chat_id, "Пока нет данных за этот период.", reply_to=event.id)
                 return
@@ -1461,9 +1469,11 @@ def register_chat_stats(client):
             png = await loop.run_in_executor(None, render_all, data, photos, kind, title)
             await _send_png(event, png)
         except ImportError:
+            repeat_guard.refund()
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
+            repeat_guard.refund()
             log.warning("Ошибка /%s %s", command, period, exc_info=True)
 
     @client.on(events.NewMessage(pattern=r"^/слова(?:@\w+)?\s*$"))
@@ -1476,6 +1486,7 @@ def register_chat_stats(client):
             loop = asyncio.get_running_loop()
             rows = await loop.run_in_executor(None, _top_words_sync, event.chat_id, hidden)
             if not rows:
+                repeat_guard.refund()
                 await event.client.send_human_message(
                     event.chat_id, "Пока нет слов за последние 24 часа.", reply_to=event.id)
                 return
@@ -1487,7 +1498,9 @@ def register_chat_stats(client):
                 render_words(rows, leaders), photos, "за 24 часа")
             await _send_png(event, png)
         except ImportError:
+            repeat_guard.refund()
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
+            repeat_guard.refund()
             log.warning("Ошибка /слова", exc_info=True)

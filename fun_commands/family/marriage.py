@@ -45,6 +45,7 @@ from telethon import events
 
 from administration.bot_logging import get_logger
 from tree_site.image import normalize_theme
+from internals import repeat_guard
 
 log = get_logger("marriage")
 
@@ -2727,6 +2728,7 @@ def register_marriage(client):
 
         word = event.pattern_match.group(1)
         if word and normalize_theme(word) is None:
+            repeat_guard.refund()
             await say(event, "❓ Тема древа: светлая или тёмная. Например: /родословная тёмная")
             return
         with session() as db:
@@ -2797,6 +2799,7 @@ def register_marriage(client):
             try:
                 user = await client.get_entity(event.pattern_match.group(1))
             except Exception:
+                repeat_guard.refund()
                 await say(event, "❌ Не удалось найти участника.")
                 return
         else:

@@ -12,6 +12,7 @@ from telethon import events
 from administration.bot_logging import get_logger
 from internals import blocked_users
 from fun_commands.stats import chat_stats as cs
+from internals import repeat_guard
 
 log = get_logger("chat_cards")
 
@@ -210,13 +211,16 @@ def register_chat_cards(client):
             loop = asyncio.get_running_loop()
             data = await loop.run_in_executor(None, _heat_sync, event.chat_id, hidden)
             if not data:
+                repeat_guard.refund()
                 await event.client.send_human_message(event.chat_id, "Пока нет данных.", reply_to=event.id)
                 return
             await cs._send_png(event, await loop.run_in_executor(None, render_hours, data))
         except ImportError:
+            repeat_guard.refund()
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
+            repeat_guard.refund()
             log.warning("Ошибка /часы", exc_info=True)
 
     @client.on(events.NewMessage(pattern=r"(?i)^/я(?:@\w+)?\s*$"))
@@ -236,6 +240,7 @@ def register_chat_cards(client):
             loop = asyncio.get_running_loop()
             data = await loop.run_in_executor(None, _me_sync, event.chat_id, uid, hidden)
             if not data:
+                repeat_guard.refund()
                 await event.client.send_human_message(
                     event.chat_id, "Про этого участника пока нет данных.", reply_to=event.id)
                 return
@@ -243,7 +248,9 @@ def register_chat_cards(client):
             png = await loop.run_in_executor(None, render_me, data, photos.get(uid), uid)
             await cs._send_png(event, png)
         except ImportError:
+            repeat_guard.refund()
             await event.client.send_human_message(
                 event.chat_id, "Для картинки нужны Pillow и NumPy: pkg install python-pillow python-numpy", reply_to=event.id)
         except Exception:
+            repeat_guard.refund()
             log.warning("Ошибка /я", exc_info=True)
